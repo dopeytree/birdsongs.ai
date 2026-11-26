@@ -43,6 +43,23 @@ UK_LABELS_URL = (
     "https://huggingface.co/tphakala/BirdNET-Plus-V3.0/resolve/main/"
     "regional/british-isles/birdnet-plus-v3.0-british-isles-labels-b1.txt"
 )
+TIER3_REGIONAL_URLS: tuple[tuple[str, str], ...] = (
+    (
+        "western_palearctic.txt",
+        "https://huggingface.co/tphakala/BirdNET-Plus-V3.0/resolve/main/"
+        "regional/western-palearctic/birdnet-plus-v3.0-western-palearctic-labels-b1.txt",
+    ),
+    (
+        "north_america_east.txt",
+        "https://huggingface.co/tphakala/BirdNET-Plus-V3.0/resolve/main/"
+        "regional/north-america-east/birdnet-plus-v3.0-north-america-east-labels-b1.txt",
+    ),
+    (
+        "north_america_west.txt",
+        "https://huggingface.co/tphakala/BirdNET-Plus-V3.0/resolve/main/"
+        "regional/north-america-west/birdnet-plus-v3.0-north-america-west-labels-b1.txt",
+    ),
+)
 FUGLERAMME_BASE = "https://raw.githubusercontent.com/arnegiacomo/fugleramme/main/assets"
 FUG_MANIFEST_URL = f"{FUGLERAMME_BASE}/artwork/classic/manifest.json"
 FUG_ALIASES_URL = f"{FUGLERAMME_BASE}/birdnet_aliases.json"
@@ -203,14 +220,14 @@ def extract_wiki_measurements(
     return wingspan_cm, mass_g
 
 
-_AVONET_MASS_CACHE: dict[str, float] | None = None
+_AVONET_MASS_CACHE: dict[str, dict[str, float]] = {}
 
 
 def _load_avonet_masses(root: Path) -> dict[str, float]:
-    global _AVONET_MASS_CACHE
-    if _AVONET_MASS_CACHE is not None:
-        return _AVONET_MASS_CACHE
-    cache_file = root / "packs" / "_bootstrap_cache" / "bird_sizes.csv"
+    cache_file = (root / "packs" / "_bootstrap_cache" / "bird_sizes.csv").resolve()
+    key = str(cache_file)
+    if key in _AVONET_MASS_CACHE:
+        return _AVONET_MASS_CACHE[key]
     out: dict[str, float] = {}
     if cache_file.exists():
         try:
@@ -224,8 +241,135 @@ def _load_avonet_masses(root: Path) -> dict[str, float]:
                         pass
         except Exception:
             pass
-    _AVONET_MASS_CACHE = out
+    if out:
+        _AVONET_MASS_CACHE[key] = out
     return out
+
+
+# Taxonomic & contextual tag rules aligned 1:1 with `lib/native/bird_tags.dart`
+_ORDER_TO_TAG: dict[str, str] = {
+    "accipitriformes": "raptors", "falconiformes": "raptors", "cathartiformes": "raptors",
+    "strigiformes": "owls", "anseriformes": "waterfowl", "pelecaniformes": "herons",
+    "ciconiiformes": "herons", "piciformes": "woodpeckers", "columbiformes": "pigeons",
+    "apodiformes": "swallows",
+}
+_FAMILY_TO_TAG: dict[str, str] = {
+    "accipitridae": "raptors", "falconidae": "raptors", "pandionidae": "raptors", "cathartidae": "raptors",
+    "strigidae": "owls", "tytonidae": "owls", "anatidae": "waterfowl",
+    "charadriidae": "waders", "scolopacidae": "waders", "haematopodidae": "waders",
+    "recurvirostridae": "waders", "burhinidae": "waders",
+    "laridae": "gulls", "stercorariidae": "gulls",
+    "ardeidae": "herons", "ciconiidae": "herons", "threskiornithidae": "herons",
+    "corvidae": "corvids", "paridae": "tits", "aegithalidae": "tits", "remizidae": "tits",
+    "fringillidae": "finches", "turdidae": "thrushes", "muscicapidae": "thrushes",
+    "sylviidae": "warblers", "phylloscopidae": "warblers", "acrocephalidae": "warblers",
+    "locustellidae": "warblers", "cettiidae": "warblers", "parulidae": "warblers",
+    "picidae": "woodpeckers", "hirundinidae": "swallows", "apodidae": "swallows",
+    "columbidae": "pigeons", "troglodytidae": "songbirds", "sittidae": "songbirds",
+    "certhiidae": "songbirds", "regulidae": "songbirds", "sturnidae": "songbirds",
+    "passeridae": "songbirds", "emberizidae": "songbirds", "motacillidae": "songbirds",
+    "alaudidae": "songbirds", "prunellidae": "songbirds", "cardinalidae": "songbirds",
+    "icteridae": "songbirds",
+}
+_GENUS_TO_TAG: dict[str, str] = {
+    "accipiter": "raptors", "astur": "raptors", "buteo": "raptors", "falco": "raptors",
+    "aquila": "raptors", "haliaeetus": "raptors", "circus": "raptors", "milvus": "raptors",
+    "pandion": "raptors", "pernis": "raptors", "gyps": "raptors", "elanus": "raptors",
+    "strix": "owls", "tyto": "owls", "asio": "owls", "bubo": "owls", "athene": "owls",
+    "otus": "owls", "megascops": "owls", "glaucidium": "owls", "aegolius": "owls",
+    "anas": "waterfowl", "anser": "waterfowl", "branta": "waterfowl", "cygnus": "waterfowl",
+    "aythya": "waterfowl", "mareca": "waterfowl", "spatula": "waterfowl", "tadorna": "waterfowl",
+    "mergus": "waterfowl", "bucephala": "waterfowl", "melanitta": "waterfowl", "somateria": "waterfowl",
+    "charadrius": "waders", "anarhynchus": "waders", "pluvialis": "waders", "vanellus": "waders",
+    "calidris": "waders", "tringa": "waders", "numenius": "waders", "limosa": "waders",
+    "gallinago": "waders", "scolopax": "waders", "haematopus": "waders", "recurvirostra": "waders",
+    "himantopus": "waders", "actitis": "waders", "arenaria": "waders",
+    "larus": "gulls", "chroicocephalus": "gulls", "ichthyaetus": "gulls", "rissa": "gulls",
+    "sterna": "gulls", "sternula": "gulls", "thalasseus": "gulls", "chlidonias": "gulls",
+    "ardea": "herons", "egretta": "herons", "bubulcus": "herons", "botaurus": "herons",
+    "ixobrychus": "herons", "nycticorax": "herons", "ciconia": "herons", "platalea": "herons",
+    "threskiornis": "herons", "plegadis": "herons",
+    "corvus": "corvids", "coloeus": "corvids", "pica": "corvids", "garrulus": "corvids",
+    "cyanocitta": "corvids", "pyrrhocorax": "corvids", "nucifraga": "corvids",
+    "parus": "tits", "cyanistes": "tits", "periparus": "tits", "lophophanes": "tits",
+    "poecile": "tits", "baeolophus": "tits", "aegithalos": "tits",
+    "fringilla": "finches", "carduelis": "finches", "chloris": "finches", "spinus": "finches",
+    "linaria": "finches", "acanthis": "finches", "pyrrhula": "finches", "loxia": "finches",
+    "coccothraustes": "finches", "haemorhous": "finches", "carpodacus": "finches", "serinus": "finches",
+    "turdus": "thrushes", "erithacus": "thrushes", "luscinia": "thrushes", "phoenicurus": "thrushes",
+    "saxicola": "thrushes", "oenanthe": "thrushes", "sialia": "thrushes", "catharus": "thrushes",
+    "muscicapa": "thrushes", "ficedula": "thrushes",
+    "sylvia": "warblers", "curruca": "warblers", "phylloscopus": "warblers", "acrocephalus": "warblers",
+    "locustella": "warblers", "cettia": "warblers", "hippolais": "warblers", "setophaga": "warblers",
+    "dendrocopos": "woodpeckers", "dryobates": "woodpeckers", "dryocopus": "woodpeckers",
+    "picus": "woodpeckers", "picoides": "woodpeckers", "melanerpes": "woodpeckers", "colaptes": "woodpeckers",
+    "hirundo": "swallows", "delichon": "swallows", "riparia": "swallows", "apus": "swallows", "tachymarptis": "swallows",
+    "columba": "pigeons", "streptopelia": "pigeons", "zenaida": "pigeons",
+    "troglodytes": "songbirds", "nannus": "songbirds", "sitta": "songbirds", "certhia": "songbirds",
+    "regulus": "songbirds", "sturnus": "songbirds", "passer": "songbirds", "emberiza": "songbirds",
+    "schoeniclus": "songbirds", "motacilla": "songbirds", "anthus": "songbirds", "alauda": "songbirds",
+    "prunella": "songbirds", "cardinalis": "songbirds",
+}
+_COMMON_TAG_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(owl|owlet|boobook)\b", re.I), "owls"),
+    (re.compile(r"\b(hawk|eagle|falcon|buzzard|kite|harrier|kestrel|osprey|vulture|merlin|hobby|goshawk|sparrowhawk|caracara|condor)\b", re.I), "raptors"),
+    (re.compile(r"\b(duck|goose|swan|teal|wigeon|mallard|pintail|shoveler|gadwall|pochard|scaup|eider|scoter|merganser|goldeneye|shelduck)\b", re.I), "waterfowl"),
+    (re.compile(r"\b(plover|sandpiper|curlew|snipe|woodcock|lapwing|oystercatcher|avocet|stilt|godwit|whimbrel|redshank|greenshank|dunlin|dotterel|killdeer)\b", re.I), "waders"),
+    (re.compile(r"\b(gull|tern|kittiwake|skua|jaeger)\b", re.I), "gulls"),
+    (re.compile(r"\b(heron|egret|bittern|stork|ibis|spoonbill)\b", re.I), "herons"),
+    (re.compile(r"\b(crow|raven|rook|jackdaw|magpie|jay|chough|nutcracker)\b", re.I), "corvids"),
+    (re.compile(r"\b(tit|titmouse|chickadee|bushtit)\b", re.I), "tits"),
+    (re.compile(r"\b(finch|linnet|siskin|crossbill|redpoll|brambling|serin|grosbeak|hawfinch|bullfinch|greenfinch|goldfinch|chaffinch)\b", re.I), "finches"),
+    (re.compile(r"\b(thrush|blackbird|robin|redwing|fieldfare|nightingale|redstart|wheatear|stonechat|whinchat|bluebird|flycatcher|chat)\b", re.I), "thrushes"),
+    (re.compile(r"\b(warbler|chiffchaff|blackcap|whitethroat|yellowthroat|parula|goldcrest|firecrest)\b", re.I), "warblers"),
+    (re.compile(r"\b(woodpecker|sapsucker|flicker|wryneck|piculet)\b", re.I), "woodpeckers"),
+    (re.compile(r"\b(swallow|martin|swift|swiftlet)\b", re.I), "swallows"),
+    (re.compile(r"\b(pigeon|dove)\b", re.I), "pigeons"),
+    (re.compile(r"\b(wren|nuthatch|treecreeper|starling|sparrow|bunting|lark|wagtail|pipit|dunnock|cardinal|junco|oriole|tanager|vireo|kinglet|shrike|waxwing|dipper)\b", re.I), "songbirds"),
+]
+_NOCTURNAL_RE = re.compile(
+    r"\b(owl|owlet|boobook|nightjar|nighthawk|poorwill|whip-poor-will|potoo|frogmouth|oilbird|night heron|bittern|stone-curlew|thick-knee|corncrake|bat)\b",
+    re.I,
+)
+
+
+def compute_species_tags(
+    sci: str,
+    common: str,
+    taxon_class: str = "Aves",
+    family: str | None = None,
+    order_name: str | None = None,
+) -> list[str]:
+    """Computes canonical tag IDs matching `lib/native/bird_tags.dart`."""
+    tags: list[str] = []
+    if taxon_class == "Mammalia":
+        tags.append("mammal")
+    elif taxon_class == "Amphibia":
+        tags.append("amphibian")
+    elif taxon_class == "Insecta":
+        tags.append("insect")
+    else:
+        group: str | None = None
+        fam = (family or "").strip().lower()
+        ord_n = (order_name or "").strip().lower()
+        if fam and fam in _FAMILY_TO_TAG:
+            group = _FAMILY_TO_TAG[fam]
+        elif ord_n and ord_n in _ORDER_TO_TAG:
+            group = _ORDER_TO_TAG[ord_n]
+        if not group and sci.strip():
+            genus = sci.strip().split()[0].lower()
+            group = _GENUS_TO_TAG.get(genus)
+        if not group:
+            for pat, tid in _COMMON_TAG_PATTERNS:
+                if pat.search(common):
+                    group = tid
+                    break
+        if group:
+            tags.append(group)
+
+    if "owls" in tags or _NOCTURNAL_RE.search(common):
+        tags.append("nocturnal")
+    return tags
 
 BAD_PLATE_RE = re.compile(
     r"crossley|\bmap\b|stamp|mural|distribution|taxiderm|kunstformen|jellyfish|medusa|cnidaria|"
@@ -328,6 +472,17 @@ def bootstrap_catalog(root: Path, client: httpx.Client) -> dict[str, Any]:
     except Exception as e:
         print(f"[bootstrap] UK list skipped: {e}")
 
+    tier3_scis: set[str] = set()
+    for cache_name, reg_url in TIER3_REGIONAL_URLS:
+        try:
+            reg_txt = _fetch_text_cached(client, reg_url, cache_dir / cache_name)
+            for line in reg_txt.splitlines():
+                line = line.strip()
+                if "_" in line:
+                    tier3_scis.add(line.split("_", 1)[0].strip())
+        except Exception as e:
+            print(f"[bootstrap] Regional list {cache_name} skipped: {e}")
+
     fug_manifest: dict[str, Any] = {}
     fug_aliases: dict[str, str] = {}
     masses: dict[str, float] = {}
@@ -383,7 +538,7 @@ def bootstrap_catalog(root: Path, client: httpx.Client) -> dict[str, Any]:
                 tier = 1
             elif fug_entries:
                 tier = 2
-            elif cls == "Aves":
+            elif sci in tier3_scis:
                 tier = 3
             else:
                 tier = 4
@@ -394,17 +549,19 @@ def bootstrap_catalog(root: Path, client: httpx.Client) -> dict[str, Any]:
             if mass_g is None and sci in V3_FUG_SYNONYMS:
                 syn_sci = V3_FUG_SYNONYMS[sci].replace("-", " ").capitalize()
                 mass_g = masses.get(syn_sci)
+            tags_json = json.dumps(compute_species_tags(sci, common, cls))
             conn.execute(
                 """
-                INSERT INTO species(sci, common, taxon_class, tier, mass_g, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO species(sci, common, taxon_class, tier, mass_g, tags_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(sci) DO UPDATE SET
                   common = excluded.common,
                   taxon_class = excluded.taxon_class,
-                  tier = MIN(species.tier, excluded.tier),
-                  mass_g = COALESCE(species.mass_g, excluded.mass_g)
+                  tier = excluded.tier,
+                  mass_g = COALESCE(species.mass_g, excluded.mass_g),
+                  tags_json = CASE WHEN species.tags_json = '[]' THEN excluded.tags_json ELSE species.tags_json END
                 """,
-                (sci, common, cls, tier, mass_g, now),
+                (sci, common, cls, tier, mass_g, tags_json, now),
             )
             inserted += 1
 
@@ -463,15 +620,19 @@ def harvest_plates_for(
     allow_photo: bool,
     delay: float,
 ) -> None:
-    # 1. Check if we already have an accepted plate candidate (e.g. Fugleramme)
+    # 1. Check if we already have a non-rejected plate candidate (and load rejected URLs to skip!)
     with connect(root) as conn:
         existing = conn.execute(
             "SELECT id FROM plates WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong' LIMIT 1",
             (sci,),
         ).fetchone()
+        rejected_urls = {
+            r["url"]
+            for r in conn.execute("SELECT url FROM plates WHERE sci = ? AND human_verdict = 'wrong'", (sci,))
+        }
 
     # If no vintage candidates yet, search Wikimedia Commons categories -> Commons search -> iNaturalist photo
-    # (zero SQLite locks held during network calls or sleeps!)
+    # (skipping any URLs previously rejected by the curator so we fall through to fresh candidates!)
     if not existing:
         found: list[tuple[float, str, str, str, str, str | None]] = []
 
@@ -508,13 +669,14 @@ def harvest_plates_for(
                             continue
                         if not re.match(r"^image/(jpeg|png|tiff)$", ii.get("mime") or ""):
                             continue
-                        if (ii.get("width") or 0) < 350 or not ii.get("thumburl"):
+                        thumb = ii.get("thumburl")
+                        if (ii.get("width") or 0) < 350 or not thumb or thumb in rejected_urls:
                             continue
                         title = re.sub(r"^File:", "", p.get("title") or "")
                         sc = score_plate(title, sci, common, wide=wide)
                         if sc < 0:
                             continue
-                        found.append((sc, ii["thumburl"], "commons_cat", "illustration", title.rsplit(".", 1)[0], ii.get("descriptionurl")))
+                        found.append((sc, thumb, "commons_cat", "illustration", title.rsplit(".", 1)[0], ii.get("descriptionurl")))
                     if found:
                         break
                 except Exception as e:
@@ -548,12 +710,13 @@ def harvest_plates_for(
                             continue
                         if not re.match(r"^image/(jpeg|png|tiff)$", ii.get("mime") or ""):
                             continue
-                        if (ii.get("width") or 0) < 350 or not ii.get("thumburl"):
+                        thumb = ii.get("thumburl")
+                        if (ii.get("width") or 0) < 350 or not thumb or thumb in rejected_urls:
                             continue
                         title = re.sub(r"^File:", "", p.get("title") or "")
                         sc = score_plate(title, sci, common, wide=False)
                         if sc >= 25:
-                            found.append((sc, ii["thumburl"], "commons_search", "illustration", title.rsplit(".", 1)[0], ii.get("descriptionurl")))
+                            found.append((sc, thumb, "commons_search", "illustration", title.rsplit(".", 1)[0], ii.get("descriptionurl")))
             except Exception as e:
                 _log(root, sci, "plate_commons_search", "error", detail=str(e))
 
@@ -571,7 +734,7 @@ def harvest_plates_for(
                             continue
                         dp = tx.get("default_photo") or {}
                         u = dp.get("medium_url") or dp.get("url")
-                        if u and dp.get("license_code"):
+                        if u and dp.get("license_code") and u not in rejected_urls:
                             found.append((5.0, u, "inat_photo", "photo", dp.get("attribution") or "iNaturalist", tx.get("wikipedia_url")))
                             break
             except Exception as e:
@@ -750,8 +913,12 @@ def harvest_wikidata_for(
             has_plate = conn.execute(
                 "SELECT 1 FROM plates WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong' LIMIT 1", (sci,)
             ).fetchone()
+            rejected_urls = {
+                r["url"]
+                for r in conn.execute("SELECT url FROM plates WHERE sci = ? AND human_verdict = 'wrong'", (sci,))
+            }
             if not has_plate:
-                for c in (claims.get("P18") or [])[:2]:
+                for c in (claims.get("P18") or [])[:3]:
                     fname = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
                     if not isinstance(fname, str) or BAD_PLATE_RE.search(fname):
                         continue
@@ -765,6 +932,8 @@ def harvest_wikidata_for(
                     if not is_illus and not allow_photo:
                         continue
                     url = _commons_thumb_url(fname, 800)
+                    if url in rejected_urls:
+                        continue
                     sc = score_plate(fname, sci, common) if is_illus else 12.0
                     if sc < 0:
                         continue
@@ -911,6 +1080,7 @@ def harvest_traits_and_blurb(
             _log(root, sci, "wiki_measures", "error", detail=str(e))
 
     status = "complete" if (family and blurb) else ("partial" if (family or blurb) else "missing")
+    tags_json = json.dumps(compute_species_tags(sci, common, taxon_class, family=family, order_name=order_name))
     with connect(root) as conn:
         conn.execute(
             """
@@ -925,6 +1095,7 @@ def harvest_traits_and_blurb(
               iucn = COALESCE(?, iucn),
               blurb = COALESCE(?, blurb),
               blurb_url = COALESCE(?, blurb_url),
+              tags_json = ?,
               traits_status = ?,
               updated_at = ?
             WHERE sci = ?
@@ -940,6 +1111,7 @@ def harvest_traits_and_blurb(
                 iucn,
                 blurb,
                 blurb_url,
+                tags_json,
                 status,
                 utc_now(),
                 sci,
@@ -1001,12 +1173,16 @@ def harvest_audio_for(
         existing_count = conn.execute(
             "SELECT COUNT(*) FROM audio_clips WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong'", (sci,)
         ).fetchone()[0]
+        rejected_audio = {
+            r["url"]
+            for r in conn.execute("SELECT url FROM audio_clips WHERE sci = ? AND human_verdict = 'wrong'", (sci,))
+        }
         if existing_count >= 2:
             conn.execute("UPDATE species SET audio_status = '2_clips' WHERE sci = ?", (sci,))
             return
 
     clips: list[dict[str, Any]] = []
-    seen: set[str] = set()
+    seen: set[str] = set(rejected_audio)
 
     if gbif_key:
         try:
@@ -1187,7 +1363,7 @@ def run_batch(
                     """
                     SELECT sci, common, tier FROM species
                     WHERE tier <= ? AND (
-                      plate_status IN ('missing', 'pending')
+                      plate_status IN ('missing', 'pending', 'rejected')
                       OR traits_status != 'complete'
                       OR audio_status = 'missing'
                       OR mass_g IS NULL

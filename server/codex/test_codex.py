@@ -201,7 +201,7 @@ class CodexBackendTests(unittest.TestCase):
             for sci in ("Cervus elaphus", "Nannus troglodytes", "Tyto alba"):
                 db.promote_best_plate(conn, sci)
 
-    def test_v3_synonyms_and_plate_scoring(self) -> None:
+    def test_v3_synonyms_tags_and_plate_scoring(self) -> None:
         self.assertEqual(harvester.V3_FUG_SYNONYMS["Nannus troglodytes"], "troglodytes-troglodytes")
         self.assertEqual(harvester.V3_FUG_SYNONYMS["Curruca communis"], "sylvia-communis")
         self.assertEqual(harvester.score_plate("File:Kunstformen_jellyfish.jpg", "Cervus elaphus", "Red Deer"), -1.0)
@@ -209,6 +209,9 @@ class CodexBackendTests(unittest.TestCase):
             harvester.score_plate("File:John_Gould_Erithacus_rubecula.jpg", "Erithacus rubecula", "European Robin"),
             100.0,
         )
+        self.assertEqual(harvester.compute_species_tags("Tyto alba", "Barn Owl", "Aves", "Tytonidae", "Strigiformes"), ["owls", "nocturnal"])
+        self.assertEqual(harvester.compute_species_tags("Astur gentilis", "Eurasian Goshawk", "Aves"), ["raptors"])
+        self.assertEqual(harvester.compute_species_tags("Cervus elaphus", "Red Deer", "Mammalia"), ["mammal"])
 
     def test_wiki_measurement_extractor_handles_units_and_skips_eggs_and_antlers(self) -> None:
         ws, mg = harvester.extract_wiki_measurements(
@@ -284,11 +287,12 @@ class CodexBackendTests(unittest.TestCase):
         self.assertEqual(st.status_code, 200)
         self.assertEqual(st.json()["total_species"], 3)
 
-        # 2. Compact catalog
+        # 2. Compact catalog + dynamic ETag invalidation on update
         cat = client.get("/api/catalog")
         self.assertEqual(cat.status_code, 200)
         self.assertEqual(cat.json()["count"], 3)
-        self.assertIn("ETag", cat.headers)
+        etag1 = cat.headers["ETag"]
+        self.assertIn("mammal", cat.json()["items"][0]["tags"] + cat.json()["items"][1]["tags"])
 
         # 3. Unified BirdCard endpoint
         card = client.get("/api/species/Nannus troglodytes/card")
@@ -346,14 +350,18 @@ class CodexBackendTests(unittest.TestCase):
             names = sorted(tar.getnames())
             self.assertEqual(names, ["Cervus elaphus.webp", "Nannus troglodytes.webp"])
 
-        # 6. Hybrid semantic search via /api/search now uses freshly built int8 index!
+        # 6. Hybrid semantic search via /api/search now uses freshly built int8 index and honors tier filter!
         sr = client.get("/api/search", params={"q": "tiny brown cocked tail hedgerows"})
         self.assertEqual(sr.status_code, 200)
         sjson = sr.json()
         self.assertTrue(sjson["semantic"])
         self.assertEqual(sjson["items"][0]["sci"], "Nannus troglodytes")
+        # Tyto alba is tier 2, so filtering tier=1 excludes it from Barn Owl search
+        sr_t1 = client.get("/api/search", params={"q": "Barn Owl", "tier": 1})
+        self.assertEqual(sr_t1.status_code, 200)
+        self.assertNotIn("Tyto alba", [x["sci"] for x in sr_t1.json()["items"]])
 
-        # 7. Bidirectional curation sync
+        # 7. Bidirectional curation sync (verifies ETag also updates on species edit!)
         cur = client.post(
             "/api/curation",
             json={
@@ -361,8 +369,11 @@ class CodexBackendTests(unittest.TestCase):
                 "species": {
                     "Cervus elaphus": {
                         "sci": "Cervus elaphus",
-                        "updatedAt": db.utc_now(),
-                        "imageVerdicts": {"https://example.com/kunstformen_jellyfish.jpg": "wrong"},
+                        "updatedAt": "2099-01-01T00:00:00Z",
+                        "imageVerdicts": {
+                            "https://example.com/kunstformen_jellyfish.jpg": "wrong",
+                            "https://example.com/red_deer.jpg": "correct",
+                        },
                         "notes": "Verified red deer plate",
                     }
                 },
@@ -372,6 +383,8 @@ class CodexBackendTests(unittest.TestCase):
         self.assertEqual(cur.status_code, 200)
         self.assertEqual(cur.json()["updated_species"], 1)
         self.assertIn("Cervus elaphus", cur.json()["merged"]["species"])
+        etag2 = client.get("/api/catalog").headers["ETag"]
+        self.assertNotEqual(etag1, etag2)
 
         # 8. Clicking between multiple alternative plates promotes the most recently picked one
         # and clears the 'correct' verdict on previously picked siblings

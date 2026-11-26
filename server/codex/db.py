@@ -151,7 +151,7 @@ END;
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
 def data_dir() -> Path:
@@ -311,27 +311,43 @@ def apply_curation_payload(conn: sqlite3.Connection, payload: dict[str, Any]) ->
                 sci,
             ),
         )
+        pref_in = (entry.get("preferredImageUrl") or "").strip()
+        chosen_correct_url: str | None = pref_in or None
         for url, verdict in (entry.get("imageVerdicts") or {}).items():
             if verdict not in ("correct", "wrong"):
                 continue
+            if verdict == "correct" and not chosen_correct_url:
+                chosen_correct_url = url
             row = conn.execute("SELECT id FROM plates WHERE sci = ? AND url = ?", (sci, url)).fetchone()
             if row:
-                conn.execute("UPDATE plates SET human_verdict = ? WHERE id = ?", (verdict, row["id"]))
+                conn.execute(
+                    "UPDATE plates SET human_verdict = ?, picked_at = CASE WHEN ? = 'correct' THEN ? ELSE NULL END WHERE id = ?",
+                    (verdict, verdict, now, row["id"]),
+                )
             else:
                 conn.execute(
                     """
-                    INSERT OR IGNORE INTO plates(sci, url, source, kind, human_verdict, created_at)
-                    VALUES (?, ?, 'curated', 'illustration', ?, ?)
+                    INSERT OR IGNORE INTO plates(sci, url, source, kind, human_verdict, picked_at, created_at)
+                    VALUES (?, ?, 'curated', 'illustration', ?, ?, ?)
                     """,
-                    (sci, url, verdict, now),
+                    (sci, url, verdict, now if verdict == "correct" else None, now),
                 )
         for url in entry.get("customImageUrls") or []:
+            chosen_correct_url = url
             conn.execute(
                 """
-                INSERT OR IGNORE INTO plates(sci, url, source, kind, artist, human_verdict, auto_score, created_at)
-                VALUES (?, ?, 'custom', 'illustration', 'Curated custom', 'correct', 999.0, ?)
+                INSERT INTO plates(sci, url, source, kind, artist, human_verdict, picked_at, auto_score, created_at)
+                VALUES (?, ?, 'custom', 'illustration', 'Curated custom', 'correct', ?, 999.0, ?)
+                ON CONFLICT(sci, url) DO UPDATE SET
+                  human_verdict = 'correct',
+                  picked_at = excluded.picked_at
                 """,
-                (sci, url, now),
+                (sci, url, now, now),
+            )
+        if chosen_correct_url:
+            conn.execute(
+                "UPDATE plates SET human_verdict = NULL, picked_at = NULL WHERE sci = ? AND url != ? AND human_verdict = 'correct'",
+                (sci, chosen_correct_url),
             )
         promote_best_plate(conn, sci)
 

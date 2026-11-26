@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import gzip
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -30,7 +31,7 @@ from db import (
     utc_now,
 )
 from embeddings import SemanticIndex, hybrid_search
-from harvester import USER_AGENT, save_image_and_thumb
+from harvester import USER_AGENT, harvest_one, make_client, save_image_and_thumb
 from pack import export_pack
 
 app = FastAPI(title="birdsongs.ai Codex Server", version="0.2.0")
@@ -115,6 +116,9 @@ class PackBuildBody(BaseModel):
     tier: int | None = None
     include_embeddings: bool = True
     embeddings_backend: str = "auto"
+    embeddings_model: str = "BAAI/bge-small-en-v1.5"
+    embeddings_api_url: str | None = None
+    embeddings_dim: int | None = None
 
 
 class SpeciesEditBody(BaseModel):
@@ -216,7 +220,8 @@ def get_catalog(
                    COALESCE(s.region_override, s.region) AS region,
                    COALESCE(s.wingspan_override, s.wingspan_cm) AS wingspan_cm,
                    COALESCE(s.mass_override, s.mass_g) AS mass_g,
-                   s.iucn, s.status, s.plate_status, s.audio_status,
+                   s.iucn, s.tags_json, s.status, s.plate_status, s.audio_status,
+                   s.updated_at,
                    p.kind AS plate_kind, p.artist AS plate_artist,
                    p.qa_status AS plate_qa_status,
                    CASE WHEN p.thumb_path IS NOT NULL THEN 1 ELSE 0 END AS has_thumb
@@ -227,22 +232,47 @@ def get_catalog(
             """,
             params,
         ).fetchall()
-    items = [dict(r) for r in rows]
+    max_updated = ""
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        d = dict(r)
+        upd = d.pop("updated_at", "") or ""
+        if upd > max_updated:
+            max_updated = upd
+        raw_tags = d.pop("tags_json", "[]") or "[]"
+        try:
+            d["tags"] = json.loads(raw_tags)
+        except Exception:
+            d["tags"] = []
+        items.append(d)
     payload = {"count": len(items), "items": items}
-    etag = hashlib.sha1(json.dumps({"n": len(items), "t": tier, "v": verified_only}, sort_keys=True).encode()).hexdigest()[:16]
+    etag = hashlib.sha1(
+        json.dumps({"n": len(items), "u": max_updated, "t": tier, "v": verified_only}, sort_keys=True).encode()
+    ).hexdigest()[:16]
     return JSONResponse(payload, headers={"ETag": f'"{etag}"', "Cache-Control": "public, max-age=120"})
 
 
 @app.get("/api/search")
 def search_species(
     q: str = Query(..., min_length=1),
+    tier: int | None = Query(None),
+    status: str | None = Query(None),
+    plate_status: str | None = Query(None),
     limit: int = Query(30, ge=1, le=200),
 ) -> dict[str, Any]:
     """Hybrid FTS5 BM25 + compact int8 vector semantic search."""
     root = data_dir()
     idx = _get_semantic_index(root)
     with connect(root) as conn:
-        items = hybrid_search(conn, q, index=idx, limit=limit)
+        items = hybrid_search(
+            conn,
+            q,
+            index=idx,
+            tier=tier,
+            status=status,
+            plate_status=plate_status,
+            limit=limit,
+        )
     return {
         "query": q,
         "semantic": bool(idx),
@@ -271,8 +301,11 @@ def list_species(
         where.append("s.status = ?")
         params.append(status)
     if plate_status:
-        where.append("s.plate_status = ?")
-        params.append(plate_status)
+        if plate_status == "missing":
+            where.append("s.plate_status IN ('missing', 'rejected')")
+        else:
+            where.append("s.plate_status = ?")
+            params.append(plate_status)
     if qa_status:
         where.append("p.qa_status = ?")
         params.append(qa_status)
@@ -483,6 +516,29 @@ def update_species(sci: str, body: SpeciesEditBody) -> dict[str, Any]:
         )
     if custom_plate_id is not None:
         _ensure_plate_cached(data_dir(), custom_plate_id)
+    return get_species(sci)
+
+
+@app.post("/api/species/{sci}/reharvest")
+def reharvest_species(sci: str) -> dict[str, Any]:
+    """Re-runs harvesting for a single species (skipping any rejected plates/audio)."""
+    root = data_dir()
+    with connect(root) as conn:
+        row = conn.execute("SELECT sci, common FROM species WHERE sci = ?", (sci,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Species not found")
+    allow_photo = os.environ.get("ALLOW_PHOTO_FALLBACK", "true").lower() in ("1", "true", "yes")
+    download_audio = os.environ.get("DOWNLOAD_AUDIO", "true").lower() in ("1", "true", "yes")
+    with make_client() as client:
+        harvest_one(
+            root,
+            client,
+            row["sci"],
+            row["common"],
+            allow_photo=allow_photo,
+            download_audio=download_audio,
+            delay=0.25,
+        )
     return get_species(sci)
 
 
@@ -713,6 +769,9 @@ def build_pack_endpoint(body: PackBuildBody) -> dict[str, Any]:
         max_tier=body.tier,
         include_embeddings=body.include_embeddings,
         embeddings_backend=body.embeddings_backend,
+        embeddings_model=body.embeddings_model,
+        embeddings_api_url=body.embeddings_api_url,
+        embeddings_dim=body.embeddings_dim,
     )
     # Refresh in-memory semantic index immediately after pack build
     _get_semantic_index(root)

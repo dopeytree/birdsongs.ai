@@ -107,8 +107,8 @@
   <select id="tier" class="pill" style="width:auto">
     <option value="1">Tier 1 · UK &amp; Life List</option>
     <option value="2">Tier 2 · Fugleramme 896</option>
-    <option value="3">Tier 3 · Global Birds</option>
-    <option value="4">Tier 4 · Mammals, Amphibians &amp; Insects</option>
+    <option value="3">Tier 3 · Europe &amp; North America</option>
+    <option value="4">Tier 4 · Global Rest of World</option>
     <option value="">All Tiers</option>
   </select>
   <select id="filter" class="pill" style="width:auto">
@@ -153,6 +153,7 @@
         <div style="flex:3">
           <div id="sp-common" style="font-size:28px;line-height:1.1"></div>
           <div id="sp-sci" style="font-style:italic;color:var(--sepia);font-size:16px;margin-top:3px"></div>
+          <div id="sp-tags" style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px"></div>
         </div>
         <div style="flex:none;text-align:right">
           <span id="queue-pos" class="badge"></span>
@@ -162,7 +163,8 @@
 
       <div class="row" style="margin-top:14px">
         <button class="pill ok" id="btn-verify" type="button">✓ Verify &amp; Next <span class="kbd">Enter</span></button>
-        <button class="pill danger" id="btn-flag" type="button">⚑ Flag for later</button>
+        <button class="pill danger" id="btn-flag" type="button">⚑ Flag</button>
+        <button class="pill" id="btn-reharvest" type="button" title="Re-fetch missing/replacement plates, traits &amp; audio">↻ Re-harvest</button>
         <button class="pill" id="btn-skip" type="button">Skip <span class="kbd">→</span></button>
         <button class="pill" id="btn-prev" type="button">← Prev</button>
       </div>
@@ -308,7 +310,12 @@ async function loadQueue(keepSci = null) {
   const q = document.getElementById('search').value.trim();
   try {
     if (q && q.includes(' ')) {
-      const res = await apiJson('/api/search?' + new URLSearchParams({ q, limit: '100' }));
+      const sp = new URLSearchParams({ q, limit: '100' });
+      if (tier) sp.set('tier', tier);
+      if (f === 'missing') sp.set('plate_status', 'missing');
+      else if (f === 'suspect') sp.set('plate_status', 'suspect');
+      else if (f !== 'all') sp.set('status', f);
+      const res = await apiJson('/api/search?' + sp);
       queue = res.items || [];
       queueTotal = queue.length;
     } else {
@@ -365,6 +372,9 @@ async function showCurrent() {
 
   document.getElementById('sp-common').textContent = sp.common_override || sp.common;
   document.getElementById('sp-sci').textContent = `${sp.sci} · Tier ${sp.tier} · ${sp.taxon_class}`;
+  let tags = [];
+  try { tags = JSON.parse(sp.tags_json || '[]'); } catch (_) {}
+  document.getElementById('sp-tags').innerHTML = (tags || []).map(t => `<span class="badge">${esc(t)}</span>`).join('');
   const totalTxt = queueTotal > queue.length ? ` (of ${queueTotal})` : '';
   document.getElementById('queue-pos').textContent = `${idx + 1} / ${queue.length}${totalTxt}`;
   const st = document.getElementById('sp-status');
@@ -628,8 +638,27 @@ document.getElementById('btn-logs').onclick = toggleLogs;
 document.getElementById('btn-manifest').onclick = openManifest;
 document.getElementById('btn-plate-ok').onclick = () => ratePlate('correct');
 document.getElementById('btn-plate-wrong').onclick = () => ratePlate('wrong');
+async function reharvestCurrent() {
+  if (busy || !current) return;
+  busy = true;
+  const btn = document.getElementById('btn-reharvest');
+  btn.disabled = true; btn.textContent = '↻ Harvesting…';
+  try {
+    await apiJson('/api/species/' + encodeURIComponent(current.species.sci) + '/reharvest', { method: 'POST' });
+    await showCurrent();
+    loadStats();
+    toast('↻ Re-harvested ' + (current.species.common_override || current.species.common));
+  } catch (e) {
+    toast('Re-harvest failed: ' + e.message, true);
+  } finally {
+    btn.disabled = false; btn.textContent = '↻ Re-harvest';
+    busy = false;
+  }
+}
+
 document.getElementById('btn-verify').onclick = () => saveAndNext('verified');
 document.getElementById('btn-flag').onclick = () => saveAndNext('flagged');
+document.getElementById('btn-reharvest').onclick = reharvestCurrent;
 document.getElementById('btn-skip').onclick = () => step(1);
 document.getElementById('btn-prev').onclick = () => step(-1);
 document.getElementById('btn-add-url').onclick = addCustomUrl;

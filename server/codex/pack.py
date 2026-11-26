@@ -87,6 +87,9 @@ def export_pack(
     max_tier: int | None = None,
     include_embeddings: bool = True,
     embeddings_backend: str = "auto",
+    embeddings_model: str = "BAAI/bge-small-en-v1.5",
+    embeddings_api_url: str | None = None,
+    embeddings_dim: int | None = None,
 ) -> dict[str, Any]:
     init_db(root)
     packs = root / "packs"
@@ -136,7 +139,14 @@ def export_pack(
         "curation_json": _artifact_entry(cur_path),
     }
     if include_embeddings:
-        emb = build_embeddings(root, backend=embeddings_backend, max_tier=max_tier)
+        emb = build_embeddings(
+            root,
+            backend=embeddings_backend,
+            model_name=embeddings_model,
+            max_tier=max_tier,
+            api_url=embeddings_api_url,
+            target_dim=embeddings_dim,
+        )
         artifacts["embeddings_bin"] = _artifact_entry(Path(emb["bin_path"]))
         artifacts["embeddings_index"] = _artifact_entry(Path(emb["index_path"]))
         counts["embeddings"] = emb["count"]
@@ -164,13 +174,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Export offline birdsongs.ai Codex release packs")
     parser.add_argument("--tier", type=int, default=None, help="Include species up to this tier (default: all)")
     parser.add_argument("--no-embeddings", action="store_true", help="Skip building int8 semantic embeddings")
-    parser.add_argument("--embeddings-backend", choices=("auto", "bge", "hashed"), default="auto")
+    parser.add_argument("--embeddings-backend", choices=("auto", "openai", "bge", "hashed"), default="auto")
+    parser.add_argument("--embeddings-model", type=str, default="BAAI/bge-small-en-v1.5")
+    parser.add_argument("--embeddings-api-url", type=str, default=None)
+    parser.add_argument("--embeddings-dim", type=int, default=None)
     args = parser.parse_args()
     export_pack(
         data_dir(),
         max_tier=args.tier,
         include_embeddings=not args.no_embeddings,
         embeddings_backend=args.embeddings_backend,
+        embeddings_model=args.embeddings_model,
+        embeddings_api_url=args.embeddings_api_url,
+        embeddings_dim=args.embeddings_dim,
     )
 
 

@@ -412,6 +412,9 @@ def hybrid_search(
     query: str,
     *,
     index: SemanticIndex | None = None,
+    tier: int | None = None,
+    status: str | None = None,
+    plate_status: str | None = None,
     limit: int = 30,
 ) -> list[dict[str, Any]]:
     """Reciprocal Rank Fusion of SQLite FTS5 BM25 + int8 vector semantic search."""
@@ -421,6 +424,7 @@ def hybrid_search(
 
     rrf: dict[str, float] = {}
     reasons: dict[str, list[str]] = {}
+    cand_limit = max(limit * 3, 60)
 
     # 1. Exact/prefix LIKE match on common/scientific name (highest boost)
     like = f"%{q.lower()}%"
@@ -431,7 +435,7 @@ def hybrid_search(
         ORDER BY tier ASC, common ASC
         LIMIT ?
         """,
-        (like, like, limit),
+        (like, like, cand_limit),
     ).fetchall()
     for rank, r in enumerate(exact_rows):
         sci = r["sci"]
@@ -450,7 +454,7 @@ def hybrid_search(
                 ORDER BY bm25(species_fts)
                 LIMIT ?
                 """,
-                (fts_query, limit * 2),
+                (fts_query, cand_limit),
             ).fetchall()
             for rank, r in enumerate(fts_rows):
                 sci = r["sci"]
@@ -461,15 +465,30 @@ def hybrid_search(
 
     # 3. Semantic int8 cosine similarity search
     if index is not None:
-        for rank, (sci, sim) in enumerate(index.search(q, top_k=limit * 2)):
+        for rank, (sci, sim) in enumerate(index.search(q, top_k=cand_limit)):
             rrf[sci] = rrf.get(sci, 0.0) + (1.0 + sim) / (45.0 + rank)
             reasons.setdefault(sci, []).append(f"vec:{sim:.2f}")
 
     if not rrf:
         return []
 
-    ranked_scis = sorted(rrf.keys(), key=lambda s: -rrf[s])[:limit]
+    ranked_scis = sorted(rrf.keys(), key=lambda s: -rrf[s])[:cand_limit]
     placeholders = ",".join("?" for _ in ranked_scis)
+    where = [f"s.sci IN ({placeholders})"]
+    params: list[Any] = list(ranked_scis)
+    if tier is not None:
+        where.append("s.tier = ?")
+        params.append(tier)
+    if status:
+        where.append("s.status = ?")
+        params.append(status)
+    if plate_status:
+        if plate_status == "missing":
+            where.append("s.plate_status IN ('missing', 'rejected')")
+        else:
+            where.append("s.plate_status = ?")
+            params.append(plate_status)
+
     rows = conn.execute(
         f"""
         SELECT s.sci, COALESCE(s.common_override, s.common) AS common, s.taxon_class, s.tier,
@@ -481,9 +500,9 @@ def hybrid_search(
                p.thumb_path, p.local_path, p.kind AS plate_kind, p.qa_status
         FROM species s
         LEFT JOIN plates p ON p.sci = s.sci AND p.is_primary = 1
-        WHERE s.sci IN ({placeholders})
+        WHERE {' AND '.join(where)}
         """,
-        ranked_scis,
+        params,
     ).fetchall()
     by_sci = {r["sci"]: dict(r) for r in rows}
     out: list[dict[str, Any]] = []
@@ -494,6 +513,8 @@ def hybrid_search(
         item["score"] = round(rrf[sci], 5)
         item["matched_by"] = reasons.get(sci, [])
         out.append(item)
+        if len(out) >= limit:
+            break
     return out
 
 
