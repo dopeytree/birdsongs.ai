@@ -350,16 +350,24 @@ class CodexBackendTests(unittest.TestCase):
         self.assertIn("Cervus elaphus", cur.json()["merged"]["species"])
 
         # 8. Clicking between multiple alternative plates promotes the most recently picked one
+        # and clears the 'correct' verdict on previously picked siblings
         plates_before = client.get("/api/species/Cervus elaphus").json()["plates"]
         p1, p2 = plates_before[0]["id"], plates_before[1]["id"]
         self.assertEqual(client.post(f"/api/plates/{p1}/verdict", json={"verdict": "correct"}).json()["primary_plate_id"], p1)
         self.assertEqual(client.post(f"/api/plates/{p2}/verdict", json={"verdict": "correct"}).json()["primary_plate_id"], p2)
+        plates_mid = {p["id"]: p for p in client.get("/api/species/Cervus elaphus").json()["plates"]}
+        self.assertEqual(plates_mid[p2]["human_verdict"], "correct")
+        self.assertIsNone(plates_mid[p1]["human_verdict"])
         self.assertEqual(client.post(f"/api/plates/{p1}/verdict", json={"verdict": "correct"}).json()["primary_plate_id"], p1)
 
-        # 9. Review HTML UI renders cleanly
+        # 9. Root redirects to /review and Review HTML UI renders cleanly with single <main>
+        root_r = client.get("/", follow_redirects=False)
+        self.assertIn(root_r.status_code, (302, 307))
+        self.assertEqual(root_r.headers["location"], "/review")
         rv = client.get("/review")
         self.assertEqual(rv.status_code, 200)
         self.assertIn("QA Suspect / Mismatch", rv.text)
+        self.assertEqual(rv.text.count("<main>"), 1)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,8 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+import httpx
 from pydantic import BaseModel
 
 from db import (
@@ -29,6 +30,7 @@ from db import (
     utc_now,
 )
 from embeddings import SemanticIndex, hybrid_search
+from harvester import USER_AGENT, save_image_and_thumb
 from pack import export_pack
 
 app = FastAPI(title="birdsongs.ai Codex Server", version="0.2.0")
@@ -58,6 +60,44 @@ def _get_semantic_index(root: Path | None = None) -> SemanticIndex | None:
 @app.on_event("startup")
 def _startup() -> None:
     init_db()
+
+
+def _ensure_plate_cached(root: Path, plate_id: int) -> tuple[str | None, str | None]:
+    """Downloads & thumbnails a plate on demand if it has no local WebP cache yet."""
+    with connect(root) as conn:
+        p = conn.execute(
+            "SELECT id, sci, url, local_path, thumb_path FROM plates WHERE id = ? LIMIT 1", (plate_id,)
+        ).fetchone()
+    if not p:
+        return None, None
+    if p["local_path"] and (root / p["local_path"]).exists():
+        return p["local_path"], p["thumb_path"]
+    url = (p["url"] or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return None, None
+    try:
+        with httpx.Client(
+            timeout=httpx.Timeout(12.0, connect=6.0),
+            follow_redirects=True,
+            headers={"User-Agent": USER_AGENT},
+        ) as client:
+            resp = client.get(url)
+            if resp.status_code != 200 or not resp.content:
+                return None, None
+            plate_rel, thumb_rel = save_image_and_thumb(root, p["sci"], url, resp.content)
+        with connect(root) as conn:
+            conn.execute(
+                "UPDATE plates SET local_path = ?, thumb_path = ? WHERE id = ?",
+                (plate_rel, thumb_rel, plate_id),
+            )
+        return plate_rel, thumb_rel
+    except Exception:
+        return None, None
+
+
+@app.get("/", include_in_schema=False)
+def root_redirect() -> RedirectResponse:
+    return RedirectResponse(url="/review")
 
 
 class VerdictBody(BaseModel):
@@ -420,20 +460,29 @@ def update_species(sci: str, body: SpeciesEditBody) -> dict[str, Any]:
                 sci,
             ),
         )
+        custom_plate_id: int | None = None
         if body.custom_image_url and body.custom_image_url.strip():
             url = body.custom_image_url.strip()
+            picked_at = datetime.now(timezone.utc).isoformat()
             conn.execute(
                 """
-                INSERT OR IGNORE INTO plates(sci, url, source, kind, artist, human_verdict, auto_score, created_at)
-                VALUES (?, ?, 'custom', 'illustration', 'Curated custom', 'correct', 999.0, ?)
+                INSERT INTO plates(sci, url, source, kind, artist, human_verdict, picked_at, auto_score, created_at)
+                VALUES (?, ?, 'custom', 'illustration', 'Curated custom', 'correct', ?, 999.0, ?)
+                ON CONFLICT(sci, url) DO UPDATE SET
+                  human_verdict = 'correct',
+                  picked_at = excluded.picked_at
                 """,
-                (sci, url, now),
+                (sci, url, picked_at, now),
             )
+            row_p = conn.execute("SELECT id FROM plates WHERE sci = ? AND url = ?", (sci, url)).fetchone()
+            custom_plate_id = row_p["id"] if row_p else None
             promote_best_plate(conn, sci)
         conn.execute(
             "INSERT INTO curation_events(at, sci, kind, target, verdict, note) VALUES (?, ?, 'edit', 'metadata', ?, ?)",
             (now, sci, body.status or "edited", clean(body.notes)),
         )
+    if custom_plate_id is not None:
+        _ensure_plate_cached(data_dir(), custom_plate_id)
     return get_species(sci)
 
 
@@ -441,10 +490,17 @@ def update_species(sci: str, body: SpeciesEditBody) -> dict[str, Any]:
 def verdict_plate(plate_id: int, body: VerdictBody) -> dict[str, Any]:
     now = utc_now()
     picked_at = datetime.now(timezone.utc).isoformat() if body.verdict == "correct" else None
-    with connect() as conn:
+    root = data_dir()
+    with connect(root) as conn:
         p = conn.execute("SELECT * FROM plates WHERE id = ?", (plate_id,)).fetchone()
         if not p:
             raise HTTPException(status_code=404, detail="Plate not found")
+        if body.verdict == "correct":
+            # Only one candidate plate should hold the active 'correct' selection at a time
+            conn.execute(
+                "UPDATE plates SET human_verdict = NULL, picked_at = NULL WHERE sci = ? AND id != ? AND human_verdict = 'correct'",
+                (p["sci"], plate_id),
+            )
         conn.execute(
             "UPDATE plates SET human_verdict = ?, picked_at = ?, reject_reason = ? WHERE id = ?",
             (body.verdict, picked_at, body.reason, plate_id),
@@ -455,7 +511,12 @@ def verdict_plate(plate_id: int, body: VerdictBody) -> dict[str, Any]:
                 "INSERT INTO curation_events(at, sci, kind, target, verdict, note) VALUES (?, ?, 'image', ?, ?, ?)",
                 (now, p["sci"], p["url"], body.verdict, body.reason),
             )
-        return {"ok": True, "sci": p["sci"], "primary_plate_id": best["id"] if best else None}
+        best_id = best["id"] if best else None
+        best_needs_cache = bool(best and not best["local_path"])
+        sci = p["sci"]
+    if best_id is not None and best_needs_cache:
+        _ensure_plate_cached(root, best_id)
+    return {"ok": True, "sci": sci, "primary_plate_id": best_id}
 
 
 @app.get("/api/qa/queue")
@@ -531,11 +592,14 @@ def serve_thumb(sci: str):
     root = data_dir()
     with connect(root) as conn:
         p = conn.execute(
-            "SELECT thumb_path, local_path FROM plates WHERE sci = ? AND is_primary = 1 LIMIT 1", (sci,)
+            "SELECT id, thumb_path, local_path FROM plates WHERE sci = ? AND is_primary = 1 LIMIT 1", (sci,)
         ).fetchone()
     if not p:
         raise HTTPException(status_code=404, detail="No plate cached")
     rel = p["thumb_path"] or p["local_path"]
+    if not rel or not (root / rel).exists():
+        plate_rel, thumb_rel = _ensure_plate_cached(root, p["id"])
+        rel = thumb_rel or plate_rel
     if not rel:
         raise HTTPException(status_code=404, detail="Plate not downloaded yet")
     path = root / rel
@@ -549,11 +613,14 @@ def serve_plate_by_id(plate_id: int):
     root = data_dir()
     with connect(root) as conn:
         p = conn.execute(
-            "SELECT local_path, thumb_path, artist, kind FROM plates WHERE id = ? LIMIT 1", (plate_id,)
+            "SELECT id, local_path, thumb_path, artist, kind FROM plates WHERE id = ? LIMIT 1", (plate_id,)
         ).fetchone()
     if not p:
         raise HTTPException(status_code=404, detail="Plate not found")
     rel = p["local_path"] or p["thumb_path"]
+    if not rel or not (root / rel).exists():
+        plate_rel, thumb_rel = _ensure_plate_cached(root, p["id"])
+        rel = plate_rel or thumb_rel
     if not rel:
         raise HTTPException(status_code=404, detail="Plate not downloaded yet")
     path = root / rel
@@ -575,12 +642,15 @@ def serve_plate(sci: str):
     root = data_dir()
     with connect(root) as conn:
         p = conn.execute(
-            "SELECT local_path, thumb_path, artist, license, page_url, kind FROM plates WHERE sci = ? AND is_primary = 1 LIMIT 1",
+            "SELECT id, local_path, thumb_path, artist, license, page_url, kind FROM plates WHERE sci = ? AND is_primary = 1 LIMIT 1",
             (sci,),
         ).fetchone()
     if not p:
         raise HTTPException(status_code=404, detail="No plate cached")
     rel = p["local_path"] or p["thumb_path"]
+    if not rel or not (root / rel).exists():
+        plate_rel, thumb_rel = _ensure_plate_cached(root, p["id"])
+        rel = plate_rel or thumb_rel
     if not rel:
         raise HTTPException(status_code=404, detail="Plate not downloaded yet")
     path = root / rel

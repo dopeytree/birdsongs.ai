@@ -56,6 +56,7 @@ V3_FUG_SYNONYMS: dict[str, str] = {
     "Schoeniclus rusticus": "emberiza-rustica",
     "Schoeniclus aureolus": "emberiza-aureola",
     "Granativora melanocephala": "emberiza-melanocephala",
+    "Melophus melanocephalus": "emberiza-melanocephala",
     "Nannus troglodytes": "troglodytes-troglodytes",
     "Setophaga aestiva": "setophaga-petechia",
     "Icterus bullockiorum": "icterus-bullockii",
@@ -162,15 +163,36 @@ def make_client() -> httpx.Client:
     )
 
 
+def _fetch_text_cached(client: httpx.Client, url: str, cache_file: Path) -> str:
+    """Fetches a bootstrap metadata file with 2 retries and local cache fallback."""
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    last_err: Exception | None = None
+    for attempt in range(2):
+        try:
+            r = client.get(url)
+            if r.status_code == 200 and r.text.strip():
+                cache_file.write_text(r.text, encoding="utf-8")
+                return r.text
+            last_err = RuntimeError(f"HTTP {r.status_code}")
+        except Exception as e:
+            last_err = e
+        if attempt == 0:
+            time.sleep(1.0)
+    if cache_file.exists() and cache_file.stat().st_size > 0:
+        return cache_file.read_text(encoding="utf-8")
+    raise last_err or RuntimeError(f"Failed to fetch {url}")
+
+
 def bootstrap_catalog(root: Path, client: httpx.Client) -> dict[str, Any]:
     """Loads BirdNET+ 10K species, UK Tier-1 list, Fugleramme manifest & 10,661 body masses."""
     init_db(root)
+    cache_dir = root / "packs" / "_bootstrap_cache"
     print("[bootstrap] Downloading BirdNET+ 10K labels, UK list, Fugleramme manifest & bird_sizes.csv...")
 
-    labels_txt = client.get(SHARED_LABELS_URL).text
+    labels_txt = _fetch_text_cached(client, SHARED_LABELS_URL, cache_dir / "birdnet_labels.csv")
     uk_scis: set[str] = set()
     try:
-        uk_txt = client.get(UK_LABELS_URL).text
+        uk_txt = _fetch_text_cached(client, UK_LABELS_URL, cache_dir / "uk_labels.txt")
         for line in uk_txt.splitlines():
             line = line.strip()
             if "_" in line:
@@ -182,9 +204,15 @@ def bootstrap_catalog(root: Path, client: httpx.Client) -> dict[str, Any]:
     fug_aliases: dict[str, str] = {}
     masses: dict[str, float] = {}
     try:
-        fug_manifest = client.get(FUG_MANIFEST_URL).json()
-        fug_aliases = client.get(FUG_ALIASES_URL).json()
-        sizes_txt = client.get(FUG_SIZES_URL).text
+        fug_manifest = json.loads(_fetch_text_cached(client, FUG_MANIFEST_URL, cache_dir / "fug_manifest.json"))
+    except Exception as e:
+        print(f"[bootstrap] Fugleramme manifest warning: {e}")
+    try:
+        fug_aliases = json.loads(_fetch_text_cached(client, FUG_ALIASES_URL, cache_dir / "fug_aliases.json"))
+    except Exception as e:
+        print(f"[bootstrap] Fugleramme aliases warning: {e}")
+    try:
+        sizes_txt = _fetch_text_cached(client, FUG_SIZES_URL, cache_dir / "bird_sizes.csv")
         for row in csv.DictReader(io.StringIO(sizes_txt)):
             sci = (row.get("scientific_name") or "").strip()
             mg = row.get("mass_g")
@@ -194,7 +222,7 @@ def bootstrap_catalog(root: Path, client: httpx.Client) -> dict[str, Any]:
                 except ValueError:
                     pass
     except Exception as e:
-        print(f"[bootstrap] Fugleramme metadata warning: {e}")
+        print(f"[bootstrap] Fugleramme sizes warning: {e}")
 
     # Index Fugleramme manifest files by slug
     fug_by_slug: dict[str, list[tuple[str, dict[str, Any]]]] = {}
@@ -233,6 +261,11 @@ def bootstrap_catalog(root: Path, client: httpx.Client) -> dict[str, Any]:
                 tier = 4
 
             mass_g = masses.get(sci)
+            if mass_g is None and sci in fug_aliases:
+                mass_g = masses.get(fug_aliases[sci])
+            if mass_g is None and sci in V3_FUG_SYNONYMS:
+                syn_sci = V3_FUG_SYNONYMS[sci].replace("-", " ").capitalize()
+                mass_g = masses.get(syn_sci)
             conn.execute(
                 """
                 INSERT INTO species(sci, common, taxon_class, tier, mass_g, updated_at)
@@ -532,12 +565,17 @@ def harvest_wikidata_for(
                 break
 
         region = None
-        region_qids: list[str] = []
-        for prop in ("P183", "P9714"):
-            for c in (claims.get(prop) or [])[:3]:
-                rq = (((c.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}).get("id")
-                if rq and rq not in region_qids:
-                    region_qids.append(rq)
+        endemic_qids: list[str] = []
+        range_qids: list[str] = []
+        for c in (claims.get("P183") or [])[:3]:
+            rq = (((c.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}).get("id")
+            if rq and rq not in endemic_qids:
+                endemic_qids.append(rq)
+        for c in (claims.get("P9714") or [])[:12]:
+            rq = (((c.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}).get("id")
+            if rq and rq not in range_qids and rq not in endemic_qids:
+                range_qids.append(rq)
+        region_qids = (endemic_qids + range_qids)[:12]
         if region_qids:
             try:
                 time.sleep(delay * 0.3)
@@ -545,7 +583,7 @@ def harvest_wikidata_for(
                     "https://www.wikidata.org/w/api.php",
                     params={
                         "action": "wbgetentities",
-                        "ids": "|".join(region_qids[:3]),
+                        "ids": "|".join(region_qids),
                         "props": "labels",
                         "languages": "en",
                         "format": "json",
@@ -553,13 +591,29 @@ def harvest_wikidata_for(
                 )
                 if lr.status_code == 200:
                     ents = lr.json().get("entities") or {}
-                    names = [
+                    broad_regions = {
+                        "Europe", "Asia", "Africa", "North America", "South America",
+                        "Central America", "Oceania", "Australia", "Antarctica",
+                        "Eurasia", "Palearctic", "Holarctic", "Afrotropical realm",
+                        "Indomalayan realm", "Neotropical realm", "Nearctic realm",
+                        "Australasian realm", "British Isles", "United Kingdom",
+                        "Great Britain", "Ireland", "Mediterranean", "Arctic",
+                    }
+                    all_names = [
                         ((ents.get(rq) or {}).get("labels") or {}).get("en", {}).get("value")
-                        for rq in region_qids[:3]
+                        for rq in region_qids
                     ]
-                    names = [n for n in names if n]
-                    if names:
-                        region = ", ".join(names)
+                    all_names = [n for n in all_names if n]
+                    # Prefer endemic labels (P183) or broad continents/realms over noisy micro-localities
+                    endemic_names = [
+                        ((ents.get(rq) or {}).get("labels") or {}).get("en", {}).get("value")
+                        for rq in endemic_qids
+                    ]
+                    endemic_names = [n for n in endemic_names if n]
+                    broad = [n for n in all_names if n in broad_regions]
+                    picked = list(dict.fromkeys(endemic_names + broad))[:3] or all_names[:2]
+                    if picked:
+                        region = ", ".join(picked)
             except Exception:
                 pass
 

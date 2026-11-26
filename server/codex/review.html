@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>birdsongs.ai — Codex Review & Diagnostics</title>
+<title>birdsongs.ai — Codex Review &amp; Diagnostics</title>
 <style>
   :root {
     --paper: #EEE5CE;
@@ -12,6 +12,7 @@
     --sepia: #6B5338;
     --rule: #BCAB86;
     --madder: #8C3B2A;
+    --moss: #3B5B3B;
   }
   * { box-sizing: border-box; }
   body {
@@ -19,40 +20,61 @@
     font-family: Georgia, "Times New Roman", serif; line-height: 1.45;
   }
   header {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
-    padding: 14px 20px; border-bottom: 1px solid var(--rule);
-    background: rgba(238,229,206,.92); position: sticky; top: 0; z-index: 10;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    padding: 12px 20px; border-bottom: 1px solid var(--rule);
+    background: rgba(238,229,206,.94); position: sticky; top: 0; z-index: 10;
   }
   h1 { margin: 0; font-size: 20px; font-weight: 400; letter-spacing: .5px; }
   .caps { font-variant: small-caps; letter-spacing: .8px; font-size: 13px; }
   .pill {
     border: none; border-radius: 11px; padding: 6px 11px; cursor: pointer;
     background: var(--paper-deep); color: var(--ink); font: inherit; font-size: 13px;
+    transition: filter .12s, opacity .12s;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    white-space: nowrap;
   }
-  .pill:hover { filter: brightness(.95); }
+  .pill:hover:not(:disabled) { filter: brightness(.94); }
+  .pill:disabled { opacity: .45; cursor: not-allowed; }
   .pill.active, .pill.primary { background: var(--ink); color: var(--paper); }
   .pill.danger { color: var(--madder); }
-  .pill.ok { background: #3B5B3B; color: var(--paper); }
+  .pill.danger.active { background: var(--madder); color: var(--paper); }
+  .pill.ok { background: var(--moss); color: var(--paper); }
+  .pill.ok:disabled { background: var(--paper-deep); color: var(--sepia); opacity: .55; }
   .spacer { flex: 1; }
-  .stats { display: flex; gap: 10px; flex-wrap: wrap; padding: 10px 20px; border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--sepia); }
-  .stat-card { background: rgba(226,213,183,.5); padding: 6px 10px; border-radius: 10px; }
-  main { max-width: 1080px; margin: 20px auto; padding: 0 20px 60px; }
+  .stats {
+    display: flex; gap: 8px; flex-wrap: wrap; padding: 9px 20px;
+    border-bottom: 1px solid var(--rule); font-size: 12.5px; color: var(--sepia);
+  }
+  .stat-card { background: rgba(226,213,183,.5); padding: 5px 10px; border-radius: 10px; }
+  main { max-width: 1100px; margin: 18px auto; padding: 0 20px 64px; }
   .grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 28px; align-items: start; }
   @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
   .plate-box {
     background: rgba(226,213,183,.35); border-radius: 16px; padding: 18px;
-    text-align: center; min-height: 300px; display: flex; flex-direction: column;
+    text-align: center; min-height: 310px; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 12px;
   }
   .plate-box img { max-width: 100%; max-height: 440px; object-fit: contain; mix-blend-mode: multiply; }
   .alts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .alt {
-    width: 74px; height: 92px; padding: 3px; border-radius: 8px; cursor: pointer;
+    width: 78px; height: 96px; padding: 3px; border-radius: 8px; cursor: pointer;
     background: var(--paper-deep); border: 2px solid transparent; position: relative;
+    overflow: hidden; transition: border-color .12s, transform .12s;
   }
-  .alt.primary { border-color: var(--madder); }
-  .alt.wrong { opacity: .35; }
-  .alt img { width: 100%; height: 100%; object-fit: contain; }
+  .alt:hover { transform: translateY(-1px); border-color: var(--sepia); }
+  .alt.primary { border-color: var(--madder); box-shadow: 0 0 0 1px var(--madder); }
+  .alt.correct::after {
+    content: "✓"; position: absolute; top: 3px; right: 4px; font-size: 11px;
+    background: var(--moss); color: var(--paper); border-radius: 99px;
+    width: 16px; height: 16px; line-height: 16px; text-align: center;
+  }
+  .alt.wrong { opacity: .38; filter: grayscale(.8); }
+  .alt.wrong::after {
+    content: "✕"; position: absolute; top: 3px; right: 4px; font-size: 11px;
+    background: var(--madder); color: var(--paper); border-radius: 99px;
+    width: 16px; height: 16px; line-height: 16px; text-align: center;
+  }
+  .alt img { width: 100%; height: 100%; object-fit: contain; display: block; }
   label { display: block; font-size: 11.5px; color: var(--sepia); text-transform: uppercase; letter-spacing: .6px; margin-top: 10px; }
   input, textarea, select {
     width: 100%; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--rule);
@@ -61,11 +83,22 @@
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .row > * { flex: 1; }
   .audio-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 13.5px; }
-  .kbd { font-family: monospace; font-size: 11px; background: var(--paper-deep); padding: 1px 5px; border-radius: 4px; }
+  .audio-row.wrong { opacity: .45; text-decoration: line-through; }
+  .kbd { font-family: monospace; font-size: 11px; background: rgba(42,36,28,.12); padding: 1px 5px; border-radius: 4px; }
+  .pill.ok .kbd, .pill.active .kbd { background: rgba(238,229,206,.22); }
   .log-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  .log-table th, .log-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); }
-  .badge { font-size: 11px; padding: 2px 7px; border-radius: 8px; background: var(--paper-deep); }
+  .log-table th, .log-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 8px; background: var(--paper-deep); display: inline-block; }
   .badge.madder { background: var(--madder); color: var(--paper); }
+  .badge.ok { background: var(--moss); color: var(--paper); }
+  #toast {
+    position: fixed; top: 64px; right: 20px;
+    background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 12px;
+    font-size: 13px; box-shadow: 0 6px 20px rgba(42,36,28,.22);
+    opacity: 0; pointer-events: none; transition: opacity .18s; z-index: 50;
+  }
+  #toast.show { opacity: 1; }
+  #toast.err { background: var(--madder); }
 </style>
 </head>
 <body>
@@ -75,6 +108,7 @@
     <option value="1">Tier 1 · UK &amp; Life List</option>
     <option value="2">Tier 2 · Fugleramme 896</option>
     <option value="3">Tier 3 · Global Birds</option>
+    <option value="4">Tier 4 · Mammals, Amphibians &amp; Insects</option>
     <option value="">All Tiers</option>
   </select>
   <select id="filter" class="pill" style="width:auto">
@@ -87,14 +121,15 @@
   </select>
   <input id="search" placeholder="Search or describe bird…" style="width:210px" />
   <div class="spacer"></div>
-  <button class="pill" id="btn-pack" onclick="buildPack()">Build Pack</button>
-  <button class="pill" onclick="toggleLogs()">Diagnostics Log</button>
-  <a class="pill" href="/pack/manifest.json" target="_blank" style="text-decoration:none">Pack Manifest</a>
+  <button class="pill" id="btn-pack" type="button">Build Pack</button>
+  <button class="pill" id="btn-logs" type="button">Diagnostics Log</button>
+  <button class="pill" id="btn-manifest" type="button">Pack Manifest</button>
 </header>
 
 <div id="stats" class="stats">Loading Codex stats…</div>
 
-<main id="review-pane">
+<main>
+<section id="review-pane">
   <div id="empty" style="display:none;text-align:center;padding:48px;font-style:italic;color:var(--sepia)">
     No species in this queue. Try switching Tier or filter above.
   </div>
@@ -105,8 +140,8 @@
         <div id="plate-empty" style="display:none;font-style:italic;color:var(--sepia)">No image cached for this species yet.</div>
         <div id="plate-meta" style="font-size:12px;color:var(--sepia)"></div>
         <div class="row" style="justify-content:center;flex:none">
-          <button class="pill ok" onclick="ratePlate('correct')">✓ Correct image</button>
-          <button class="pill danger" onclick="ratePlate('wrong')">✕ Wrong image <span class="kbd">X</span></button>
+          <button class="pill ok" id="btn-plate-ok" type="button">✓ Correct image</button>
+          <button class="pill danger" id="btn-plate-wrong" type="button">✕ Wrong image <span class="kbd">X</span></button>
         </div>
       </div>
       <div id="alts" class="alts"></div>
@@ -126,61 +161,107 @@
       </div>
 
       <div class="row" style="margin-top:14px">
-        <button class="pill ok" onclick="saveAndNext('verified')">✓ Verify &amp; Next <span class="kbd">Enter</span></button>
-        <button class="pill danger" onclick="saveAndNext('flagged')">⚑ Flag for later</button>
-        <button class="pill" onclick="step(1)">Skip <span class="kbd">→</span></button>
-        <button class="pill" onclick="step(-1)">← Prev</button>
+        <button class="pill ok" id="btn-verify" type="button">✓ Verify &amp; Next <span class="kbd">Enter</span></button>
+        <button class="pill danger" id="btn-flag" type="button">⚑ Flag for later</button>
+        <button class="pill" id="btn-skip" type="button">Skip <span class="kbd">→</span></button>
+        <button class="pill" id="btn-prev" type="button">← Prev</button>
       </div>
 
-      <label>Common name override</label>
+      <label for="f-common">Common name override</label>
       <input id="f-common" />
       <div class="row">
-        <div><label>Family</label><input id="f-family" /></div>
-        <div><label>Native range</label><input id="f-region" /></div>
+        <div><label for="f-family">Family</label><input id="f-family" /></div>
+        <div><label for="f-region">Native range</label><input id="f-region" /></div>
       </div>
       <div class="row">
-        <div><label>Wingspan (cm)</label><input id="f-wingspan" type="number" step="0.1" /></div>
-        <div><label>Weight (g)</label><input id="f-mass" type="number" step="0.1" /></div>
+        <div><label for="f-wingspan">Wingspan (cm)</label><input id="f-wingspan" type="number" step="0.1" /></div>
+        <div><label for="f-mass">Weight (g)</label><input id="f-mass" type="number" step="0.1" /></div>
       </div>
-      <label>Summary / Blurb</label>
+      <label for="f-blurb">Summary / Blurb</label>
       <textarea id="f-blurb" rows="3"></textarea>
-      <label>Curator Notes</label>
+      <label for="f-notes">Curator Notes</label>
       <input id="f-notes" placeholder="e.g. Good Gould plate, swapped call" />
-      <label>Add Custom Plate Image URL</label>
-      <input id="f-custom-url" placeholder="https://…" />
+      <label for="f-custom-url">Add Custom Plate Image URL</label>
+      <div class="row">
+        <input id="f-custom-url" placeholder="https://…" style="flex:4" />
+        <button class="pill" id="btn-add-url" type="button" style="flex:none">Add URL</button>
+      </div>
       <div id="sp-logs" style="margin-top:14px;font-size:12px;color:var(--sepia)"></div>
     </div>
   </div>
-</main>
+</section>
 
-<main id="logs-pane" style="display:none">
+<section id="logs-pane" style="display:none">
   <div class="row" style="margin-bottom:12px">
     <h2 style="margin:0;font-weight:400">Harvest Diagnostics Log</h2>
-    <div style="flex:none">
-      <button class="pill" onclick="loadLogs()">All</button>
-      <button class="pill danger" onclick="loadLogs('missing')">Missing only</button>
-      <button class="pill danger" onclick="loadLogs('error')">Errors only</button>
-      <button class="pill danger" onclick="loadLogs('rate_limited')">Rate-limited</button>
+    <div style="flex:none;display:flex;gap:6px;flex-wrap:wrap" id="log-filters">
+      <button class="pill active" data-outcome="" type="button">All</button>
+      <button class="pill danger" data-outcome="missing" type="button">Missing only</button>
+      <button class="pill danger" data-outcome="error" type="button">Errors only</button>
+      <button class="pill danger" data-outcome="rate_limited" type="button">Rate-limited</button>
+      <button class="pill danger" data-outcome="mismatch" type="button">QA Mismatch</button>
     </div>
   </div>
   <table class="log-table">
     <thead><tr><th>Time</th><th>Species</th><th>Stage</th><th>Outcome</th><th>Detail</th></tr></thead>
     <tbody id="log-rows"></tbody>
   </table>
+</section>
 </main>
 
+<div id="toast" role="status" aria-live="polite"></div>
+
 <script>
-let queue = [], idx = 0, current = null, busy = false;
+let queue = [], queueTotal = 0, idx = 0, current = null, busy = false, toastTimer = null;
+
+function esc(s) {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function toast(msg, isErr = false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = isErr ? 'show err' : 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 2400);
+}
+
+async function apiJson(url, opts) {
+  const resp = await fetch(url, opts);
+  if (!resp.ok) {
+    let detail = `HTTP ${resp.status}`;
+    try { const j = await resp.json(); if (j.detail) detail = j.detail; } catch (_) {}
+    throw new Error(detail);
+  }
+  return resp.json();
+}
+
+function showReviewPane() {
+  document.getElementById('logs-pane').style.display = 'none';
+  document.getElementById('review-pane').style.display = 'block';
+  const btn = document.getElementById('btn-logs');
+  btn.textContent = 'Diagnostics Log';
+  btn.classList.remove('active');
+}
 
 async function loadStats() {
-  const s = await (await fetch('/stats')).json();
-  const tiers = (s.by_tier || []).map(t =>
-    `<div class="stat-card"><b>Tier ${t.tier}</b>: ${t.verified}/${t.total} verified · ${t.has_plate} plates · ${t.suspect_plate || 0} suspect · ${t.missing_plate} missing · ${t.has_audio} audio</div>`
-  ).join('');
-  const qa = s.qa || {};
-  const qaChip = `<div class="stat-card"><b>QA</b>: ${qa.pass || 0} pass · ${qa.suspect || 0} suspect · ${qa.mismatch || 0} mismatch · ${s.embeddings_loaded ? 'Search: ' + s.embeddings_model : 'FTS5 search'}</div>`;
-  document.getElementById('stats').innerHTML =
-    `<div class="stat-card"><b>Total</b>: ${s.total_species} species (${s.harvested} harvested, ${s.verified} verified)</div>` + tiers + qaChip;
+  try {
+    const s = await apiJson('/stats');
+    const tiers = (s.by_tier || []).map(t =>
+      `<div class="stat-card"><b>Tier ${esc(t.tier)}</b>: ${esc(t.verified)}/${esc(t.total)} verified · ${esc(t.has_plate)} plates · ${esc(t.suspect_plate || 0)} suspect · ${esc(t.missing_plate)} missing · ${esc(t.has_audio)} audio</div>`
+    ).join('');
+    const qa = s.qa || {};
+    const qaChip = `<div class="stat-card"><b>QA</b>: ${esc(qa.pass || 0)} pass · ${esc(qa.suspect || 0)} suspect · ${esc(qa.mismatch || 0)} mismatch · ${s.embeddings_loaded ? 'Search: ' + esc(s.embeddings_model) : 'FTS5 search'}</div>`;
+    document.getElementById('stats').innerHTML =
+      `<div class="stat-card"><b>Total</b>: ${esc(s.total_species)} species (${esc(s.harvested)} harvested, ${esc(s.verified)} verified)</div>` + tiers + qaChip;
+  } catch (e) {
+    toast('Stats error: ' + e.message, true);
+  }
 }
 
 async function buildPack() {
@@ -188,62 +269,110 @@ async function buildPack() {
   const tier = document.getElementById('tier').value;
   btn.disabled = true; btn.textContent = 'Building…';
   try {
-    const res = await (await fetch('/api/pack/build', {
+    const res = await apiJson('/api/pack/build', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ tier: tier ? parseInt(tier, 10) : null, include_embeddings: true })
-    })).json();
+    });
     const c = res.manifest?.counts || {};
     btn.textContent = `Pack OK (${c.species || 0} sp)`;
+    toast(`Built release pack: ${c.species || 0} species, ${c.thumbs || 0} thumbs`);
     loadStats();
-    setTimeout(() => { btn.textContent = 'Build Pack'; btn.disabled = false; }, 2500);
+    setTimeout(() => { btn.textContent = 'Build Pack'; btn.disabled = false; }, 2200);
   } catch (e) {
-    btn.textContent = 'Pack failed';
-    setTimeout(() => { btn.textContent = 'Build Pack'; btn.disabled = false; }, 2500);
+    btn.textContent = 'Build Pack';
+    btn.disabled = false;
+    toast('Pack build failed: ' + e.message, true);
   }
 }
 
-async function loadQueue() {
+async function openManifest() {
+  try {
+    const m = await apiJson('/pack/manifest.json');
+    window.open('/pack/manifest.json', '_blank', 'noopener');
+    toast(`Pack manifest ready (${m.counts?.species || 0} species)`);
+  } catch (_) {
+    toast('No pack exported yet — click "Build Pack" first.', true);
+  }
+}
+
+async function loadQueue(keepSci = null) {
+  showReviewPane();
   const tier = document.getElementById('tier').value;
   const f = document.getElementById('filter').value;
   const q = document.getElementById('search').value.trim();
-  if (q && q.includes(' ')) {
-    const res = await (await fetch('/api/search?' + new URLSearchParams({ q, limit: '100' }))).json();
-    queue = res.items || [];
-    idx = 0;
+  try {
+    if (q && q.includes(' ')) {
+      const res = await apiJson('/api/search?' + new URLSearchParams({ q, limit: '100' }));
+      queue = res.items || [];
+      queueTotal = queue.length;
+    } else {
+      const params = new URLSearchParams({ limit: '200' });
+      if (tier) params.set('tier', tier);
+      if (q) params.set('q', q);
+      if (f === 'missing') params.set('plate_status', 'missing');
+      else if (f === 'suspect') params.set('plate_status', 'suspect');
+      else if (f !== 'all') params.set('status', f);
+      const res = await apiJson('/api/species?' + params);
+      queue = res.items || [];
+      queueTotal = res.total ?? queue.length;
+    }
+    if (keepSci) {
+      const foundIdx = queue.findIndex(x => x.sci === keepSci);
+      idx = foundIdx >= 0 ? foundIdx : 0;
+    } else {
+      idx = 0;
+    }
     await showCurrent();
-    return;
+  } catch (e) {
+    toast('Could not load queue: ' + e.message, true);
   }
-  const params = new URLSearchParams({ limit: '200' });
-  if (tier) params.set('tier', tier);
-  if (q) params.set('q', q);
-  if (f === 'missing') params.set('plate_status', 'missing');
-  else if (f === 'suspect') params.set('plate_status', 'suspect');
-  else if (f !== 'all') params.set('status', f);
-  const res = await (await fetch('/api/species?' + params)).json();
-  queue = res.items || [];
-  idx = 0;
-  await showCurrent();
+}
+
+function getActivePrimary(plates) {
+  return (plates || []).find(p => p.is_primary && p.human_verdict !== 'wrong') || null;
 }
 
 async function showCurrent() {
   const card = document.getElementById('card');
   const empty = document.getElementById('empty');
-  if (!queue.length) { card.style.display = 'none'; empty.style.display = 'block'; return; }
+  if (!queue.length) {
+    current = null;
+    card.style.display = 'none';
+    empty.style.display = 'block';
+    return;
+  }
   idx = Math.max(0, Math.min(idx, queue.length - 1));
   const sci = queue[idx].sci;
-  current = await (await fetch('/api/species/' + encodeURIComponent(sci))).json();
+  const prevSci = current?.species?.sci;
+  try {
+    current = await apiJson('/api/species/' + encodeURIComponent(sci));
+  } catch (e) {
+    toast('Failed to load ' + sci + ': ' + e.message, true);
+    return;
+  }
+  if (prevSci && prevSci !== sci) {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
   const sp = current.species;
-  empty.style.display = 'none'; card.style.display = 'grid';
+  empty.style.display = 'none';
+  card.style.display = 'grid';
 
   document.getElementById('sp-common').textContent = sp.common_override || sp.common;
   document.getElementById('sp-sci').textContent = `${sp.sci} · Tier ${sp.tier} · ${sp.taxon_class}`;
-  document.getElementById('queue-pos').textContent = `${idx + 1} / ${queue.length}`;
+  const totalTxt = queueTotal > queue.length ? ` (of ${queueTotal})` : '';
+  document.getElementById('queue-pos').textContent = `${idx + 1} / ${queue.length}${totalTxt}`;
   const st = document.getElementById('sp-status');
   st.textContent = `${sp.status} · ${sp.plate_status}`;
-  st.className = 'badge' + (sp.status === 'flagged' || sp.plate_status === 'missing' ? ' madder' : '');
+  st.className = 'badge' + (
+    sp.status === 'verified' ? ' ok' :
+    (sp.status === 'flagged' || sp.plate_status === 'missing' || sp.plate_status === 'rejected' || sp.plate_status === 'suspect' ? ' madder' : '')
+  );
+
+  document.getElementById('btn-prev').disabled = idx <= 0;
+  document.getElementById('btn-skip').disabled = idx >= queue.length - 1;
 
   document.getElementById('f-common').value = sp.common_override || '';
-  document.getElementById('f-common').placeholder = sp.common;
+  document.getElementById('f-common').placeholder = sp.common || '';
   document.getElementById('f-family').value = sp.family_override || '';
   document.getElementById('f-family').placeholder = sp.family || '';
   document.getElementById('f-region').value = sp.region_override || '';
@@ -257,39 +386,71 @@ async function showCurrent() {
   document.getElementById('f-notes').value = sp.notes || '';
   document.getElementById('f-custom-url').value = '';
 
-  const primary = current.plates.find(p => p.is_primary) || current.plates[0];
+  const primary = getActivePrimary(current.plates);
   const img = document.getElementById('plate-img');
   const pe = document.getElementById('plate-empty');
+  const btnOk = document.getElementById('btn-plate-ok');
+  const btnWrong = document.getElementById('btn-plate-wrong');
+
   if (primary) {
-    img.src = primary.local_path ? `/plates/by-id/${primary.id}` : primary.url;
-    img.style.display = 'block'; pe.style.display = 'none';
+    img.src = primary.local_path ? `/plates/by-id/${primary.id}?t=${encodeURIComponent(primary.picked_at || primary.id)}` : primary.url;
+    img.alt = sp.common_override || sp.common || sp.sci;
+    img.style.display = 'block';
+    pe.style.display = 'none';
     const qaTag = primary.qa_status ? ` · QA: ${primary.qa_status}${primary.qa_label ? ' (' + primary.qa_label + ')' : ''}` : '';
     document.getElementById('plate-meta').textContent = `${primary.source} (${primary.kind}) · ${primary.artist || ''}${qaTag}`;
+    btnOk.disabled = false;
+    btnWrong.disabled = false;
+    btnOk.textContent = primary.human_verdict === 'correct' ? '✓ Image verified' : '✓ Correct image';
   } else {
-    img.style.display = 'none'; pe.style.display = 'block';
+    img.removeAttribute('src');
+    img.style.display = 'none';
+    pe.style.display = 'block';
+    pe.textContent = current.plates.length
+      ? 'All candidate plates rejected — click any thumbnail below to restore one, or add a custom URL.'
+      : 'No image cached for this species yet.';
     document.getElementById('plate-meta').textContent = '';
+    btnOk.disabled = true;
+    btnWrong.disabled = true;
+    btnOk.textContent = '✓ Correct image';
   }
 
-  document.getElementById('alts').innerHTML = current.plates.map(p =>
-    `<div class="alt ${p.is_primary ? 'primary' : ''} ${p.human_verdict === 'wrong' ? 'wrong' : ''}"
-          title="${p.source}: ${p.artist || ''}" onclick="pickPlate(${p.id})">
-       <img src="${p.url}" loading="lazy" />
-     </div>`
-  ).join('');
+  // Render candidate thumbnails safely with escaped attributes + event delegation
+  const altsEl = document.getElementById('alts');
+  altsEl.innerHTML = current.plates.map(p => {
+    const cls = [
+      'alt',
+      p.is_primary && p.human_verdict !== 'wrong' ? 'primary' : '',
+      p.human_verdict === 'correct' ? 'correct' : '',
+      p.human_verdict === 'wrong' ? 'wrong' : '',
+    ].filter(Boolean).join(' ');
+    const src = p.local_path ? `/plates/by-id/${p.id}` : p.url;
+    const tip = `${p.source} (${p.kind}): ${p.artist || ''}${p.qa_status ? ' [QA: ' + p.qa_status + ']' : ''}`;
+    return `<div class="${cls}" data-plate-id="${p.id}" title="${esc(tip)}"><img src="${esc(src)}" referrerpolicy="no-referrer" loading="lazy" alt="" /></div>`;
+  }).join('');
 
-  document.getElementById('audio-box').innerHTML = current.audio.length
-    ? '<div class="caps" style="color:var(--sepia);margin-bottom:4px">Reference calls</div>' + current.audio.map(a =>
-        `<div class="audio-row">
-           <audio controls preload="none" src="${a.local_path ? `/audio/${a.id}.m4a` : a.url}" style="height:28px;max-width:210px"></audio>
-           <span style="flex:1">${a.label} · ${a.source} ${a.recordist ? '— ' + a.recordist : ''}</span>
-           <button class="pill" onclick="rateAudio(${a.id},'correct')">✓</button>
-           <button class="pill danger" onclick="rateAudio(${a.id},'wrong')">✕</button>
-         </div>`
-      ).join('')
+  // Render reference audio clips safely with active verdict states
+  const audioEl = document.getElementById('audio-box');
+  audioEl.innerHTML = current.audio.length
+    ? '<div class="caps" style="color:var(--sepia);margin-bottom:4px">Reference calls</div>' + current.audio.map(a => {
+        const src = a.local_path ? `/audio/${a.id}.m4a` : a.url;
+        const okCls = a.human_verdict === 'correct' ? 'pill ok' : 'pill';
+        const badCls = a.human_verdict === 'wrong' ? 'pill danger active' : 'pill danger';
+        const nextOk = a.human_verdict === 'correct' ? '' : 'correct';
+        const nextBad = a.human_verdict === 'wrong' ? '' : 'wrong';
+        return `<div class="audio-row ${a.human_verdict === 'wrong' ? 'wrong' : ''}">
+           <audio controls preload="none" src="${esc(src)}" style="height:28px;max-width:210px"></audio>
+           <span style="flex:1">${esc(a.label)} · ${esc(a.source)}${a.recordist ? ' — ' + esc(a.recordist) : ''}</span>
+           <button class="${okCls}" type="button" data-audio-id="${a.id}" data-verdict="${nextOk}" title="Mark audio correct">✓</button>
+           <button class="${badCls}" type="button" data-audio-id="${a.id}" data-verdict="${nextBad}" title="Mark audio wrong">✕</button>
+         </div>`;
+      }).join('')
     : '<div style="font-style:italic;font-size:13px;color:var(--sepia)">No reference audio harvested yet.</div>';
 
   document.getElementById('sp-logs').innerHTML = current.logs.length
-    ? '<b>Harvest log:</b> ' + current.logs.slice(0, 4).map(l => `${l.stage}=${l.outcome}${l.detail ? ' (' + l.detail + ')' : ''}`).join(' · ')
+    ? '<b>Harvest log:</b> ' + current.logs.slice(0, 4).map(l =>
+        `${esc(l.stage)}=${esc(l.outcome)}${l.detail ? ' (' + esc(l.detail) + ')' : ''}`
+      ).join(' · ')
     : '';
 }
 
@@ -297,72 +458,200 @@ async function pickPlate(id) {
   if (busy) return;
   busy = true;
   try {
-    await fetch(`/api/plates/${id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:'correct'}) });
-    await showCurrent(); loadStats();
+    await apiJson(`/api/plates/${id}/verdict`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ verdict: 'correct' })
+    });
+    await showCurrent();
+    loadStats();
+    toast('Selected plate #' + id);
+  } catch (e) {
+    toast('Could not select plate: ' + e.message, true);
   } finally { busy = false; }
 }
+
 async function ratePlate(v) {
   if (busy) return;
-  const p = current?.plates.find(x => x.is_primary) || current?.plates[0];
+  const p = getActivePrimary(current?.plates);
   if (!p) return;
   busy = true;
   try {
-    await fetch(`/api/plates/${p.id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:v}) });
-    await showCurrent(); loadStats();
+    const res = await apiJson(`/api/plates/${p.id}/verdict`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ verdict: v })
+    });
+    await showCurrent();
+    loadStats();
+    toast(v === 'wrong'
+      ? (res.primary_plate_id ? 'Rejected plate — promoted next candidate' : 'Rejected last plate')
+      : 'Marked plate correct');
+  } catch (e) {
+    toast('Could not update plate: ' + e.message, true);
   } finally { busy = false; }
 }
+
 async function rateAudio(id, v) {
-  await fetch(`/api/audio/${id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:v}) });
-  await showCurrent();
+  if (busy) return;
+  busy = true;
+  try {
+    await apiJson(`/api/audio/${id}/verdict`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ verdict: v || null })
+    });
+    await showCurrent();
+    toast(v ? `Marked audio ${v}` : 'Cleared audio verdict');
+  } catch (e) {
+    toast('Could not update audio: ' + e.message, true);
+  } finally { busy = false; }
 }
-async function saveAndNext(status) {
-  if (!current) return;
+
+function collectEdits(status) {
   const num = id => { const v = document.getElementById(id).value.trim(); return v ? parseFloat(v) : null; };
-  await fetch('/api/species/' + encodeURIComponent(current.species.sci), {
-    method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({
-      common_override: document.getElementById('f-common').value,
-      family_override: document.getElementById('f-family').value,
-      region_override: document.getElementById('f-region').value,
-      wingspan_override: num('f-wingspan'),
-      mass_override: num('f-mass'),
-      blurb_override: document.getElementById('f-blurb').value,
-      notes: document.getElementById('f-notes').value,
-      custom_image_url: document.getElementById('f-custom-url').value,
-      status,
-    }),
-  });
-  loadStats();
-  step(1);
+  return {
+    common_override: document.getElementById('f-common').value,
+    family_override: document.getElementById('f-family').value,
+    region_override: document.getElementById('f-region').value,
+    wingspan_override: num('f-wingspan'),
+    mass_override: num('f-mass'),
+    blurb_override: document.getElementById('f-blurb').value,
+    notes: document.getElementById('f-notes').value,
+    custom_image_url: document.getElementById('f-custom-url').value,
+    status,
+  };
 }
-function step(d) { idx += d; showCurrent(); }
+
+async function addCustomUrl() {
+  if (busy || !current) return;
+  const url = document.getElementById('f-custom-url').value.trim();
+  if (!url) { toast('Paste an image URL first.', true); return; }
+  busy = true;
+  try {
+    await apiJson('/api/species/' + encodeURIComponent(current.species.sci), {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(collectEdits(null)),
+    });
+    await showCurrent();
+    loadStats();
+    toast('Added custom plate URL');
+  } catch (e) {
+    toast('Could not add custom URL: ' + e.message, true);
+  } finally { busy = false; }
+}
+
+async function saveAndNext(status) {
+  if (busy || !current) return;
+  busy = true;
+  const savedName = current.species.common_override || current.species.common;
+  const activeFilter = document.getElementById('filter').value;
+  try {
+    await apiJson('/api/species/' + encodeURIComponent(current.species.sci), {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(collectEdits(status)),
+    });
+    loadStats();
+    toast(status === 'verified' ? `✓ Verified ${savedName}` : `⚑ Flagged ${savedName}`);
+    // Remove species from filtered queue if its new status leaves the active filter
+    const leavesQueue =
+      (activeFilter === 'unreviewed' && status !== 'unreviewed') ||
+      (activeFilter === 'flagged' && status !== 'flagged') ||
+      (activeFilter === 'verified' && status !== 'verified');
+    if (leavesQueue) {
+      queue.splice(idx, 1);
+      queueTotal = Math.max(queue.length, queueTotal - 1);
+      if (queue.length === 0 && queueTotal > 0) {
+        await loadQueue();
+      } else {
+        await showCurrent();
+      }
+    } else if (idx < queue.length - 1) {
+      idx += 1;
+      await showCurrent();
+    } else {
+      await showCurrent();
+    }
+  } catch (e) {
+    toast('Save failed: ' + e.message, true);
+  } finally { busy = false; }
+}
+
+function step(d) {
+  if (!queue.length) return;
+  const next = Math.max(0, Math.min(idx + d, queue.length - 1));
+  if (next === idx) return;
+  idx = next;
+  showCurrent();
+}
+
 function toggleLogs() {
-  const lp = document.getElementById('logs-pane'), rp = document.getElementById('review-pane');
+  const lp = document.getElementById('logs-pane');
+  const rp = document.getElementById('review-pane');
+  const btn = document.getElementById('btn-logs');
   const show = lp.style.display === 'none';
   lp.style.display = show ? 'block' : 'none';
   rp.style.display = show ? 'none' : 'block';
-  if (show) loadLogs();
-}
-async function loadLogs(outcome) {
-  const q = outcome ? '?outcome=' + outcome : '';
-  const rows = await (await fetch('/api/logs' + q)).json();
-  document.getElementById('log-rows').innerHTML = rows.map(r =>
-    `<tr><td>${r.at.slice(5,19)}</td><td><i>${r.sci}</i></td><td>${r.stage}</td><td>${r.outcome}${r.http_status ? ' ('+r.http_status+')' : ''}</td><td>${r.detail || ''}</td></tr>`
-  ).join('');
+  btn.textContent = show ? '← Back to Review' : 'Diagnostics Log';
+  btn.classList.toggle('active', show);
+  if (show) loadLogs('');
 }
 
-document.getElementById('tier').onchange = loadQueue;
-document.getElementById('filter').onchange = loadQueue;
-document.getElementById('search').oninput = () => { clearTimeout(window._st); window._st = setTimeout(loadQueue, 250); };
+async function loadLogs(outcome = '') {
+  document.querySelectorAll('#log-filters button').forEach(b => {
+    b.classList.toggle('active', b.dataset.outcome === outcome);
+  });
+  try {
+    const q = outcome ? '?outcome=' + encodeURIComponent(outcome) : '';
+    const rows = await apiJson('/api/logs' + q);
+    document.getElementById('log-rows').innerHTML = rows.length
+      ? rows.map(r =>
+          `<tr><td>${esc((r.at || '').slice(5, 19))}</td><td><i>${esc(r.sci)}</i></td><td>${esc(r.stage)}</td><td>${esc(r.outcome)}${r.http_status ? ' (' + esc(r.http_status) + ')' : ''}</td><td>${esc(r.detail || '')}</td></tr>`
+        ).join('')
+      : '<tr><td colspan="5" style="font-style:italic;color:var(--sepia)">No matching log entries.</td></tr>';
+  } catch (e) {
+    toast('Could not load logs: ' + e.message, true);
+  }
+}
+
+// Event bindings (no fragile inline onclick string interpolation!)
+document.getElementById('tier').onchange = () => loadQueue();
+document.getElementById('filter').onchange = () => loadQueue();
+document.getElementById('search').oninput = () => { clearTimeout(window._st); window._st = setTimeout(() => loadQueue(), 250); };
+document.getElementById('btn-pack').onclick = buildPack;
+document.getElementById('btn-logs').onclick = toggleLogs;
+document.getElementById('btn-manifest').onclick = openManifest;
+document.getElementById('btn-plate-ok').onclick = () => ratePlate('correct');
+document.getElementById('btn-plate-wrong').onclick = () => ratePlate('wrong');
+document.getElementById('btn-verify').onclick = () => saveAndNext('verified');
+document.getElementById('btn-flag').onclick = () => saveAndNext('flagged');
+document.getElementById('btn-skip').onclick = () => step(1);
+document.getElementById('btn-prev').onclick = () => step(-1);
+document.getElementById('btn-add-url').onclick = addCustomUrl;
+
+document.getElementById('alts').addEventListener('click', e => {
+  const card = e.target.closest('.alt[data-plate-id]');
+  if (card) pickPlate(parseInt(card.dataset.plateId, 10));
+});
+
+document.getElementById('audio-box').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-audio-id]');
+  if (btn) rateAudio(parseInt(btn.dataset.audioId, 10), btn.dataset.verdict);
+});
+
+document.getElementById('log-filters').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-outcome]');
+  if (btn) loadLogs(btn.dataset.outcome);
+});
+
 document.addEventListener('keydown', e => {
   if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (document.getElementById('logs-pane').style.display !== 'none') return;
   if (e.key === 'Enter') { e.preventDefault(); saveAndNext('verified'); }
   else if (e.key.toLowerCase() === 'x') { e.preventDefault(); ratePlate('wrong'); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
 });
 
-loadStats(); loadQueue();
+loadStats();
+loadQueue();
 </script>
 </body>
 </html>
