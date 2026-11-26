@@ -4,6 +4,7 @@ import 'package:birdsong_app/engine/geo_advisor.dart';
 import 'package:birdsong_app/engine/model_catalog.dart';
 import 'package:birdsong_app/engine/model_manager.dart';
 import 'package:birdsong_app/native/codex_catalog.dart';
+import 'package:birdsong_app/native/species_sort.dart';
 import 'package:birdsong_app/store/detection_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -57,5 +58,15 @@ void main() {
     expect(GeoAdvisor.likelihoodLabel(0.01), 'Rare here today');
     expect(GeoAdvisor.formatLikelihood(0.48), 'Very likely (48%)');
     expect(GeoAdvisor.formatLikelihood(0.002), 'Rare here today (<1%)');
+  });
+
+  test('formatCompactCount formats small and large species counts cleanly', () {
+    expect(formatCompactCount(20), '20');
+    expect(formatCompactCount(200), '200');
+    expect(formatCompactCount(999), '999');
+    expect(formatCompactCount(1000), '1k');
+    expect(formatCompactCount(1240), '1.2k');
+    expect(formatCompactCount(10048), '10k');
+    expect(formatCompactCount(20100), '20k');
   });
 }

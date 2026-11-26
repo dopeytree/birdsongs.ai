@@ -62,7 +62,6 @@ class CodexCatalog {
       models.fileFor(geomodel.labels),
       for (final spec in catalog) models.fileFor(spec.labels),
     ];
-    var loadedAnyLabels = false;
     final seenPaths = <String>{};
     for (final file in candidateFiles) {
       if (!seenPaths.add(file.path)) continue;
@@ -73,14 +72,14 @@ class CodexCatalog {
           if (!l.animal) continue;
           addLabel(l.sci, l.common);
         }
-        if (labels.isNotEmpty) loadedAnyLabels = true;
       } catch (e) {
         debugPrint('codex labels ${file.path}: $e');
       }
     }
 
-    // 2. If no label files exist on disk yet, fetch only the 586 KB sharedNames CSV.
-    if (!loadedAnyLabels && allowDownloadLabels) {
+    // 2. Ensure the full ~10,000-species sharedNames CSV is available even when
+    // only a smaller regional model (e.g. British Isles) is installed on disk.
+    if (bySci.length < 5000 && allowDownloadLabels) {
       final target = models.fileFor(sharedNames);
       final ok = await _downloadSharedLabels(target);
       if (ok && await target.exists()) {

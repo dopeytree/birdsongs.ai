@@ -462,9 +462,9 @@ class _NativePlateState extends State<NativePlate> {
   bool _homeSortAsc = true;
   bool _homeLabels = false;
   String _homeSearch = '';
-  String? _homeTag;
+  final Set<String> _homeTags = {};
   String _equalSearch = '';
-  String? _equalTag;
+  final Set<String> _equalTags = {};
   bool _pickedFromCalendar = false;
 
   /// Cached dominant plumage colour key per species (for Colour sort).
@@ -554,12 +554,12 @@ class _NativePlateState extends State<NativePlate> {
 
   void _flipEqualSort() => app.settings.update((x) => x.equalSortAsc = !x.equalSortAsc);
 
-  /// Resets No pecking order filters to defaults: Labels off, sort by Species ascending, search & tag cleared.
+  /// Resets No pecking order filters to defaults: Labels off, sort by Species ascending, search & tags cleared.
   void _resetEqualFilters() {
-    if (_equalSearch.isNotEmpty || _equalTag != null) {
+    if (_equalSearch.isNotEmpty || _equalTags.isNotEmpty) {
       setState(() {
         _equalSearch = '';
-        _equalTag = null;
+        _equalTags.clear();
       });
     }
     app.settings.update((x) {
@@ -583,25 +583,25 @@ class _NativePlateState extends State<NativePlate> {
   void _flipHomeSort() => setState(() => _homeSortAsc = !_homeSortAsc);
 
   /// Resets Home (View 1 + Index of Species) filters to off: no labels, sort
-  /// by Species ascending, search & tag cleared, and closes the filter panel.
+  /// by Species ascending, search & tags cleared, and closes the filter panel.
   void _resetHomeFilters() {
     if (!mounted) return;
-    if (_homeSort != 'family' || !_homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTag != null || _indexSortOpen) {
+    if (_homeSort != 'family' || !_homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTags.isNotEmpty || _indexSortOpen) {
       setState(() {
         _homeSort = 'family';
         _homeSortAsc = true;
         _homeLabels = false;
         _homeSearch = '';
-        _homeTag = null;
+        _homeTags.clear();
         _indexSortOpen = false;
       });
     }
   }
 
-  /// Tags present among [rows] (plus any currently selected tag so the user can
-  /// always toggle it off).
-  List<BirdTag> _availableTagsFor(List<_Row> rows, Set<String> heardSet, {String? keepTagId}) {
-    final present = <String>{if (keepTagId != null) keepTagId};
+  /// Tags present among [rows] (plus any currently selected tags so the user
+  /// can always toggle them off).
+  List<BirdTag> _availableTagsFor(List<_Row> rows, Set<String> heardSet, {Set<String> keepTagIds = const {}}) {
+    final present = <String>{...keepTagIds};
     for (final r in rows) {
       for (final t in tagsForSpecies(
         sci: r.sci,
@@ -616,13 +616,14 @@ class _NativePlateState extends State<NativePlate> {
     return [for (final t in allBirdTags) if (present.contains(t.id)) t];
   }
 
-  /// Per-view text + Bird Tag filter across common name, scientific name,
-  /// taxonomic family & order, native region, and plate illustrator.
-  List<_Row> _filterByQuery(List<_Row> rows, String query, {String? tagId, Set<String> heardSet = const {}}) {
+  /// Per-view text + multi-select Bird Tag filter across common name,
+  /// scientific name, taxonomic family & order, native region, and illustrator.
+  List<_Row> _filterByQuery(List<_Row> rows, String query,
+      {Set<String> tagIds = const {}, Set<String> heardSet = const {}}) {
     Iterable<_Row> out = rows;
-    if (tagId != null) {
-      out = out.where((r) => speciesMatchesTag(
-            tagId: tagId,
+    if (tagIds.isNotEmpty) {
+      out = out.where((r) => speciesMatchesTags(
+            tagIds: tagIds,
             sci: r.sci,
             common: r.common,
             trait: _traits?.of(r.sci),
@@ -652,7 +653,7 @@ class _NativePlateState extends State<NativePlate> {
     ];
   }
 
-  void _openCodex({String? initialTagId}) {
+  void _openCodex({String? initialTagId, Set<String> initialTagIds = const {}}) {
     final lib = _lib;
     final traits = _traits;
     if (lib == null || traits == null) return;
@@ -668,6 +669,7 @@ class _NativePlateState extends State<NativePlate> {
       lib: lib,
       traits: traits,
       initialTagId: initialTagId,
+      initialTagIds: initialTagIds,
       extraSpecies: extra,
       stationPlace: f?.place,
       stationName: f?.station.name,
@@ -678,11 +680,13 @@ class _NativePlateState extends State<NativePlate> {
   /// order when present in the active view, or opens the full Codex filtered
   /// to that tag otherwise.
   void _handleTagTap(BirdTag tag, List<_Row> currentRows, Set<String> heardSet) {
-    final matches = _filterByQuery(currentRows, '', tagId: tag.id, heardSet: heardSet);
+    final matches = _filterByQuery(currentRows, '', tagIds: {tag.id}, heardSet: heardSet);
     if (matches.isNotEmpty) {
       final equalIdx = plateModes.indexWhere((m) => m.key == 'equal') + 1;
       setState(() {
-        _equalTag = tag.id;
+        _equalTags
+          ..clear()
+          ..add(tag.id);
         _equalSearch = '';
         _sortOpen = false;
         _indexSortOpen = false;
@@ -885,7 +889,7 @@ class _NativePlateState extends State<NativePlate> {
 
   void _goHome() {
     if (_sortOpen || _indexSortOpen || _zoomTier != 1.0 || _zoomScale != 1.0 ||
-        _homeSort != 'family' || !_homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTag != null) {
+        _homeSort != 'family' || !_homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTags.isNotEmpty) {
       setState(() {
         _sortOpen = false;
         _indexSortOpen = false;
@@ -893,7 +897,7 @@ class _NativePlateState extends State<NativePlate> {
         _homeSortAsc = true;
         _homeLabels = false;
         _homeSearch = '';
-        _homeTag = null;
+        _homeTags.clear();
         _zoomTier = 1.0;
         _zoomScale = 1.0;
       });
@@ -922,7 +926,7 @@ class _NativePlateState extends State<NativePlate> {
     }
     if (best != null) app.store.select(best);
     if (_sortOpen || _indexSortOpen || _zoomTier != 1.0 || _zoomScale != 1.0 ||
-        _homeSort != 'family' || !_homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTag != null) {
+        _homeSort != 'family' || !_homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTags.isNotEmpty) {
       setState(() {
         _sortOpen = false;
         _indexSortOpen = false;
@@ -930,7 +934,7 @@ class _NativePlateState extends State<NativePlate> {
         _homeSortAsc = true;
         _homeLabels = false;
         _homeSearch = '';
-        _homeTag = null;
+        _homeTags.clear();
         _zoomTier = 1.0;
         _zoomScale = 1.0;
       });
@@ -995,7 +999,7 @@ class _NativePlateState extends State<NativePlate> {
         _homeSortAsc = true;
         _homeLabels = false;
         _homeSearch = '';
-        _homeTag = null;
+        _homeTags.clear();
         _zoomTier = 1.0;
         _zoomScale = 1.0;
       });
@@ -1028,7 +1032,7 @@ class _NativePlateState extends State<NativePlate> {
       _homeSortAsc = true;
       _homeLabels = false;
       _homeSearch = '';
-      _homeTag = null;
+      _homeTags.clear();
       _zoomTier = 1.0;
       _zoomScale = 1.0;
     });
@@ -1481,12 +1485,12 @@ class _NativePlateState extends State<NativePlate> {
             if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d.sci
         };
         final activeQuery = equal ? _equalSearch : (spotlight ? '' : _homeSearch);
-        final activeTagId = equal ? _equalTag : (spotlight ? null : _homeTag);
-        final filteredDisplay = _filterByQuery(displayRows, activeQuery, tagId: activeTagId, heardSet: heardSet);
+        final activeTagIds = equal ? _equalTags : (spotlight ? const <String>{} : _homeTags);
+        final filteredDisplay = _filterByQuery(displayRows, activeQuery, tagIds: activeTagIds, heardSet: heardSet);
         final onPlate = equal ? filteredDisplay : filteredDisplay.take(maxOnPlate).toList();
         _ensure(displayRows.take(equal ? displayRows.length : maxOnPlate).toList());
-        final homeTags = _availableTagsFor(rows, heardSet, keepTagId: _homeTag);
-        final equalTags = _availableTagsFor(displayRows, heardSet, keepTagId: _equalTag);
+        final homeTags = _availableTagsFor(rows, heardSet, keepTagIds: _homeTags);
+        final equalTags = _availableTagsFor(displayRows, heardSet, keepTagIds: _equalTags);
         final sampleMessage = !showSample
             ? null
             : feed != null
@@ -1551,7 +1555,7 @@ class _NativePlateState extends State<NativePlate> {
                 mediaPad.right > 16 ? math.max(10.0, mediaPad.right - 12.0) : 0.0,
                 cornerBottom,
               );
-        final filteredIndexRows = _filterByQuery(rows, _homeSearch, tagId: _homeTag, heardSet: heardSet);
+        final filteredIndexRows = _filterByQuery(rows, _homeSearch, tagIds: _homeTags, heardSet: heardSet);
         final sortedIndex = _sortRows(filteredIndexRows, sort: _homeSort, asc: _homeSortAsc, ses: ses, feed: feed);
         IndexView index(double width, double screen, {bool inline = false}) => IndexView(
               entries: [
@@ -1565,7 +1569,7 @@ class _NativePlateState extends State<NativePlate> {
               onFold: () => app.settings.update((x) => x.nativeIndexFolded = !x.nativeIndexFolded),
               foldable: true,
               inline: inline,
-              species: (_homeSearch.trim().isNotEmpty || _homeTag != null) ? filteredIndexRows.length : all.length,
+              species: (_homeSearch.trim().isNotEmpty || _homeTags.isNotEmpty) ? filteredIndexRows.length : all.length,
               newest: marked,
               // on a station the ‹ › step a day at a time
               steps: feed != null || n > 1,
@@ -1595,8 +1599,10 @@ class _NativePlateState extends State<NativePlate> {
                       searchQuery: _homeSearch,
                       onSearchChanged: (v) => setState(() => _homeSearch = v),
                       availableTags: homeTags,
-                      selectedTagId: _homeTag,
-                      onSelectTag: (id) => setState(() => _homeTag = id),
+                      selectedTagIds: _homeTags,
+                      onToggleTag: (id) => setState(() {
+                        if (!_homeTags.remove(id)) _homeTags.add(id);
+                      }),
                       showLikely: app.geo.ready,
                       onReset: _resetHomeFilters,
                       centered: true,
@@ -1700,7 +1706,7 @@ class _NativePlateState extends State<NativePlate> {
                               ),
                             ),
                           )
-                        else if (onPlate.isEmpty && (activeQuery.trim().isNotEmpty || activeTagId != null))
+                        else if (onPlate.isEmpty && (activeQuery.trim().isNotEmpty || activeTagIds.isNotEmpty))
                           Padding(
                             key: _plateKey,
                             padding: EdgeInsets.symmetric(vertical: equal ? 140 : 72, horizontal: 24),
@@ -1711,7 +1717,7 @@ class _NativePlateState extends State<NativePlate> {
                                   Text(
                                     activeQuery.trim().isNotEmpty
                                         ? 'No species match "${activeQuery.trim()}".'
-                                        : 'No species match "${birdTagById(activeTagId)?.label ?? activeTagId}".',
+                                        : 'No species match the selected tags.',
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(
                                       fontFamily: serif,
@@ -1725,13 +1731,13 @@ class _NativePlateState extends State<NativePlate> {
                                     onPressed: () => setState(() {
                                       if (equal) {
                                         _equalSearch = '';
-                                        _equalTag = null;
+                                        _equalTags.clear();
                                       } else {
                                         _homeSearch = '';
-                                        _homeTag = null;
+                                        _homeTags.clear();
                                       }
                                     }),
-                                    child: const Text('Clear filter'),
+                                    child: const Text('Clear filters'),
                                   ),
                                 ],
                               ),
@@ -1761,7 +1767,7 @@ class _NativePlateState extends State<NativePlate> {
                                       ? 'equal'
                                       : (feed != null ? 'calls' : 'time'),
                                   isSample: showSample,
-                                  searchQuery: '$activeQuery|${activeTagId ?? ''}',
+                                  searchQuery: '$activeQuery|${(activeTagIds.toList()..sort()).join(",")}',
                                 ),
                                 if (sampleMessage != null)
                                   Positioned(
@@ -1834,8 +1840,8 @@ class _NativePlateState extends State<NativePlate> {
                       onTap: () => setState(() => _sortOpen = false),
                     ),
                   ),
-                // Top-left frosted-paper filter bar on No pecking order (icon
-                // automatically inverts colour when drawn over dark bird art).
+                // Top-left frosted-paper filter bar on No pecking order (icon +
+                // live species count automatically invert colour over bird art).
                 if (equal)
                   Positioned(
                     left: cornerLeft,
@@ -1845,6 +1851,7 @@ class _NativePlateState extends State<NativePlate> {
                       open: _sortOpen,
                       sortKey: app.settings.equalSort,
                       ascending: app.settings.equalSortAsc,
+                      itemCount: onPlate.length,
                       showLabels: app.settings.equalLabels || app.settings.nativeAllNameTickets,
                       onToggleLabels: () => app.settings.update((x) {
                         if (x.nativeAllNameTickets) {
@@ -1857,8 +1864,10 @@ class _NativePlateState extends State<NativePlate> {
                       searchQuery: _equalSearch,
                       onSearchChanged: (v) => setState(() => _equalSearch = v),
                       availableTags: equalTags,
-                      selectedTagId: _equalTag,
-                      onSelectTag: (id) => setState(() => _equalTag = id),
+                      selectedTagIds: _equalTags,
+                      onToggleTag: (id) => setState(() {
+                        if (!_equalTags.remove(id)) _equalTags.add(id);
+                      }),
                       showLikely: app.geo.ready,
                       onReset: _resetEqualFilters,
                       adaptiveTrigger: true,
@@ -2036,58 +2045,40 @@ class _NativePlateState extends State<NativePlate> {
                     ),
                   ),
                 // Active Bird Tag pill at the bottom of No pecking order (quick clear or jump to Codex).
-                if (equal && _equalTag != null)
+                if (equal && _equalTags.isNotEmpty)
                   Positioned(
                     left: cornerLeft + 48,
                     right: (PlateShare.supported ? cornerRight + 48 : cornerRight),
                     bottom: cornerBottom,
-                    child: () {
-                      final tag = birdTagById(_equalTag);
-                      if (tag == null) return const SizedBox.shrink();
-                      return Center(
-                        child: PaperSurface(
-                          borderRadius: 14,
-                          opacity: 0.90,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                          child: Row(
+                    child: Center(
+                      child: PaperSurface(
+                        borderRadius: 14,
+                        opacity: 0.90,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        child: GestureDetector(
+                          onTap: () {
+                            hapticTap();
+                            _openCodex(initialTagIds: Set<String>.from(_equalTags));
+                          },
+                          child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(tag.icon, size: 15, color: madder),
-                              const SizedBox(width: 5),
+                              Icon(Symbols.menu_book, size: 15, color: madder),
+                              SizedBox(width: 5),
                               Text(
-                                '${tag.label} - ${onPlate.length}',
-                                style: const TextStyle(fontFamily: caps, fontSize: 12, color: ink),
-                              ),
-                              const SizedBox(width: 8),
-                              GestureDetector(
-                                onTap: () {
-                                  hapticTap();
-                                  _openCodex(initialTagId: tag.id);
-                                },
-                                child: const Text(
-                                  'Codex',
-                                  style: TextStyle(
-                                    fontFamily: caps,
-                                    fontSize: 11.5,
-                                    color: madder,
-                                    decoration: TextDecoration.underline,
-                                    decorationColor: madder,
-                                  ),
+                                'See all in Codex',
+                                style: TextStyle(
+                                  fontFamily: caps,
+                                  fontSize: 11.5,
+                                  letterSpacing: 0.4,
+                                  color: madder,
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              GestureDetector(
-                                onTap: () {
-                                  hapticTap();
-                                  setState(() => _equalTag = null);
-                                },
-                                child: const Icon(Symbols.close, size: 15, color: ink),
                               ),
                             ],
                           ),
                         ),
-                      );
-                    }(),
+                      ),
+                    ),
                   ),
                 // Share or save, out of the way at the bottom right (auto-inverts on No pecking order).
                 if (PlateShare.supported)

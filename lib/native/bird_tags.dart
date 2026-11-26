@@ -259,7 +259,7 @@ List<BirdTag> tagsForSpecies({
   return ordered;
 }
 
-/// Returns whether a species matches a selected [tagId].
+/// Returns whether a species matches a single selected [tagId].
 bool speciesMatchesTag({
   required String tagId,
   required String sci,
@@ -269,12 +269,60 @@ bool speciesMatchesTag({
   bool heardByMe = false,
   double? meanActiveHour,
 }) {
-  return tagsForSpecies(
+  return speciesMatchesTags(
+    tagIds: {tagId},
     sci: sci,
     common: common,
     trait: trait,
     likelihoodToday: likelihoodToday,
     heardByMe: heardByMe,
     meanActiveHour: meanActiveHour,
-  ).any((t) => t.id == tagId);
+  );
+}
+
+/// Returns whether a species matches a multi-selected set of [tagIds].
+///
+/// Context tags (`likely`, `heard`, `nocturnal`) **combine with AND** (narrowing
+/// results), while taxonomic group tags (`raptors`, `owls`, `finches`, …)
+/// **combine with OR** (union) and intersect with any selected context tags.
+/// For example: `{raptors, owls, likely}` shows Raptors *or* Owls that are
+/// likely today.
+bool speciesMatchesTags({
+  required Set<String> tagIds,
+  required String sci,
+  required String common,
+  SpeciesTrait? trait,
+  double? likelihoodToday,
+  bool heardByMe = false,
+  double? meanActiveHour,
+}) {
+  if (tagIds.isEmpty) return true;
+  final matched = {
+    for (final t in tagsForSpecies(
+      sci: sci,
+      common: common,
+      trait: trait,
+      likelihoodToday: likelihoodToday,
+      heardByMe: heardByMe,
+      meanActiveHour: meanActiveHour,
+    ))
+      t.id,
+  };
+  final contextSelected = <String>[];
+  final groupSelected = <String>[];
+  for (final id in tagIds) {
+    final tag = birdTagById(id);
+    if (tag?.isContext ?? false) {
+      contextSelected.add(id);
+    } else {
+      groupSelected.add(id);
+    }
+  }
+  for (final id in contextSelected) {
+    if (!matched.contains(id)) return false;
+  }
+  if (groupSelected.isNotEmpty && !groupSelected.any(matched.contains)) {
+    return false;
+  }
+  return true;
 }

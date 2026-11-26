@@ -47,4 +47,42 @@ void main() {
       isFalse,
     );
   });
+
+  test('speciesMatchesTags combines groups with OR and context tags with AND', () {
+    // Raptors OR Owls matches both Peregrine Falcon and Barn Owl, but not Robin.
+    expect(
+      speciesMatchesTags(tagIds: const {'raptors', 'owls'}, sci: 'Falco peregrinus', common: 'Peregrine Falcon'),
+      isTrue,
+    );
+    expect(
+      speciesMatchesTags(tagIds: const {'raptors', 'owls'}, sci: 'Tyto alba', common: 'Barn Owl'),
+      isTrue,
+    );
+    expect(
+      speciesMatchesTags(tagIds: const {'raptors', 'owls'}, sci: 'Erithacus rubecula', common: 'European Robin'),
+      isFalse,
+    );
+
+    // Adding a context tag (likely + heard) narrows via AND.
+    expect(
+      speciesMatchesTags(
+        tagIds: const {'raptors', 'owls', 'likely', 'heard'},
+        sci: 'Tyto alba',
+        common: 'Barn Owl',
+        likelihoodToday: 0.25,
+        heardByMe: true,
+      ),
+      isTrue,
+    );
+    expect(
+      speciesMatchesTags(
+        tagIds: const {'raptors', 'owls', 'likely', 'heard'},
+        sci: 'Tyto alba',
+        common: 'Barn Owl',
+        likelihoodToday: 0.25,
+        heardByMe: false,
+      ),
+      isFalse,
+    );
+  });
 }
