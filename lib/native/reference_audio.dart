@@ -67,11 +67,13 @@ class ReferenceClip {
 /// Results are cached on disk (`reference_audio_cache.json`, 7-day TTL) and
 /// automatically skip any URL flagged `'wrong'` in [CodexCurationStore].
 class ReferenceAudio {
-  ReferenceAudio._(this._cacheFile);
+  ReferenceAudio._(this._dataDir, this._cacheFile);
 
+  final Directory _dataDir;
   final File _cacheFile;
   final Map<String, ({int fetchedAt, List<ReferenceClip> clips})> _cache = {};
   final Map<String, Future<List<ReferenceClip>>> _inflight = {};
+  final Map<String, Future<File?>> _audioFetching = {};
   bool _loaded = false;
 
   static const _ttlMs = 7 * 86400000;
@@ -80,7 +82,57 @@ class ReferenceAudio {
   static ReferenceAudio? _instance;
 
   static ReferenceAudio forDir(Directory dataDir) =>
-      _instance ??= ReferenceAudio._(File('${dataDir.path}/reference_audio_cache.json'));
+      _instance ??= ReferenceAudio._(dataDir, File('${dataDir.path}/reference_audio_cache.json'));
+
+  Directory get audioDir => Directory('${_dataDir.path}/reference_audio');
+
+  /// Downloads & durably caches [clip]'s audio file under `<dataDir>/reference_audio/`
+  /// so played reference recordings work offline and can be repackaged later.
+  Future<File?> cachedFileFor(ReferenceClip clip) async {
+    final ext = clip.url.toLowerCase().contains('.m4a')
+        ? 'm4a'
+        : clip.url.toLowerCase().contains('.wav')
+            ? 'wav'
+            : 'mp3';
+    final file = File('${audioDir.path}/${_hashUrl(clip.url)}.$ext');
+    if (await file.exists() && await file.length() > 0) return file;
+    return _audioFetching[clip.url] ??= () async {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+      try {
+        await audioDir.create(recursive: true);
+        final req = await client.getUrl(Uri.parse(clip.url));
+        req.headers.set(HttpHeaders.userAgentHeader, _agent);
+        final res = await req.close().timeout(const Duration(seconds: 25));
+        if (res.statusCode != 200) {
+          await res.drain<void>();
+          return null;
+        }
+        final part = File('${file.path}.part');
+        final sink = part.openWrite();
+        await res.pipe(sink);
+        return await part.rename(file.path);
+      } catch (e) {
+        debugPrint('reference audio cache file ${clip.url}: $e');
+        return null;
+      } finally {
+        client.close();
+        _audioFetching.remove(clip.url);
+      }
+    }();
+  }
+
+  static String _hashUrl(String url) {
+    int fnv(int seed) {
+      var h = seed;
+      for (final c in url.codeUnits) {
+        h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF;
+      }
+      return h;
+    }
+
+    String hex(int v) => v.toRadixString(16).padLeft(8, '0');
+    return '${hex(fnv(0x811C9DC5))}${hex(fnv(0x9747B28C))}';
+  }
 
   /// Returns up to [limit] (default 2) public recordings for [sci], skipping
   /// any URL marked `'wrong'` in [curation].

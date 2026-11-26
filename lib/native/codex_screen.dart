@@ -134,10 +134,10 @@ class _CodexScreenState extends State<CodexScreen> {
   late String _sortKey;
   late bool _sortAsc;
 
-  /// False = Scroll mode (scroll wheel / swipe glides through thousands of
-  /// birds). True = Zoom mode (scroll wheel / touch slider zooms smoothly just
-  /// like No pecking order, while drag pans in 2D).
-  bool _zoomMode = false;
+  /// True = Zoom mode by default (matching No pecking order: scroll wheel &
+  /// touch rail zoom deeply around the focal point, drag pans in 2D).
+  /// False = Scroll mode (scroll wheel glides vertically through thousands of birds).
+  bool _zoomMode = true;
 
   final _canvasKey = GlobalKey<_ZoomableCodexCanvasState>();
 
@@ -956,8 +956,10 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
   }
 
   double _maxScaleFor(Size view) {
-    final minSide = math.min(view.width, view.height);
-    return math.max(3.5, (minSide * 0.88) / _cellW);
+    // Match No pecking order's deep optical zoom so users can inspect feathers,
+    // eyes, and engraving brushwork well past full-screen size at native PNG res.
+    final maxSide = math.max(view.width, view.height);
+    return math.max(14.0, (maxSide * 3.5) / _cellW);
   }
 
   Offset _clampPan(Offset raw, double scale, Size view) {

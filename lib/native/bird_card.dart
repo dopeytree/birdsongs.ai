@@ -347,7 +347,13 @@ class _BirdCardState extends State<BirdCard> {
     if (was == key) return;
     _stopAt = null;
     try {
-      await _player.play(UrlSource(clip.url));
+      final cached = await widget.referenceAudio?.cachedFileFor(clip);
+      if (!mounted) return;
+      if (cached != null) {
+        await _player.play(DeviceFileSource(cached.path));
+      } else {
+        await _player.play(UrlSource(clip.url));
+      }
       if (mounted) setState(() => _playing = key);
     } catch (_) {}
   }
