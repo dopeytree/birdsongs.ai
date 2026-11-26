@@ -8,7 +8,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY db.py harvester.py server.py pack.py review.html ./
+COPY db.py harvester.py server.py pack.py embeddings.py qa_plates.py review.html ./
 
 ENV CODEX_DATA_DIR=/data
 VOLUME ["/data"]
