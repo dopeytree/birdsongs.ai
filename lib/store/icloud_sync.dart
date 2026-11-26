@@ -7,6 +7,7 @@ import 'package:plate_share/plate_share.dart';
 
 import '../native/plate_library.dart';
 import '../settings.dart';
+import 'codex_curation.dart';
 import 'detection_store.dart';
 import 'map_pins.dart';
 
@@ -30,6 +31,7 @@ class ICloudSync extends ChangeNotifier {
     this.settings,
     this.store, {
     this.pins,
+    this.curation,
     Future<String?> Function()? cloudPathProvider,
     bool? supportedOverride,
   })  : _cloudPathProvider = cloudPathProvider,
@@ -37,6 +39,7 @@ class ICloudSync extends ChangeNotifier {
     store.addListener(_scheduleSync);
     settings.addListener(_onSettingsChanged);
     pins?.addListener(_onPinsChanged);
+    curation?.addListener(_onCurationChanged);
     PlateLibrary.choicesChanged.addListener(_scheduleSync);
   }
 
@@ -44,6 +47,7 @@ class ICloudSync extends ChangeNotifier {
   final Settings settings;
   final DetectionStore store;
   final MapPinStore? pins;
+  final CodexCurationStore? curation;
   final Future<String?> Function()? _cloudPathProvider;
   final bool? _supportedOverride;
 
@@ -71,6 +75,11 @@ class ICloudSync extends ChangeNotifier {
 
   void _onPinsChanged() {
     if (pins?.applyingRemoteSync ?? false) return;
+    _scheduleSync();
+  }
+
+  void _onCurationChanged() {
+    if (curation?.applyingRemoteSync ?? false) return;
     _scheduleSync();
   }
 
@@ -156,6 +165,13 @@ class ICloudSync extends ChangeNotifier {
         final pinsRes = await _syncPins(File('$path/preferences/map_pins.json'));
         pushed += pinsRes.pushed;
         pulled += pinsRes.pulled;
+      }
+
+      // 6. Codex human curation ledger (image verdicts, audio flags, metadata edits)
+      if (curation != null) {
+        final curRes = await _syncCuration(File('$path/preferences/codex_curation.json'));
+        pushed += curRes.pushed;
+        pulled += curRes.pulled;
       }
 
       if (sessionsPulled > 0) {
@@ -382,6 +398,30 @@ class ICloudSync extends ChangeNotifier {
     return (pushed: pushed, pulled: pulled);
   }
 
+  /// Bidirectionally merges Codex curation edits, image/audio verdicts & audit events.
+  Future<({int pushed, int pulled})> _syncCuration(File cloudFile) async {
+    final c = curation;
+    if (c == null) return (pushed: 0, pulled: 0);
+    await cloudFile.parent.create(recursive: true);
+    await c.saved;
+    final remote = await _readDynamicMap(cloudFile);
+    var pushed = 0;
+    var pulled = 0;
+    if (remote.isNotEmpty) {
+      if (c.mergeFromSyncJson(remote)) {
+        await c.saved;
+        pulled = 1;
+      }
+    }
+    final localSync = c.toSyncJson();
+    if ((c.curatedCount > 0 || c.events.isNotEmpty) &&
+        (remote.isEmpty || jsonEncode(remote) != jsonEncode(localSync))) {
+      await _writeJsonAtomic(cloudFile, localSync);
+      pushed = 1;
+    }
+    return (pushed: pushed, pulled: pulled);
+  }
+
   Future<void> _appendLog(String message, {File? cloudLogFile}) async {
     try {
       await logFile.parent.create(recursive: true);
@@ -478,6 +518,7 @@ class ICloudSync extends ChangeNotifier {
     store.removeListener(_scheduleSync);
     settings.removeListener(_onSettingsChanged);
     pins?.removeListener(_onPinsChanged);
+    curation?.removeListener(_onCurationChanged);
     PlateLibrary.choicesChanged.removeListener(_scheduleSync);
     super.dispose();
   }

@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../store/codex_curation.dart';
 import 'cutout.dart';
 
 /// A picture that could stand for a species: where it is, not yet fetched.
@@ -188,26 +189,54 @@ class PlateLibrary {
         return null;
       });
 
+  /// Optional human curation store so images marked 'wrong' are permanently
+  /// skipped and custom image URLs appear first.
+  CodexCurationStore? curation;
+
   Future<PlateArt?> _find(String sci, String common, PlateStyle style) async {
     final chosen = _choices[sci];
     if (chosen is Map) {
-      try {
-        return await load(PlateCandidate.fromJson(chosen.cast<String, dynamic>()), style);
-      } catch (e) {
-        debugPrint('chosen plate $sci: $e');
+      final url = chosen['url'] as String?;
+      if (url == null || !(curation?.isImageRejected(sci, url) ?? false)) {
+        try {
+          return await load(PlateCandidate.fromJson(chosen.cast<String, dynamic>()), style);
+        } catch (e) {
+          debugPrint('chosen plate $sci: $e');
+        }
       }
     }
     final all = await candidates(sci, common);
     return all.isEmpty ? null : load(all.first, style);
   }
 
-  /// Every plate on offer for a species, best first: its cut-outs, then up
-  /// to twelve from Commons, as the page offers. For the card's "other plates".
+  /// Marks [badUrl] rejected for [sci], clears any matching saved choice or
+  /// in-memory plate cache, and returns the next valid [PlateArt] (or null).
+  Future<PlateArt?> rejectImage(String sci, String badUrl, String common, PlateStyle style) async {
+    curation?.setImageVerdict(sci, badUrl, CurationVerdict.wrong);
+    final chosen = _choices[sci];
+    if (chosen is Map && chosen['url'] == badUrl) {
+      _choices.remove(sci);
+      final encoded = const JsonEncoder.withIndent('  ').convert(_choices);
+      choicesFile.writeAsString(encoded).then((_) {
+        choicesChanged.value++;
+      }).catchError((Object _) {});
+      File('${dir.path}/choices.json').writeAsString(encoded).catchError((Object _) => File(''));
+    }
+    _asked.removeWhere((key, _) => key.endsWith('|$sci'));
+    return plateFor(sci, common, style);
+  }
+
+  /// Every plate on offer for a species, best first: user custom URLs, then
+  /// Fugleramme cut-outs, then up to twelve from Commons — filtering out any
+  /// URL flagged as wrong in [curation].
   Future<List<PlateCandidate>> candidates(String sci, String common) async {
     await (_manifestLoad ??= _loadManifest());
     final aliased = _alias[sci];
     final keys = _cutouts[_slug(sci)] ?? (aliased is String ? _cutouts[_slug(aliased)] : null) ?? const [];
+    final customUrls = curation?.of(sci)?.customImageUrls ?? const <String>[];
     final out = <PlateCandidate>[
+      for (final u in customUrls)
+        PlateCandidate(u, ready: false, credit: 'Curated custom illustration.'),
       for (final key in keys)
         PlateCandidate(
           '$_art/artwork/classic/$key',
@@ -221,6 +250,9 @@ class PlateLibrary {
       out.addAll(await _commonsPlates(sci, common));
     } catch (e) {
       debugPrint('commons $sci: $e');
+    }
+    if (curation != null) {
+      out.removeWhere((c) => curation!.isImageRejected(sci, c.url));
     }
     return out;
   }
@@ -488,7 +520,7 @@ class PlateLibrary {
     final t = title.replaceFirst(RegExp(r'^File:'), '');
     final low = t.toLowerCase(), squashed = low.replaceAll(RegExp(r'[\s_-]'), '');
     bool has(String re, [String? s]) => RegExp(re, caseSensitive: false).hasMatch(s ?? t);
-    if (has(r'crossley|\bmap\b|stamp|mural|distribution|taxiderm|\.svg$|\.ogg$|\.pdf$|\.webm$| & ')) return -1;
+    if (has(r'crossley|\bmap\b|stamp|mural|distribution|taxiderm|kunstformen|jellyfish|medusa|cnidaria|\.svg$|\.ogg$|\.pdf$|\.webm$| & ')) return -1;
     final kind = plateKind(t);
     if (kind.isNotEmpty && !parts) return -1;
     var s = 0.0;

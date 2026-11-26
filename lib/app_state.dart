@@ -10,6 +10,7 @@ import 'engine/model_updates.dart';
 import 'server/local_server.dart';
 import 'server/page_control.dart';
 import 'settings.dart';
+import 'store/codex_curation.dart';
 import 'store/detection_store.dart';
 import 'store/icloud_sync.dart';
 import 'store/map_pins.dart';
@@ -23,6 +24,7 @@ class AppState {
     this.updates,
     this.store,
     this.pins,
+    this.curation,
     this.icloud,
     this.geo,
     this.engine,
@@ -35,6 +37,7 @@ class AppState {
   final ModelUpdates updates;
   final DetectionStore store;
   final MapPinStore pins;
+  final CodexCurationStore curation;
   final ICloudSync icloud;
   final GeoAdvisor geo;
   final ListenEngine engine;
@@ -58,12 +61,13 @@ class AppState {
     // is moved across on first launch.
     final store = await DetectionStore.open(dir);
     final pins = await MapPinStore.open(dir);
-    final icloud = ICloudSync(dir, settings, store, pins: pins);
+    final curation = await CodexCurationStore.open(dir);
+    final icloud = ICloudSync(dir, settings, store, pins: pins, curation: curation);
     if (settings.icloudSync) unawaited(icloud.syncNow(manual: false));
     final geo = GeoAdvisor(settings, models, store);
     final engine = ListenEngine(settings, models, store);
     final server = LocalServer(settings, store, plateModel: () => settings.plateModel);
     await server.start();
-    return AppState._(dir, settings, models, updates, store, pins, icloud, geo, engine, server);
+    return AppState._(dir, settings, models, updates, store, pins, curation, icloud, geo, engine, server);
   }
 }

@@ -4,18 +4,21 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart' show HardwareKeyboard, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, HardwareKeyboard, LogicalKeyboardKey;
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:plate_share/plate_share.dart';
 
 import '../app_state.dart';
 import '../engine/geo_advisor.dart';
 import '../main.dart' show ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../ui/paper_surface.dart';
 import 'bird_card.dart';
+import 'bird_records.dart' show RangeSeason;
 import 'bird_tags.dart';
 import 'codex_catalog.dart';
 import 'collage_view.dart' show PaperBackground, PlateImage;
 import 'plate_library.dart';
+import 'reference_audio.dart';
 import 'species_sort.dart';
 import 'species_traits.dart';
 
@@ -23,7 +26,8 @@ enum _CodexScope {
   all('all', 'All', Symbols.menu_book),
   likely('likely', 'Likely today', Symbols.my_location),
   heard('heard', 'Heard', Symbols.favorite),
-  plates('plates', 'Vintage plates', Symbols.auto_awesome);
+  plates('plates', 'Vintage plates', Symbols.auto_awesome),
+  curated('curated', 'Curated', Symbols.verified);
 
   const _CodexScope(this.id, this.label, this.icon);
   final String id;
@@ -57,6 +61,7 @@ class CodexScreen extends StatefulWidget {
     this.extraSpecies = const [],
     this.stationPlace,
     this.stationName,
+    this.onOpenSpeciesMap,
   });
 
   final AppState app;
@@ -67,6 +72,13 @@ class CodexScreen extends StatefulWidget {
   final List<({String sci, String common, int count, DateTime? last})> extraSpecies;
   final (double, double)? stationPlace;
   final String? stationName;
+  final void Function(
+    String sci,
+    String common, {
+    required bool nearby,
+    required RangeSeason season,
+    required List<({String sci, String common})> catalog,
+  })? onOpenSpeciesMap;
 
   static Future<void> open(
     BuildContext context, {
@@ -78,6 +90,13 @@ class CodexScreen extends StatefulWidget {
     List<({String sci, String common, int count, DateTime? last})> extraSpecies = const [],
     (double, double)? stationPlace,
     String? stationName,
+    void Function(
+      String sci,
+      String common, {
+      required bool nearby,
+      required RangeSeason season,
+      required List<({String sci, String common})> catalog,
+    })? onOpenSpeciesMap,
   }) {
     return Navigator.of(context).push(PageRouteBuilder<void>(
       fullscreenDialog: true,
@@ -93,6 +112,7 @@ class CodexScreen extends StatefulWidget {
         extraSpecies: extraSpecies,
         stationPlace: stationPlace,
         stationName: stationName,
+        onOpenSpeciesMap: onOpenSpeciesMap,
       ),
     ));
   }
@@ -238,6 +258,7 @@ class _CodexScreenState extends State<CodexScreen> {
           : const <CodexSpecies>[],
       _CodexScope.heard => _all.where((s) => s.heard),
       _CodexScope.plates => _all.where((s) => widget.lib.hasCutout(s.sci)),
+      _CodexScope.curated => _all.where((s) => app.curation.of(s.sci) != null),
       _CodexScope.all => _all,
     };
 
@@ -364,6 +385,7 @@ class _CodexScreenState extends State<CodexScreen> {
           )
         : _CodexCard(sp);
 
+    final catalogList = [for (final s in _all) (sci: s.sci, common: app.curation.commonName(s.sci, s.common))];
     BirdCard.show(
       context,
       BirdCard(
@@ -373,9 +395,35 @@ class _CodexScreenState extends State<CodexScreen> {
         art: _art[sp.sci],
         traits: widget.traits,
         geo: app.geo,
+        curation: app.curation,
+        referenceAudio: ReferenceAudio.forDir(app.dataDir),
         heardByMe: sp.heard,
         stationPlace: widget.stationPlace,
         stationName: widget.stationName,
+        onOpenNearby: widget.onOpenSpeciesMap == null
+            ? null
+            : () {
+                Navigator.of(context).pop();
+                widget.onOpenSpeciesMap!(
+                  sp.sci,
+                  app.curation.commonName(sp.sci, sp.common),
+                  nearby: true,
+                  season: RangeSeason.seasonal,
+                  catalog: catalogList,
+                );
+              },
+        onOpenFullMap: widget.onOpenSpeciesMap == null
+            ? null
+            : (season) {
+                Navigator.of(context).pop();
+                widget.onOpenSpeciesMap!(
+                  sp.sci,
+                  app.curation.commonName(sp.sci, sp.common),
+                  nearby: false,
+                  season: season,
+                  catalog: catalogList,
+                );
+              },
         onSelectTag: (tag) {
           if (!mounted) return;
           setState(() {
@@ -410,7 +458,7 @@ class _CodexScreenState extends State<CodexScreen> {
           backgroundColor: paper,
           body: PaperBackground(
             child: ListenableBuilder(
-              listenable: Listenable.merge([app.geo, app.models, widget.traits]),
+              listenable: Listenable.merge([app.geo, app.models, widget.traits, app.curation]),
               builder: (context, _) {
                 final items = _visibleSpecies();
                 final filterSig = '${_scope.id}|${_tagIds.toList()..sort()}|$_search|$_sortKey|$_sortAsc';
@@ -457,6 +505,41 @@ class _CodexScreenState extends State<CodexScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (app.curation.curatedCount > 0)
+                            Builder(
+                              builder: (bc) => IconButton(
+                                constraints: const BoxConstraints.tightFor(width: 34, height: 36),
+                                padding: EdgeInsets.zero,
+                                iconSize: 19,
+                                tooltip: 'Export curation ledger (${app.curation.curatedCount} curated)',
+                                icon: const AdaptiveContrast(
+                                  child: Icon(Symbols.ios_share, color: adaptiveInkSource),
+                                ),
+                                onPressed: () async {
+                                  hapticTap();
+                                  final json = app.curation.exportJson();
+                                  var shared = false;
+                                  if (PlateShare.supported) {
+                                    final box = bc.findRenderObject() as RenderBox?;
+                                    final from = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+                                    try {
+                                      shared = await PlateShare.shareText(json, from: from);
+                                    } catch (_) {}
+                                  }
+                                  if (!shared) {
+                                    await Clipboard.setData(ClipboardData(text: json));
+                                    if (bc.mounted) {
+                                      ScaffoldMessenger.of(bc).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                              'Copied curation JSON (${app.curation.curatedCount} species) to clipboard.'),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                              ),
+                            ),
                           IconButton(
                             constraints: const BoxConstraints.tightFor(width: 34, height: 36),
                             padding: EdgeInsets.zero,

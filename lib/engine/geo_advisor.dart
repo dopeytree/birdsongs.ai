@@ -45,6 +45,7 @@ class GeoAdvisor extends ChangeNotifier {
 
   double? get lat => _lat;
   double? get lon => _lon;
+  (double, double)? get location => (_lat != null && _lon != null) ? (_lat!, _lon!) : null;
   String? get locationLabel => _locationLabel;
   bool get loading => _busy;
   bool get loadingMonthly => _monthlyBusy;

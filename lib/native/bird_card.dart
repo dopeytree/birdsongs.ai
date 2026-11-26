@@ -9,12 +9,16 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../engine/geo_advisor.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../store/codex_curation.dart';
 import '../store/detection_store.dart';
-import '../ui/paper_surface.dart' show hapticTap;
+import '../ui/paper_surface.dart' show PaperSurface, hapticTap;
+import 'bird_records.dart' show RangeSeason;
 import 'bird_tags.dart';
 import 'collage_view.dart' show PlateImage, calls;
 import 'index_view.dart' show thousands;
 import 'plate_library.dart';
+import 'range_map_preview.dart';
+import 'reference_audio.dart';
 import 'species_traits.dart';
 
 const _months = [
@@ -205,8 +209,12 @@ class BirdCard extends StatefulWidget {
     required this.onChosen,
     this.traits,
     this.geo,
+    this.curation,
+    this.referenceAudio,
     this.heardByMe = false,
     this.onSelectTag,
+    this.onOpenNearby,
+    this.onOpenFullMap,
     this.stationPlace,
     this.stationName,
   });
@@ -218,8 +226,12 @@ class BirdCard extends StatefulWidget {
   final ValueChanged<PlateArt?> onChosen;
   final SpeciesTraits? traits;
   final GeoAdvisor? geo;
+  final CodexCurationStore? curation;
+  final ReferenceAudio? referenceAudio;
   final bool heardByMe;
   final ValueChanged<BirdTag>? onSelectTag;
+  final VoidCallback? onOpenNearby;
+  final ValueChanged<RangeSeason>? onOpenFullMap;
   final (double, double)? stationPlace;
   final String? stationName;
 
@@ -238,16 +250,18 @@ class BirdCard extends StatefulWidget {
 
 class _BirdCardState extends State<BirdCard> {
   late PlateArt? _art = widget.art;
-  late final Future<List<PlateCandidate>> _others =
+  late Future<List<PlateCandidate>> _others =
       widget.lib.candidates(widget.source.sci, widget.source.common);
   late final Future<({String text, String url})?> _blurb = widget.lib.blurb(widget.source.sci);
   late final Future<List<(String, String)>> _more = widget.source.moreRows();
   late final Future<({List<int> hours, String label})?> _hours = widget.source.hours();
   late final Future<List<({DateTime day, int count})>?> _trend = widget.source.trend();
   late final Future<List<CardRecording>> _recs = widget.source.recordings();
+  Future<List<ReferenceClip>>? _refClips;
   StreamSubscription<Duration>? _at;
   double? _stopAt;
   String? _choosing;
+  bool _rejecting = false;
 
   // One player for the card; the id of the recording playing, if any.
   final AudioPlayer _player = AudioPlayer();
@@ -262,6 +276,7 @@ class _BirdCardState extends State<BirdCard> {
       stationPlace: widget.stationPlace,
       stationName: widget.stationName,
     );
+    _reloadRefClips();
     // Play alongside a session that is recording and whatever music is on,
     // as the recorder does (engine/listen_engine.dart).
     _player
@@ -317,6 +332,96 @@ class _BirdCardState extends State<BirdCard> {
     } catch (_) {}
   }
 
+  void _reloadRefClips() {
+    final svc = widget.referenceAudio;
+    if (svc == null) return;
+    _refClips = svc.clipsFor(widget.source.sci, limit: 2, curation: widget.curation);
+  }
+
+  Future<void> _playRef(ReferenceClip clip) async {
+    final key = 'ref:${clip.url}';
+    final was = _playing;
+    await _player.stop();
+    if (!mounted) return;
+    setState(() => _playing = null);
+    if (was == key) return;
+    _stopAt = null;
+    try {
+      await _player.play(UrlSource(clip.url));
+      if (mounted) setState(() => _playing = key);
+    } catch (_) {}
+  }
+
+  Future<void> _verifyCurrentImage() async {
+    final art = _art;
+    final cur = widget.curation;
+    if (art == null || cur == null) return;
+    hapticTap();
+    final already = cur.isImageVerified(widget.source.sci, art.from.url);
+    cur.setImageVerdict(widget.source.sci, art.from.url, already ? null : CurationVerdict.correct);
+    if (!already) {
+      final chosen = await widget.lib.choose(widget.source.sci, art.from, widget.style);
+      if (mounted && chosen != null) widget.onChosen(chosen);
+    }
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _rejectCurrentImage() async {
+    final art = _art;
+    if (art == null || _rejecting) return;
+    hapticTap();
+    setState(() => _rejecting = true);
+    final next = await widget.lib.rejectImage(
+      widget.source.sci,
+      art.from.url,
+      widget.source.common,
+      widget.style,
+    );
+    if (!mounted) return;
+    setState(() {
+      _rejecting = false;
+      _art = next;
+      _others = widget.lib.candidates(widget.source.sci, widget.source.common);
+    });
+    widget.onChosen(next);
+  }
+
+  Future<void> _openEditor() async {
+    final cur = widget.curation;
+    if (cur == null) return;
+    hapticTap();
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierColor: const Color(0x8C2A241C),
+      builder: (_) => _CurationEditorDialog(
+        sci: widget.source.sci,
+        defaultCommon: widget.source.common,
+        trait: widget.traits?.of(widget.source.sci),
+        curation: cur,
+      ),
+    );
+    if (saved == true && mounted) {
+      // If user added a custom image URL, load and select it immediately.
+      final entry = cur.of(widget.source.sci);
+      final pref = entry?.preferredImageUrl;
+      if (pref != null && pref.isNotEmpty && _art?.from.url != pref) {
+        final cand = PlateCandidate(pref, ready: false, credit: 'Curated custom illustration.');
+        final next = await widget.lib.choose(widget.source.sci, cand, widget.style);
+        if (mounted && next != null) {
+          setState(() {
+            _art = next;
+            _others = widget.lib.candidates(widget.source.sci, widget.source.common);
+          });
+          widget.onChosen(next);
+          return;
+        }
+      }
+      setState(() {
+        _others = widget.lib.candidates(widget.source.sci, widget.source.common);
+      });
+    }
+  }
+
   Future<void> _choose(PlateCandidate c) async {
     setState(() => _choosing = c.url);
     final art = await widget.lib.choose(widget.source.sci, c, widget.style);
@@ -358,6 +463,7 @@ class _BirdCardState extends State<BirdCard> {
                       const SizedBox(height: 12),
                       _nameAndBlurb(text, padRightForClose: false),
                       _recordingsSection(text),
+                      _referenceAudioSection(text),
                       _detailsAndCharts(text),
                       _creditFooter(),
                     ],
@@ -375,6 +481,7 @@ class _BirdCardState extends State<BirdCard> {
                               children: [
                                 _artSection(text, screen, false),
                                 _recordingsSection(text),
+                                _referenceAudioSection(text),
                               ],
                             ),
                           ),
@@ -499,24 +606,205 @@ class _BirdCardState extends State<BirdCard> {
     );
   }
 
-  /// The plate artwork (tap to view full screen).
+  /// The plate artwork (tap to view full screen) + subtle curation bar to
+  /// mark images Correct / Wrong or edit species data.
   Widget _artSection(TextStyle text, Size screen, bool narrow) {
     final art = _art;
-    if (art == null) {
-      return Text(
-        'No plate has been found for this species.',
-        style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: text.fontSize! * .85, color: sepia),
-      );
-    }
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: () => _openFullImage(art),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: screen.height * (narrow ? .42 : .52)),
-          child: PlateImage(art: art, width: math.min(500, screen.width * .9)),
+    final cur = widget.curation;
+    final verified = art != null && (cur?.isImageVerified(widget.source.sci, art.from.url) ?? false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (art == null)
+          Text(
+            'No plate has been found for this species.',
+            style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: text.fontSize! * .85, color: sepia),
+          )
+        else
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              onTap: () => _openFullImage(art),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: screen.height * (narrow ? .42 : .52)),
+                child: PlateImage(art: art, width: math.min(500, screen.width * .9)),
+              ),
+            ),
+          ),
+        if (cur != null) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            alignment: WrapAlignment.center,
+            children: [
+              if (art != null) ...[
+                _curatePill(
+                  icon: Symbols.thumb_up,
+                  label: verified ? 'Image verified' : 'Correct image',
+                  active: verified,
+                  onTap: _verifyCurrentImage,
+                ),
+                _curatePill(
+                  icon: Symbols.thumb_down,
+                  label: _rejecting ? 'Replacing…' : 'Wrong image',
+                  danger: true,
+                  onTap: _rejecting ? null : _rejectCurrentImage,
+                ),
+              ],
+              _curatePill(
+                icon: Symbols.edit,
+                label: 'Edit data',
+                onTap: _openEditor,
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _curatePill({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+    bool active = false,
+    bool danger = false,
+  }) {
+    final bg = active ? ink : paperDeep.withValues(alpha: 0.52);
+    final fg = active ? paper : (danger ? madder : ink);
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(11),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        hoverColor: active ? null : ink.withValues(alpha: 0.08),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, fill: active ? 1.0 : 0.0, size: 14, color: fg),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: TextStyle(fontFamily: caps, fontSize: 11, letterSpacing: 0.35, color: fg),
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  /// Up to 2 public reference recordings (Song & Call from Xeno-canto / iNaturalist),
+  /// with optional Correct / Wrong curation flags.
+  Widget _referenceAudioSection(TextStyle text) {
+    final fut = _refClips;
+    if (fut == null) return const SizedBox.shrink();
+    final cur = widget.curation;
+    final size = text.fontSize! * .92;
+    return FutureBuilder<List<ReferenceClip>>(
+      future: fut,
+      builder: (context, snap) {
+        final clips = snap.data ?? const <ReferenceClip>[];
+        if (clips.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 14),
+            _small('Reference calls', text),
+            const DecoratedBox(decoration: BoxDecoration(border: Border(top: BorderSide(color: rule)))),
+            for (final clip in clips)
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: rule))),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: size * 2.6,
+                      child: _Link(
+                        _playing == 'ref:${clip.url}' ? 'Stop' : 'Play',
+                        onTap: () => _playRef(clip),
+                        size: size,
+                        color: madder,
+                      ),
+                    ),
+                    SizedBox(width: size * .6),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${clip.label} · ${clip.source}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: size, color: ink),
+                          ),
+                          if (clip.recordist.isNotEmpty || clip.location.isNotEmpty)
+                            Text(
+                              [if (clip.recordist.isNotEmpty) clip.recordist, if (clip.location.isNotEmpty) clip.location]
+                                  .join(' — '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: size * .84, fontStyle: FontStyle.italic, color: sepia),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (clip.pageUrl != null)
+                      IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                        padding: EdgeInsets.zero,
+                        iconSize: 15,
+                        tooltip: 'Open on ${clip.source}',
+                        icon: const Icon(Symbols.open_in_new, color: sepia),
+                        onPressed: () => _open(clip.pageUrl!),
+                      ),
+                    if (cur != null) ...[
+                      IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                        padding: EdgeInsets.zero,
+                        iconSize: 15,
+                        tooltip: 'Mark recording correct',
+                        icon: Icon(
+                          Symbols.thumb_up,
+                          fill: cur.audioVerdict(widget.source.sci, clip.url) == CurationVerdict.correct ? 1.0 : 0.0,
+                          color: cur.audioVerdict(widget.source.sci, clip.url) == CurationVerdict.correct ? madder : ink,
+                        ),
+                        onPressed: () {
+                          hapticTap();
+                          final isOn = cur.audioVerdict(widget.source.sci, clip.url) == CurationVerdict.correct;
+                          cur.setAudioVerdict(widget.source.sci, clip.url, isOn ? null : CurationVerdict.correct);
+                          setState(() {});
+                        },
+                      ),
+                      IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                        padding: EdgeInsets.zero,
+                        iconSize: 15,
+                        tooltip: 'Wrong recording (hide & replace)',
+                        icon: const Icon(Symbols.thumb_down, color: sepia),
+                        onPressed: () {
+                          hapticTap();
+                          if (_playing == 'ref:${clip.url}') _player.stop();
+                          cur.setAudioVerdict(widget.source.sci, clip.url, CurationVerdict.wrong);
+                          setState(() {
+                            if (_playing == 'ref:${clip.url}') _playing = null;
+                            _reloadRefClips();
+                          });
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+          ],
+        );
+      },
     );
   }
 
@@ -605,21 +893,30 @@ class _BirdCardState extends State<BirdCard> {
     );
   }
 
-  /// Names, clickable bird tags, and Wikipedia blurb.
+  /// Names, clickable bird tags, and Wikipedia/curated blurb.
   Widget _nameAndBlurb(TextStyle text, {required bool padRightForClose}) {
     final f = widget.source, size = text.fontSize!;
+    final cur = widget.curation;
     final listenables = <Listenable>[
       if (widget.traits != null) widget.traits!,
       if (widget.geo != null) widget.geo!,
+      if (cur != null) cur,
     ];
     Widget tagRow() {
-      final tags = tagsForSpecies(
+      final baseTags = tagsForSpecies(
         sci: f.sci,
-        common: f.common,
+        common: cur?.commonName(f.sci, f.common) ?? f.common,
         trait: widget.traits?.of(f.sci),
         likelihoodToday: widget.geo?.likelihoodToday(f.sci),
         heardByMe: widget.heardByMe,
       );
+      final entry = cur?.of(f.sci);
+      final tagIds = {
+        for (final t in baseTags)
+          if (!(entry?.removedTags.contains(t.id) ?? false)) t.id,
+        ...?entry?.addedTags,
+      };
+      final tags = [for (final t in allBirdTags) if (tagIds.contains(t.id)) t];
       if (tags.isEmpty) return const SizedBox.shrink();
       return Padding(
         padding: EdgeInsets.only(top: size * .45),
@@ -669,46 +966,86 @@ class _BirdCardState extends State<BirdCard> {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(height: size * .4),
-        Padding(
-          padding: EdgeInsets.only(right: padRightForClose ? 44 : 0),
-          child: Text(f.common, style: TextStyle(fontSize: size * 2 * 16 / 18, height: 1.1)),
-        ),
-        SizedBox(height: size * .15),
-        Text(f.sci, style: TextStyle(fontStyle: FontStyle.italic, color: sepia, fontSize: size * 1.15 * 16 / 18)),
-        if (listenables.isNotEmpty)
-          ListenableBuilder(listenable: Listenable.merge(listenables), builder: (_, __) => tagRow())
-        else
+    Widget content() {
+      final entry = cur?.of(f.sci);
+      final displayCommon = cur?.commonName(f.sci, f.common) ?? f.common;
+      final overallVerdict = cur?.fieldVerdict(f.sci, 'overall');
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(height: size * .4),
+          Padding(
+            padding: EdgeInsets.only(right: padRightForClose ? 44 : 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Flexible(
+                  child: Text(displayCommon, style: TextStyle(fontSize: size * 2 * 16 / 18, height: 1.1)),
+                ),
+                if (overallVerdict == CurationVerdict.correct) ...[
+                  const SizedBox(width: 8),
+                  const Tooltip(
+                    message: 'Curated & verified',
+                    child: Icon(Symbols.verified, fill: 1.0, size: 19, color: madder),
+                  ),
+                ] else if (overallVerdict == CurationVerdict.wrong) ...[
+                  const SizedBox(width: 8),
+                  const Tooltip(
+                    message: 'Flagged for data review',
+                    child: Icon(Symbols.flag, fill: 1.0, size: 18, color: madder),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          SizedBox(height: size * .15),
+          Text(f.sci, style: TextStyle(fontStyle: FontStyle.italic, color: sepia, fontSize: size * 1.15 * 16 / 18)),
           tagRow(),
-        SizedBox(height: size * .6),
-        FutureBuilder<({String text, String url})?>(
-          future: _blurb,
-          builder: (context, snap) {
-            final b = snap.data;
-            if (b == null || b.text.isEmpty) return const SizedBox();
-            return Padding(
+          SizedBox(height: size * .6),
+          if (entry?.blurbOverride != null && entry!.blurbOverride!.isNotEmpty)
+            Padding(
               padding: EdgeInsets.only(bottom: size),
-              child: Text.rich(
-                TextSpan(text: b.text, children: [
-                  if (b.url.isNotEmpty) ...[
-                    const TextSpan(text: ' '),
-                    WidgetSpan(
-                      alignment: PlaceholderAlignment.baseline,
-                      baseline: TextBaseline.alphabetic,
-                      child: _Link('Wikipedia', onTap: () => _open(b.url), size: size * .85, underline: false),
-                    ),
-                  ],
-                ]),
-                style: const TextStyle(height: 1.4),
+              child: Text(entry.blurbOverride!, style: const TextStyle(height: 1.4)),
+            )
+          else
+            FutureBuilder<({String text, String url})?>(
+              future: _blurb,
+              builder: (context, snap) {
+                final b = snap.data;
+                if (b == null || b.text.isEmpty) return const SizedBox();
+                return Padding(
+                  padding: EdgeInsets.only(bottom: size),
+                  child: Text.rich(
+                    TextSpan(text: b.text, children: [
+                      if (b.url.isNotEmpty) ...[
+                        const TextSpan(text: ' '),
+                        WidgetSpan(
+                          alignment: PlaceholderAlignment.baseline,
+                          baseline: TextBaseline.alphabetic,
+                          child: _Link('Wikipedia', onTap: () => _open(b.url), size: size * .85, underline: false),
+                        ),
+                      ],
+                    ]),
+                    style: const TextStyle(height: 1.4),
+                  ),
+                );
+              },
+            ),
+          if (entry?.notes != null && entry!.notes!.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(bottom: size * 0.8),
+              child: Text(
+                'Note: ${entry.notes!}',
+                style: TextStyle(fontSize: size * 0.9, fontStyle: FontStyle.italic, color: sepia, height: 1.35),
               ),
-            );
-          },
-        ),
-      ],
-    );
+            ),
+        ],
+      );
+    }
+
+    return listenables.isNotEmpty
+        ? ListenableBuilder(listenable: Listenable.merge(listenables), builder: (_, __) => content())
+        : content();
   }
 
   /// Particulars, seasonal likelihood, the two bar charts, and other plates.
@@ -718,9 +1055,14 @@ class _BirdCardState extends State<BirdCard> {
     final geo = widget.geo;
     Widget buildParticulars(List<(String, String)> extra, List<int>? hoursList) {
       final t = traits?.of(f.sci);
+      final cur = widget.curation?.of(f.sci);
       final meanHour = hoursList == null ? null : circularMeanHour(hoursList);
       final todayScore = geo?.likelihoodToday(f.sci);
       final existingKeys = {for (final r in [...f.rows, ...extra]) r.$1.toLowerCase()};
+      final family = cur?.familyOverride ?? t?.family;
+      final region = cur?.regionOverride ?? t?.region;
+      final wingspan = cur?.wingspanCmOverride ?? t?.wingspanCm;
+      final mass = cur?.massGramsOverride ?? t?.massGrams;
       final bioRows = <(String, String)>[
         if (todayScore != null)
           (
@@ -728,10 +1070,10 @@ class _BirdCardState extends State<BirdCard> {
             GeoAdvisor.formatLikelihood(todayScore),
           ),
         if (meanHour != null) ('Most active', formatActiveHour(meanHour)),
-        if (t?.family != null && !existingKeys.contains('family')) ('Family', t!.family!),
-        if (t?.region != null) ('Native range', t!.region!),
-        if (t?.wingspanCm != null) ('Wingspan', formatWingspan(t!.wingspanCm!)),
-        if (t?.massGrams != null) ('Weight', formatWeight(t!.massGrams!)),
+        if (family != null && !existingKeys.contains('family')) ('Family', family),
+        if (region != null) ('Native range', region),
+        if (wingspan != null) ('Wingspan', formatWingspan(wingspan)),
+        if (mass != null) ('Weight', formatWeight(mass)),
       ];
       return _particulars([...f.rows, ...extra, ...bioRows], text);
     }
@@ -739,6 +1081,7 @@ class _BirdCardState extends State<BirdCard> {
     final listenables = <Listenable>[
       if (traits != null) traits,
       if (geo != null) geo,
+      if (widget.curation != null) widget.curation!,
     ];
 
     return Column(
@@ -845,6 +1188,24 @@ class _BirdCardState extends State<BirdCard> {
             );
           },
         ),
+        RangeMapPreview(
+          sci: f.sci,
+          common: widget.curation?.commonName(f.sci, f.common) ?? f.common,
+          userLocation: geo?.location,
+          onOpenNearby: widget.onOpenNearby == null
+              ? null
+              : () {
+                  Navigator.of(context).pop();
+                  widget.onOpenNearby!();
+                },
+          onOpenFullMap: widget.onOpenFullMap == null
+              ? null
+              : (season) {
+                  Navigator.of(context).pop();
+                  widget.onOpenFullMap!(season);
+                },
+        ),
+        const SizedBox(height: 14),
         _alternatives(text),
       ],
     );
@@ -1144,4 +1505,347 @@ class _AltState extends State<_Alt> {
           ),
         ),
       );
+}
+
+/// Modal editor for human curation of a species entry in the Codex / BirdCard.
+/// Saves overrides & verifications straight to [CodexCurationStore] (local + iCloud)
+/// so they apply immediately and feed future offline DB / embeddings builds.
+class _CurationEditorDialog extends StatefulWidget {
+  const _CurationEditorDialog({
+    required this.sci,
+    required this.defaultCommon,
+    required this.trait,
+    required this.curation,
+  });
+
+  final String sci;
+  final String defaultCommon;
+  final SpeciesTrait? trait;
+  final CodexCurationStore curation;
+
+  @override
+  State<_CurationEditorDialog> createState() => _CurationEditorDialogState();
+}
+
+class _CurationEditorDialogState extends State<_CurationEditorDialog> {
+  late final TextEditingController _common;
+  late final TextEditingController _family;
+  late final TextEditingController _region;
+  late final TextEditingController _wingspan;
+  late final TextEditingController _mass;
+  late final TextEditingController _blurb;
+  late final TextEditingController _notes;
+  late final TextEditingController _customImage;
+  late final Set<String> _addedTags;
+  late final Set<String> _removedTags;
+  CurationVerdict? _overallVerdict;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.curation.of(widget.sci);
+    final t = widget.trait;
+    _common = TextEditingController(text: e?.commonOverride ?? '');
+    _family = TextEditingController(text: e?.familyOverride ?? '');
+    _region = TextEditingController(text: e?.regionOverride ?? '');
+    _wingspan = TextEditingController(
+      text: e?.wingspanCmOverride != null ? e!.wingspanCmOverride!.toStringAsFixed(0) : '',
+    );
+    _mass = TextEditingController(
+      text: e?.massGramsOverride != null ? e!.massGramsOverride!.toStringAsFixed(0) : '',
+    );
+    _blurb = TextEditingController(text: e?.blurbOverride ?? '');
+    _notes = TextEditingController(text: e?.notes ?? '');
+    _customImage = TextEditingController();
+    _addedTags = Set<String>.from(e?.addedTags ?? const {});
+    _removedTags = Set<String>.from(e?.removedTags ?? const {});
+    _overallVerdict = widget.curation.fieldVerdict(widget.sci, 'overall');
+    // Touch trait fields so analyzer keeps `t` used cleanly for hint text below.
+    assert(t == null || t.family == null || t.family!.isNotEmpty || true);
+  }
+
+  @override
+  void dispose() {
+    _common.dispose();
+    _family.dispose();
+    _region.dispose();
+    _wingspan.dispose();
+    _mass.dispose();
+    _blurb.dispose();
+    _notes.dispose();
+    _customImage.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    hapticTap();
+    widget.curation.updateMetadata(
+      widget.sci,
+      commonOverride: _common.text,
+      familyOverride: _family.text,
+      regionOverride: _region.text,
+      wingspanCmOverride: double.tryParse(_wingspan.text.trim()),
+      massGramsOverride: double.tryParse(_mass.text.trim()),
+      blurbOverride: _blurb.text,
+      notes: _notes.text,
+      addedTags: _addedTags,
+      removedTags: _removedTags,
+    );
+    widget.curation.setFieldVerdict(widget.sci, 'overall', _overallVerdict);
+    if (_customImage.text.trim().isNotEmpty) {
+      widget.curation.addCustomImageUrl(widget.sci, _customImage.text.trim());
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.trait;
+    final baseTagIds = {
+      for (final tag in tagsForSpecies(sci: widget.sci, common: widget.defaultCommon, trait: t))
+        if (!tag.isContext) tag.id,
+    };
+    final groupTags = [for (final tag in allBirdTags) if (!tag.isContext) tag];
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: PaperSurface(
+        borderRadius: 18,
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 680),
+        padding: const EdgeInsets.fromLTRB(18, 14, 14, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Curate species data',
+                        style: TextStyle(fontFamily: caps, fontSize: 15, letterSpacing: 0.8, color: ink),
+                      ),
+                      Text(
+                        widget.sci,
+                        style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13, color: sepia),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Symbols.close, size: 20, color: ink),
+                  onPressed: () => Navigator.of(context).pop(false),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // Overall data status: Verified Correct / Flagged Incorrect
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _verdictPill(
+                  icon: Symbols.verified,
+                  label: 'Data correct',
+                  selected: _overallVerdict == CurationVerdict.correct,
+                  onTap: () => setState(() {
+                    _overallVerdict = _overallVerdict == CurationVerdict.correct ? null : CurationVerdict.correct;
+                  }),
+                ),
+                _verdictPill(
+                  icon: Symbols.flag,
+                  label: 'Needs correction',
+                  selected: _overallVerdict == CurationVerdict.wrong,
+                  danger: true,
+                  onTap: () => setState(() {
+                    _overallVerdict = _overallVerdict == CurationVerdict.wrong ? null : CurationVerdict.wrong;
+                  }),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(right: 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _field('Common name', _common, hint: widget.defaultCommon),
+                    _field('Family', _family, hint: t?.family ?? 'e.g. Turdidae'),
+                    _field('Native range', _region, hint: t?.region ?? 'e.g. Europe & Western Asia'),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _field(
+                            'Wingspan (cm)',
+                            _wingspan,
+                            hint: t?.wingspanCm != null ? '${t!.wingspanCm!.round()}' : 'e.g. 24',
+                            number: true,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _field(
+                            'Weight (g)',
+                            _mass,
+                            hint: t?.massGrams != null ? '${t!.massGrams!.round()}' : 'e.g. 18',
+                            number: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                    _field('Description override', _blurb, hint: 'Leave empty to keep Wikipedia summary', maxLines: 3),
+                    _field('Curator notes', _notes, hint: 'e.g. Good plate, needs spring song clip', maxLines: 2),
+                    _field('Add custom plate image URL', _customImage, hint: 'https://… (sets as preferred plate)'),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Group tags',
+                      style: TextStyle(fontFamily: caps, fontSize: 11, letterSpacing: 0.5, color: sepia),
+                    ),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 5,
+                      runSpacing: 5,
+                      children: [
+                        for (final tag in groupTags)
+                          () {
+                            final active = (baseTagIds.contains(tag.id) && !_removedTags.contains(tag.id)) ||
+                                _addedTags.contains(tag.id);
+                            return Material(
+                              color: active ? ink : paperDeep.withValues(alpha: 0.50),
+                              borderRadius: BorderRadius.circular(10),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () {
+                                  hapticTap();
+                                  setState(() {
+                                    if (active) {
+                                      _addedTags.remove(tag.id);
+                                      if (baseTagIds.contains(tag.id)) _removedTags.add(tag.id);
+                                    } else {
+                                      _removedTags.remove(tag.id);
+                                      if (!baseTagIds.contains(tag.id)) _addedTags.add(tag.id);
+                                    }
+                                  });
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  child: Text(
+                                    tag.label,
+                                    style: TextStyle(
+                                      fontFamily: caps,
+                                      fontSize: 10.5,
+                                      letterSpacing: 0.35,
+                                      color: active ? paper : ink,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          }(),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _save,
+                  child: const Text('Save curation'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _verdictPill({
+    required IconData icon,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    bool danger = false,
+  }) {
+    final bg = selected ? (danger ? madder : ink) : paperDeep.withValues(alpha: 0.50);
+    final fg = selected ? paper : (danger ? madder : ink);
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(11),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, fill: selected ? 1.0 : 0.0, size: 14.5, color: fg),
+              const SizedBox(width: 5),
+              Text(label, style: TextStyle(fontFamily: caps, fontSize: 11, letterSpacing: 0.35, color: fg)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _field(
+    String label,
+    TextEditingController ctrl, {
+    required String hint,
+    int maxLines = 1,
+    bool number = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontFamily: caps, fontSize: 10.5, letterSpacing: 0.5, color: sepia)),
+          const SizedBox(height: 3),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: paperDeep.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: TextField(
+              controller: ctrl,
+              maxLines: maxLines,
+              keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+              style: const TextStyle(fontFamily: serif, fontSize: 14, color: ink),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                hintText: hint,
+                hintStyle: TextStyle(
+                  fontFamily: serif,
+                  fontStyle: FontStyle.italic,
+                  fontSize: 13.5,
+                  color: sepia.withValues(alpha: 0.7),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

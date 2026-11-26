@@ -21,6 +21,7 @@ import 'song_scribble.dart';
 import '../ui/settings_button.dart';
 import '../ui/station_editor.dart';
 import 'bird_card.dart';
+import 'bird_records.dart' show RangeSeason;
 import 'bird_tags.dart';
 import 'codex_screen.dart';
 import 'collage_view.dart';
@@ -29,6 +30,7 @@ import 'index_view.dart';
 import 'landmarks.dart';
 import 'passed_view.dart';
 import 'plate_library.dart';
+import 'reference_audio.dart';
 import 'species_sort.dart';
 import 'species_traits.dart';
 import 'station_feed.dart';
@@ -340,6 +342,7 @@ class _NativePlateState extends State<NativePlate> {
     _seenPlateChoicesRev = app.icloud.plateChoicesRevision;
     app.icloud.addListener(_onIcloudChanged);
     PlateLibrary.open(dataDir: app.dataDir).then((lib) {
+      lib.curation = app.curation;
       if (mounted) {
         setState(() => _lib = lib);
       } else {
@@ -673,6 +676,17 @@ class _NativePlateState extends State<NativePlate> {
       extraSpecies: extra,
       stationPlace: f?.place,
       stationName: f?.station.name,
+      onOpenSpeciesMap: (sci, common, {required bool nearby, required RangeSeason season, required List<({String sci, String common})> catalog}) {
+        final rows = _rows(f == null ? app.store.selected : null);
+        _openSpeciesOnMap(
+          sci: sci,
+          common: common,
+          rows: rows,
+          nearby: nearby,
+          season: season,
+          catalogSpecies: catalog,
+        );
+      },
     );
   }
 
@@ -1047,12 +1061,52 @@ class _NativePlateState extends State<NativePlate> {
   /// A cross on the map: the bird's card, from this session's row when it
   /// has one, else from what the walk heard (a bird from another part of
   /// the same walk), as the web map's openBird.
+  /// Opens the full-screen map focused on a specific species' seasonal range
+  /// or nearby wild sightings (triggered from BirdCard in Home, No pecking
+  /// order, or Codex).
+  Future<void> _openSpeciesOnMap({
+    required String sci,
+    required String common,
+    required List<_Row> rows,
+    required bool nearby,
+    RangeSeason season = RangeSeason.seasonal,
+    List<({String sci, String common})> catalogSpecies = const [],
+  }) {
+    final f = _feed;
+    final store = app.store;
+    return _mapFullScreen(
+      () {
+        if (f != null) return Walk.station(f.station.name, f.place);
+        if (store.selected != null) {
+          return Walk.of(store, store.selected!, app.settings.plateModel,
+              ignore: app.settings.isIgnoredSpecies);
+        }
+        final loc = app.geo.location;
+        return loc == null ? null : Walk.station(app.geo.locationLabel ?? 'Here', loc);
+      },
+      rows,
+      initialFocusSpecies: (sci: sci, common: common),
+      initialSeason: season,
+      initialShowNearby: nearby,
+      initialWorldZoom: !nearby,
+      catalogSpecies: catalogSpecies,
+    );
+  }
+
   /// The map on a page of its own, the whole screen (for small screens):
   /// the same walk (kept up to date while listening), extras and search;
   /// its button or Escape closes it, and a bird's cross opens the bird's
   /// card over it. "Passed on the way" sits on the map at the bottom and
   /// opens the list (Ed, 23 Nov).
-  Future<void> _mapFullScreen(Walk? Function() walk, List<_Row> rows) {
+  Future<void> _mapFullScreen(
+    Walk? Function() walk,
+    List<_Row> rows, {
+    ({String sci, String common})? initialFocusSpecies,
+    RangeSeason initialSeason = RangeSeason.seasonal,
+    bool initialShowNearby = false,
+    bool initialWorldZoom = false,
+    List<({String sci, String common})> catalogSpecies = const [],
+  }) {
     final mapShotKey = GlobalKey();
     final mapShareKey = GlobalKey();
     Future<Uint8List?> mapPicture() async {
@@ -1141,6 +1195,11 @@ class _NativePlateState extends State<NativePlate> {
                           settings: app.settings,
                           pins: app.pins,
                           species: [for (final r in rows) (sci: r.sci, common: r.common)],
+                          catalogSpecies: catalogSpecies,
+                          initialFocusSpecies: initialFocusSpecies,
+                          initialSeason: initialSeason,
+                          initialShowNearby: initialShowNearby,
+                          initialWorldZoom: initialWorldZoom,
                           fullScreen: true,
                           onPoi: passed.isNotEmpty
                               ? () => showPassed(context, _landmarks, about: app.settings.mapPassedAbout)
@@ -1358,6 +1417,20 @@ class _NativePlateState extends State<NativePlate> {
         if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d.sci
     };
     void onTag(BirdTag tag) => _handleTagTap(tag, currentRows, heardSet);
+    final refAudio = ReferenceAudio.forDir(app.dataDir);
+    void openNearby() => _openSpeciesOnMap(
+          sci: r.sci,
+          common: app.curation.commonName(r.sci, r.common),
+          rows: currentRows,
+          nearby: true,
+        );
+    void openFullMap(RangeSeason season) => _openSpeciesOnMap(
+          sci: r.sci,
+          common: app.curation.commonName(r.sci, r.common),
+          rows: currentRows,
+          nearby: false,
+          season: season,
+        );
 
     if (isSample) {
       BirdCard.show(
@@ -1369,10 +1442,14 @@ class _NativePlateState extends State<NativePlate> {
           art: _art[r.sci],
           traits: _traits,
           geo: app.geo,
+          curation: app.curation,
+          referenceAudio: refAudio,
           heardByMe: heardSet.contains(r.sci),
           stationPlace: f?.place,
           stationName: f?.station.name,
           onSelectTag: onTag,
+          onOpenNearby: openNearby,
+          onOpenFullMap: openFullMap,
           onChosen: (art) {
             if (mounted) setState(() => _art[r.sci] = art);
           },
@@ -1392,10 +1469,14 @@ class _NativePlateState extends State<NativePlate> {
           art: _art[r.sci],
           traits: _traits,
           geo: app.geo,
+          curation: app.curation,
+          referenceAudio: refAudio,
           heardByMe: heardSet.contains(r.sci),
           stationPlace: f.place,
           stationName: f.station.name,
           onSelectTag: onTag,
+          onOpenNearby: openNearby,
+          onOpenFullMap: openFullMap,
           onChosen: (art) {
             if (mounted) setState(() => _art[r.sci] = art);
           },
@@ -1424,8 +1505,12 @@ class _NativePlateState extends State<NativePlate> {
         art: _art[r.sci],
         traits: _traits,
         geo: app.geo,
+        curation: app.curation,
+        referenceAudio: refAudio,
         heardByMe: heardSet.contains(r.sci),
         onSelectTag: onTag,
+        onOpenNearby: openNearby,
+        onOpenFullMap: openFullMap,
         onChosen: (art) {
           if (mounted) setState(() => _art[r.sci] = art);
         },
@@ -1442,6 +1527,7 @@ class _NativePlateState extends State<NativePlate> {
         app.store,
         app.engine,
         app.geo,
+        app.curation,
         if (feed != null) feed,
         if (_traits != null) _traits!,
       ]),
