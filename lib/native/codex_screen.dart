@@ -4,13 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, HardwareKeyboard, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, LogicalKeyboardKey;
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:plate_share/plate_share.dart';
 
 import '../app_state.dart';
 import '../engine/geo_advisor.dart';
-import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../main.dart' show ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../ui/paper_surface.dart';
 import 'bird_card.dart';
 import 'bird_records.dart' show RangeSeason;
@@ -133,11 +133,6 @@ class _CodexScreenState extends State<CodexScreen> {
   bool _showLabels = false;
   late String _sortKey;
   late bool _sortAsc;
-
-  /// True = Zoom mode by default (matching No pecking order: scroll wheel &
-  /// touch rail zoom deeply around the focal point, drag pans in 2D).
-  /// False = Scroll mode (scroll wheel glides vertically through thousands of birds).
-  bool _zoomMode = true;
 
   final _canvasKey = GlobalKey<_ZoomableCodexCanvasState>();
 
@@ -555,7 +550,6 @@ class _CodexScreenState extends State<CodexScreen> {
                                       items: items,
                                       filterSignature: filterSig,
                                       art: _art,
-                                      zoomMode: _zoomMode,
                                       showLabels: _showLabels,
                                       showLikelihood: _scope == _CodexScope.likely,
                                       likelihoodOf: app.geo.likelihoodToday,
@@ -605,37 +599,6 @@ class _CodexScreenState extends State<CodexScreen> {
                                 },
                               ),
                             ),
-                          // Explicit Scroll / Zoom mode toggle (Zoom mode matches
-                          // No pecking order: wheel & touch rail zoom smoothly).
-                          PaperSurface(
-                            borderRadius: 14,
-                            opacity: 0.88,
-                            padding: const EdgeInsets.all(2),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _modePill(
-                                  icon: Symbols.swap_vert,
-                                  label: 'Scroll',
-                                  active: !_zoomMode,
-                                  onTap: () {
-                                    hapticTap();
-                                    setState(() => _zoomMode = false);
-                                  },
-                                ),
-                                _modePill(
-                                  icon: Symbols.zoom_in,
-                                  label: 'Zoom',
-                                  active: _zoomMode,
-                                  onTap: () {
-                                    hapticTap();
-                                    setState(() => _zoomMode = true);
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 2),
                           IconButton(
                             constraints: const BoxConstraints.tightFor(width: 38, height: 38),
                             padding: EdgeInsets.zero,
@@ -664,7 +627,7 @@ class _CodexScreenState extends State<CodexScreen> {
                     Positioned(
                       left: cornerLeft,
                       top: cornerTop,
-                      right: cornerRight + (app.curation.curatedCount > 0 ? 210 : 176),
+                      right: cornerRight + (app.curation.curatedCount > 0 ? 84 : 50),
                       child: SpeciesSortBar(
                         open: _filterOpen,
                         sortKey: _sortKey,
@@ -703,42 +666,6 @@ class _CodexScreenState extends State<CodexScreen> {
                 );
               },
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _modePill({
-    required IconData icon,
-    required String label,
-    required bool active,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: active ? ink : Colors.transparent,
-      borderRadius: BorderRadius.circular(11),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(11),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: active ? paper : ink),
-              const SizedBox(width: 3.5),
-              Text(
-                label,
-                style: TextStyle(
-                  fontFamily: caps,
-                  fontSize: 10.5,
-                  letterSpacing: 0.35,
-                  color: active ? paper : ink,
-                ),
-              ),
-            ],
           ),
         ),
       ),
@@ -832,7 +759,6 @@ class _ZoomableCodexCanvas extends StatefulWidget {
     required this.items,
     required this.filterSignature,
     required this.art,
-    required this.zoomMode,
     required this.showLabels,
     required this.showLikelihood,
     required this.likelihoodOf,
@@ -843,7 +769,6 @@ class _ZoomableCodexCanvas extends StatefulWidget {
   final List<CodexSpecies> items;
   final String filterSignature;
   final Map<String, PlateArt?> art;
-  final bool zoomMode;
   final bool showLabels;
   final bool showLikelihood;
   final double? Function(String sci) likelihoodOf;
@@ -1123,132 +1048,57 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
 
       final minS = _minScaleFor(view);
       final maxS = _maxScaleFor(view);
-      final logSpan = math.log(maxS / minS);
-      final sliderVal = logSpan > 0.001 ? (math.log(_scale / minS) / logSpan).clamp(0.0, 1.0) : 0.0;
 
-      return Stack(
-        children: [
-          Positioned.fill(
-            child: Listener(
-              onPointerSignal: (event) {
-                if (event is PointerScaleEvent) {
-                  zoomBy(event.scale, focal: event.localPosition);
-                } else if (event is PointerScrollEvent) {
-                  _stopMomentum();
-                  final kb = HardwareKeyboard.instance;
-                  final shouldZoom = widget.zoomMode || kb.isMetaPressed || kb.isControlPressed;
-                  if (shouldZoom) {
-                    final factor = math.exp(-event.scrollDelta.dy * 0.0045);
-                    zoomBy(factor, focal: event.localPosition);
-                  } else {
-                    final next = _clampPan(_pan - event.scrollDelta, _scale, _view);
-                    if (next != _pan) setState(() => _pan = next);
-                  }
-                }
-              },
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onDoubleTapDown: (d) => _lastTapPos = d.localPosition,
-                onDoubleTap: _handleDoubleTap,
-                onScaleStart: (d) {
-                  _stopMomentum();
-                  _startScale = _scale;
-                  _startPan = _pan;
-                  _startFocal = d.localFocalPoint;
-                },
-                onScaleUpdate: (d) {
-                  final nextScale = (_startScale * d.scale).clamp(minS, maxS);
-                  final ratio = nextScale / _startScale;
-                  final focal = d.localFocalPoint;
-                  final nextPan = focal - (_startFocal - _startPan) * ratio;
-                  setState(() {
-                    _scale = nextScale;
-                    _pan = _clampPan(nextPan, nextScale, _view);
-                  });
-                },
-                onScaleEnd: (d) {
-                  final v = d.velocity.pixelsPerSecond;
-                  if (v.distance > 120) {
-                    _velocity = Offset(v.dx.clamp(-3200, 3200), v.dy.clamp(-3200, 3200));
-                    _lastTick = Duration.zero;
-                    if (!_ticker.isActive) _ticker.start();
-                  }
-                },
-                child: ClipRect(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: children,
-                  ),
-                ),
-              ),
+      // Identical gestures to No pecking order's InteractiveViewer:
+      // - Scroll wheel / trackpad pinch zooms smoothly around cursor (deep native PNG detail)
+      // - Click-drag / 1-finger drag pans freely in 2D with kinetic momentum
+      // - 2-finger pinch zooms smoothly around focal point
+      // - Double-tap resets / toggles zoom
+      return Listener(
+        onPointerSignal: (event) {
+          if (event is PointerScaleEvent) {
+            zoomBy(event.scale, focal: event.localPosition);
+          } else if (event is PointerScrollEvent) {
+            _stopMomentum();
+            final factor = math.exp(-event.scrollDelta.dy * 0.0045);
+            zoomBy(factor, focal: event.localPosition);
+          }
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onDoubleTapDown: (d) => _lastTapPos = d.localPosition,
+          onDoubleTap: _handleDoubleTap,
+          onScaleStart: (d) {
+            _stopMomentum();
+            _startScale = _scale;
+            _startPan = _pan;
+            _startFocal = d.localFocalPoint;
+          },
+          onScaleUpdate: (d) {
+            final nextScale = (_startScale * d.scale).clamp(minS, maxS);
+            final ratio = nextScale / _startScale;
+            final focal = d.localFocalPoint;
+            final nextPan = focal - (_startFocal - _startPan) * ratio;
+            setState(() {
+              _scale = nextScale;
+              _pan = _clampPan(nextPan, nextScale, _view);
+            });
+          },
+          onScaleEnd: (d) {
+            final v = d.velocity.pixelsPerSecond;
+            if (v.distance > 120) {
+              _velocity = Offset(v.dx.clamp(-3200, 3200), v.dy.clamp(-3200, 3200));
+              _lastTick = Duration.zero;
+              if (!_ticker.isActive) _ticker.start();
+            }
+          },
+          child: ClipRect(
+            child: Stack(
+              fit: StackFit.expand,
+              children: children,
             ),
           ),
-          // Sleek one-handed vertical zoom slider on right edge when in Zoom mode
-          if (widget.zoomMode)
-            Positioned(
-              right: 12,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: PaperSurface(
-                  borderRadius: 16,
-                  opacity: 0.90,
-                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        constraints: const BoxConstraints.tightFor(width: 30, height: 28),
-                        padding: EdgeInsets.zero,
-                        iconSize: 17,
-                        tooltip: 'Zoom in',
-                        icon: const Icon(Symbols.add, color: ink),
-                        onPressed: () {
-                          hapticTap();
-                          zoomBy(1.55);
-                        },
-                      ),
-                      SizedBox(
-                        height: 150,
-                        width: 32,
-                        child: RotatedBox(
-                          quarterTurns: 3,
-                          child: SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              trackHeight: 2.5,
-                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                              activeTrackColor: madder,
-                              inactiveTrackColor: rule.withValues(alpha: 0.6),
-                              thumbColor: ink,
-                            ),
-                            child: Slider(
-                              value: sliderVal,
-                              onChanged: (v) {
-                                final target = minS * math.exp(v * logSpan);
-                                zoomBy(target / _scale);
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        constraints: const BoxConstraints.tightFor(width: 30, height: 28),
-                        padding: EdgeInsets.zero,
-                        iconSize: 17,
-                        tooltip: 'Zoom out',
-                        icon: const Icon(Symbols.remove, color: ink),
-                        onPressed: () {
-                          hapticTap();
-                          zoomBy(1 / 1.55);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
+        ),
       );
     });
   }
