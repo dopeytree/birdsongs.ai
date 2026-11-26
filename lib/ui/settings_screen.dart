@@ -46,6 +46,7 @@ class SettingsScreen extends StatefulWidget {
     this.onGoHome,
     this.onOpenMap,
     this.onOpenCalendar,
+    this.onOpenCodex,
     this.onOpenBestSession,
   });
 
@@ -53,6 +54,7 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback? onGoHome;
   final VoidCallback? onOpenMap;
   final VoidCallback? onOpenCalendar;
+  final VoidCallback? onOpenCodex;
   final VoidCallback? onOpenBestSession;
 
   @override
@@ -204,43 +206,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
       String? detail,
       required VoidCallback onTap,
     }) {
-      return Expanded(
-        child: Material(
-          color: paperDeep.withValues(alpha: 0.38),
+      return Material(
+        color: paperDeep.withValues(alpha: 0.38),
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            hoverColor: ink.withValues(alpha: 0.08),
-            highlightColor: ink.withValues(alpha: 0.12),
-            onTap: () {
-              hapticTap();
-              onTap();
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 21, color: ink),
-                  const SizedBox(height: 5),
+          hoverColor: ink.withValues(alpha: 0.08),
+          highlightColor: ink.withValues(alpha: 0.12),
+          onTap: () {
+            hapticTap();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 21, color: ink),
+                const SizedBox(height: 5),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontFamily: caps, fontSize: 11.5, letterSpacing: 0.4, color: ink),
+                ),
+                if (detail != null) ...[
+                  const SizedBox(height: 1),
                   Text(
-                    label,
+                    detail,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontFamily: caps, fontSize: 11.5, letterSpacing: 0.4, color: ink),
+                    style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 11, color: sepia),
                   ),
-                  if (detail != null) ...[
-                    const SizedBox(height: 1),
-                    Text(
-                      detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 11, color: sepia),
-                    ),
-                  ],
                 ],
-              ),
+              ],
             ),
           ),
         ),
@@ -281,6 +281,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             widget.onOpenCalendar!();
           },
         ),
+      if (widget.onOpenCodex != null)
+        tile(
+          icon: Symbols.menu_book,
+          label: 'Codex',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onOpenCodex!();
+          },
+        ),
       if (best != null)
         tile(
           icon: Symbols.emoji_events,
@@ -302,17 +311,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
     ];
 
+    Widget rowOf(List<Widget> items) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(child: items[i]),
+            ],
+          ],
+        );
+
     return Padding(
       padding: EdgeInsets.fromLTRB(side, 6, side, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var i = 0; i < tiles.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            tiles[i],
+      child: LayoutBuilder(builder: (context, box) {
+        if (tiles.length <= 4 || box.maxWidth >= 430) {
+          return rowOf(tiles);
+        }
+        // Tidy 3 + 2 grid on narrow phones so every quick-launch button stays comfortable.
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            rowOf(tiles.sublist(0, 3)),
+            const SizedBox(height: 8),
+            rowOf(tiles.sublist(3)),
           ],
-        ],
-      ),
+        );
+      }),
     );
   }
 

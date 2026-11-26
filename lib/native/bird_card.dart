@@ -7,8 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../main.dart' show ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../engine/geo_advisor.dart';
+import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../store/detection_store.dart';
+import '../ui/paper_surface.dart' show hapticTap;
+import 'bird_tags.dart';
 import 'collage_view.dart' show PlateImage, calls;
 import 'index_view.dart' show thousands;
 import 'plate_library.dart';
@@ -201,6 +204,11 @@ class BirdCard extends StatefulWidget {
     required this.art,
     required this.onChosen,
     this.traits,
+    this.geo,
+    this.heardByMe = false,
+    this.onSelectTag,
+    this.stationPlace,
+    this.stationName,
   });
 
   final PlateLibrary lib;
@@ -209,6 +217,11 @@ class BirdCard extends StatefulWidget {
   final PlateArt? art;
   final ValueChanged<PlateArt?> onChosen;
   final SpeciesTraits? traits;
+  final GeoAdvisor? geo;
+  final bool heardByMe;
+  final ValueChanged<BirdTag>? onSelectTag;
+  final (double, double)? stationPlace;
+  final String? stationName;
 
   /// Open the card over [context]. `useSafeArea: false` ensures mobile
   /// [Dialog.fullscreen] runs truly edge-to-edge on iPhone without dark bars.
@@ -245,6 +258,10 @@ class _BirdCardState extends State<BirdCard> {
   void initState() {
     super.initState();
     widget.traits?.wantAll([widget.source.sci]);
+    widget.geo?.ensureMonthly(
+      stationPlace: widget.stationPlace,
+      stationName: widget.stationName,
+    );
     // Play alongside a session that is recording and whatever music is on,
     // as the recorder does (engine/listen_engine.dart).
     _player
@@ -588,9 +605,70 @@ class _BirdCardState extends State<BirdCard> {
     );
   }
 
-  /// Names and Wikipedia blurb.
+  /// Names, clickable bird tags, and Wikipedia blurb.
   Widget _nameAndBlurb(TextStyle text, {required bool padRightForClose}) {
     final f = widget.source, size = text.fontSize!;
+    final listenables = <Listenable>[
+      if (widget.traits != null) widget.traits!,
+      if (widget.geo != null) widget.geo!,
+    ];
+    Widget tagRow() {
+      final tags = tagsForSpecies(
+        sci: f.sci,
+        common: f.common,
+        trait: widget.traits?.of(f.sci),
+        likelihoodToday: widget.geo?.likelihoodToday(f.sci),
+        heardByMe: widget.heardByMe,
+      );
+      if (tags.isEmpty) return const SizedBox.shrink();
+      return Padding(
+        padding: EdgeInsets.only(top: size * .45),
+        child: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final tag in tags)
+              Material(
+                color: paperDeep.withValues(alpha: 0.52),
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  hoverColor: ink.withValues(alpha: 0.08),
+                  highlightColor: ink.withValues(alpha: 0.12),
+                  onTap: widget.onSelectTag == null
+                      ? null
+                      : () {
+                          hapticTap();
+                          Navigator.of(context).pop();
+                          widget.onSelectTag!(tag);
+                        },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(tag.icon, size: 14, color: tag.id == 'likely' ? madder : ink),
+                        const SizedBox(width: 5),
+                        Text(
+                          tag.label,
+                          style: const TextStyle(
+                            fontFamily: caps,
+                            fontSize: 11.5,
+                            letterSpacing: 0.4,
+                            color: ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -601,6 +679,10 @@ class _BirdCardState extends State<BirdCard> {
         ),
         SizedBox(height: size * .15),
         Text(f.sci, style: TextStyle(fontStyle: FontStyle.italic, color: sepia, fontSize: size * 1.15 * 16 / 18)),
+        if (listenables.isNotEmpty)
+          ListenableBuilder(listenable: Listenable.merge(listenables), builder: (_, __) => tagRow())
+        else
+          tagRow(),
         SizedBox(height: size * .6),
         FutureBuilder<({String text, String url})?>(
           future: _blurb,
@@ -629,15 +711,22 @@ class _BirdCardState extends State<BirdCard> {
     );
   }
 
-  /// Particulars, the two bar charts, and other plates.
+  /// Particulars, seasonal likelihood, the two bar charts, and other plates.
   Widget _detailsAndCharts(TextStyle text) {
     final f = widget.source, size = text.fontSize!;
     final traits = widget.traits;
+    final geo = widget.geo;
     Widget buildParticulars(List<(String, String)> extra, List<int>? hoursList) {
       final t = traits?.of(f.sci);
       final meanHour = hoursList == null ? null : circularMeanHour(hoursList);
+      final todayScore = geo?.likelihoodToday(f.sci);
       final existingKeys = {for (final r in [...f.rows, ...extra]) r.$1.toLowerCase()};
       final bioRows = <(String, String)>[
+        if (todayScore != null)
+          (
+            geo?.locationLabel != null ? 'Today (${geo!.locationLabel})' : 'Likely today',
+            GeoAdvisor.formatLikelihood(todayScore),
+          ),
         if (meanHour != null) ('Most active', formatActiveHour(meanHour)),
         if (t?.family != null && !existingKeys.contains('family')) ('Family', t!.family!),
         if (t?.region != null) ('Native range', t!.region!),
@@ -646,6 +735,11 @@ class _BirdCardState extends State<BirdCard> {
       ];
       return _particulars([...f.rows, ...extra, ...bioRows], text);
     }
+
+    final listenables = <Listenable>[
+      if (traits != null) traits,
+      if (geo != null) geo,
+    ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -657,15 +751,68 @@ class _BirdCardState extends State<BirdCard> {
             builder: (context, hourSnap) {
               final extra = moreSnap.data ?? const <(String, String)>[];
               final hrs = hourSnap.data?.hours;
-              if (traits == null) return buildParticulars(extra, hrs);
+              if (listenables.isEmpty) return buildParticulars(extra, hrs);
               return ListenableBuilder(
-                listenable: traits,
+                listenable: Listenable.merge(listenables),
                 builder: (context, _) => buildParticulars(extra, hrs),
               );
             },
           ),
         ),
         SizedBox(height: size * 1.2),
+        if (geo != null)
+          ListenableBuilder(
+            listenable: geo,
+            builder: (context, _) {
+              final monthly = geo.monthlyLikelihood(f.sci);
+              if (monthly != null && monthly.any((v) => v > 0.005)) {
+                final scaled = [for (final v in monthly) (v * 1000).round()];
+                final nowMonth = DateTime.now().month - 1;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _small(
+                      geo.locationLabel != null
+                          ? 'Likelihood through the year (${geo.locationLabel})'
+                          : 'Likelihood through the year',
+                      text,
+                    ),
+                    _Bars(
+                      values: scaled,
+                      highlightIndex: nowMonth,
+                      label: (i, _) {
+                        final pct = (monthly[i] * 100).round();
+                        return '${_months[i]}: ${GeoAdvisor.likelihoodLabel(monthly[i])} ($pct%)';
+                      },
+                    ),
+                    _BarLabels(const ['Jan', 'Apr', 'Jul', 'Oct', 'Dec'], size),
+                  ],
+                );
+              }
+              if (!geo.installed) {
+                return Padding(
+                  padding: EdgeInsets.only(bottom: size * 0.9),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          geo.downloading
+                              ? 'Downloading location model… ${((geo.downloadProgress ?? 0) * 100).round()}%'
+                              : 'Download the 7 MB location model for local likelihood & seasonal charts.',
+                          style: TextStyle(fontSize: size * .85, fontStyle: FontStyle.italic, color: sepia),
+                        ),
+                      ),
+                      if (!geo.downloading) ...[
+                        const SizedBox(width: 8),
+                        _Link('Download', onTap: () => geo.installModel(), size: size * .85, color: madder),
+                      ],
+                    ],
+                  ),
+                );
+              }
+              return const SizedBox.shrink();
+            },
+          ),
         FutureBuilder<({List<int> hours, String label})?>(
           future: _hours,
           builder: (context, snap) {
@@ -861,10 +1008,11 @@ class _Spectrogram extends StatelessWidget {
 
 /// The page's .bars: hatched columns with a rule on top, on a sepia base.
 class _Bars extends StatelessWidget {
-  const _Bars({required this.values, required this.label});
+  const _Bars({required this.values, required this.label, this.highlightIndex});
 
   final List<int> values;
   final String Function(int i, int n) label;
+  final int? highlightIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -883,7 +1031,9 @@ class _Bars extends StatelessWidget {
                 child: FractionallySizedBox(
                   heightFactor: values[i] / top,
                   alignment: Alignment.bottomCenter,
-                  child: values[i] == 0 ? const SizedBox(width: double.infinity) : const CustomPaint(painter: _Hatch()),
+                  child: values[i] == 0
+                      ? const SizedBox(width: double.infinity)
+                      : CustomPaint(painter: _Hatch(color: i == highlightIndex ? madder : sepia)),
                 ),
               ),
             ),
@@ -897,12 +1047,14 @@ class _Bars extends StatelessWidget {
 /// repeating-linear-gradient(135deg, sepia 0 1px, transparent 1px 3px),
 /// with a border on top.
 class _Hatch extends CustomPainter {
-  const _Hatch();
+  const _Hatch({this.color = sepia});
+
+  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final p = Paint()
-      ..color = sepia
+      ..color = color
       ..strokeWidth = 1;
     canvas.save();
     canvas.clipRect(Offset.zero & size);
@@ -915,7 +1067,7 @@ class _Hatch extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Hatch old) => false;
+  bool shouldRepaint(_Hatch old) => old.color != color;
 }
 
 class _BarLabels extends StatelessWidget {

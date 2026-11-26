@@ -356,6 +356,19 @@ class PlateLibrary {
 
   static String _slug(String name) => name.trim().toLowerCase().replaceAll(' ', '-');
 
+  /// Loads the Fugleramme cut-out manifest & alias map once (cached 7 days on disk).
+  Future<void> ensureManifest() => _manifestLoad ??= _loadManifest();
+
+  /// Whether [sci] has a ready-made vintage cut-out in the loaded manifest.
+  bool hasCutout(String sci) {
+    if (_cutouts.containsKey(_slug(sci))) return true;
+    final aliased = _alias[sci];
+    return aliased is String && _cutouts.containsKey(_slug(aliased));
+  }
+
+  /// Number of species with ready-made vintage cut-outs in the loaded manifest.
+  int get cutoutCount => _cutouts.length;
+
   Future<void> _loadManifest() async {
     try {
       final m = await _json('$_art/artwork/classic/manifest.json', 'manifest.json') as Map<String, dynamic>;

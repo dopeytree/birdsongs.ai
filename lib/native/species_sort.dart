@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
-import '../main.dart' show caps, ink, madder, paperDeep, rule, sepia, serif;
+import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../ui/paper_surface.dart';
+import 'bird_tags.dart';
 import 'plate_library.dart';
 
 /// All sort options shared between "No pecking order" and "Index of Species",
@@ -30,6 +31,7 @@ const speciesSortOptions = <SortOption>[
   SortOption('artist', 'Artist', Symbols.brush, defaultAsc: true),
   SortOption('rare', 'Rarity', Symbols.diamond, defaultAsc: true),
   SortOption('active', 'Active', Symbols.wb_twilight, defaultAsc: true),
+  SortOption('likely', 'Likely', Symbols.my_location, defaultAsc: false),
 ];
 
 /// Extract a clean sortable artist / illustrator name from a plate's credit.
@@ -71,6 +73,10 @@ class SpeciesSortBar extends StatelessWidget {
     this.searchQuery = '',
     this.onSearchChanged,
     this.searchHint = 'Search species, family, region, artist…',
+    this.availableTags = const [],
+    this.selectedTagId,
+    this.onSelectTag,
+    this.showLikely = false,
     this.centered = false,
     this.showTrigger = true,
     this.adaptiveTrigger = false,
@@ -94,6 +100,14 @@ class SpeciesSortBar extends StatelessWidget {
   final String searchQuery;
   final ValueChanged<String>? onSearchChanged;
   final String searchHint;
+
+  /// Optional per-view Bird Tags strip inside the filter panel.
+  final List<BirdTag> availableTags;
+  final String? selectedTagId;
+  final ValueChanged<String?>? onSelectTag;
+
+  /// Whether to include the geomodel "Likely" sort chip.
+  final bool showLikely;
   final bool centered;
 
   /// When false, renders only the expandable panel (used by [IndexView] which
@@ -110,13 +124,18 @@ class SpeciesSortBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = speciesSortOptions.firstWhere(
+    final visibleOptions = [
+      for (final o in speciesSortOptions)
+        if (o.key != 'likely' || showLikely || sortKey == 'likely') o,
+    ];
+    final active = visibleOptions.firstWhere(
       (o) => o.key == sortKey,
-      orElse: () => speciesSortOptions.first,
+      orElse: () => visibleOptions.first,
     );
-    final splitIdx = speciesSortOptions.indexWhere((o) => o.key == 'wingspan');
-    final row1Options = splitIdx > 0 ? speciesSortOptions.sublist(0, splitIdx) : speciesSortOptions;
-    final row2Options = splitIdx > 0 ? speciesSortOptions.sublist(splitIdx) : const <SortOption>[];
+    final splitIdx = visibleOptions.indexWhere((o) => o.key == 'wingspan');
+    final row1Options = splitIdx > 0 ? visibleOptions.sublist(0, splitIdx) : visibleOptions;
+    final row2Options = splitIdx > 0 ? visibleOptions.sublist(splitIdx) : const <SortOption>[];
+    final hasActiveFilter = searchQuery.trim().isNotEmpty || selectedTagId != null;
     final triggerIcon = Icon(
       open ? Symbols.close : Symbols.filter_alt,
       color: adaptiveTrigger ? adaptiveInkSource : ink,
@@ -127,14 +146,14 @@ class SpeciesSortBar extends StatelessWidget {
       iconSize: 22,
       tooltip: open
           ? 'Hide filters'
-          : searchQuery.trim().isNotEmpty
-              ? 'Filter & sort (${active.label} · "${searchQuery.trim()}")'
+          : hasActiveFilter
+              ? 'Filter & sort (${active.label} · filtered)'
               : 'Filter & sort (${active.label})',
       icon: Stack(
         clipBehavior: Clip.none,
         children: [
           adaptiveTrigger ? AdaptiveContrast(child: triggerIcon) : triggerIcon,
-          if (!open && searchQuery.trim().isNotEmpty)
+          if (!open && hasActiveFilter)
             Positioned(
               right: -2,
               top: -2,
@@ -229,6 +248,24 @@ class SpeciesSortBar extends StatelessWidget {
                       children: [
                         for (final opt in row2Options) _chip(opt),
                       ],
+                    ),
+                  ],
+                  if (availableTags.isNotEmpty && onSelectTag != null) ...[
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      height: 28,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0; i < availableTags.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 5),
+                              _tagChip(availableTags[i]),
+                            ],
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ],
@@ -332,6 +369,42 @@ class SpeciesSortBar extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tagChip(BirdTag tag) {
+    final on = selectedTagId == tag.id;
+    return Material(
+      color: on ? ink : paperDeep.withValues(alpha: 0.50),
+      borderRadius: BorderRadius.circular(11),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        hoverColor: on ? null : ink.withValues(alpha: 0.08),
+        onTap: () {
+          hapticTap();
+          onSelectTag!(on ? null : tag.id);
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(tag.icon, size: 13.5, color: on ? paper : ink),
+              const SizedBox(width: 4),
+              Text(
+                tag.label,
+                style: TextStyle(
+                  fontFamily: caps,
+                  fontSize: 11,
+                  letterSpacing: 0.35,
+                  color: on ? paper : ink,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

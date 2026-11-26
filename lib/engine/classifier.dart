@@ -184,10 +184,14 @@ class GeoFilter {
   /// BirdNET's 48-week year: four weeks to a month.
   static int weekOf(DateTime d) => (d.month - 1) * 4 + math.min((d.day - 1) ~/ 7 + 1, 4);
 
-  /// Scientific name to occurrence score, 0..1.
-  Future<Map<String, double>> scores(double lat, double lon, DateTime when) async {
-    final input = await OrtValue.fromList(
-        Float32List.fromList([lat, lon, weekOf(when).toDouble()]), [1, 3]);
+  /// Scientific name to occurrence score, 0..1, for [when].
+  Future<Map<String, double>> scores(double lat, double lon, DateTime when) =>
+      scoresForWeek(lat, lon, weekOf(when));
+
+  /// Scientific name to occurrence score, 0..1, for BirdNET week [week] (1..48).
+  Future<Map<String, double>> scoresForWeek(double lat, double lon, int week) async {
+    final w = week.clamp(1, 48).toDouble();
+    final input = await OrtValue.fromList(Float32List.fromList([lat, lon, w]), [1, 3]);
     Map<String, OrtValue>? outputs;
     try {
       outputs = await _session.run({_input: input});
@@ -209,6 +213,21 @@ class GeoFilter {
         }
       }
     }
+  }
+
+  /// Twelve mid-month occurrence scores (Jan..Dec, weeks 2, 6, ..., 46) for
+  /// every species in the geomodel at ([lat], [lon]).
+  Future<Map<String, List<double>>> monthlyScores(double lat, double lon) async {
+    const midWeeks = [2, 6, 10, 14, 18, 22, 26, 30, 34, 38, 42, 46];
+    final out = <String, List<double>>{};
+    for (var m = 0; m < 12; m++) {
+      final weekScores = await scoresForWeek(lat, lon, midWeeks[m]);
+      for (final e in weekScores.entries) {
+        final list = out[e.key] ??= List<double>.filled(12, 0.0);
+        list[m] = e.value;
+      }
+    }
+    return out;
   }
 
   Future<void> close() => _session.close();

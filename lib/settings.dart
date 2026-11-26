@@ -455,6 +455,7 @@ class Settings extends ChangeNotifier {
       'region',
       'colour',
       'artist',
+      'likely',
     ].contains(rawSort)) {
       equalSort = rawSort!;
     }
@@ -702,6 +703,7 @@ class Settings extends ChangeNotifier {
         'region',
         'colour',
         'artist',
+        'likely',
       ].contains(rawSort)) {
         equalSort = rawSort!;
       }
