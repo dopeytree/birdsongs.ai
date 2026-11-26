@@ -99,6 +99,134 @@ MASS_TO_G: dict[str, float] = {
     "Q100995": 453.592,  # pound
 }
 
+_NUM = r"(\d+(?:,\d{3})*(?:\.\d+)?)"
+_RANGE = rf"{_NUM}(?:\s*(?:[-–—]|to)\s*{_NUM})?"
+_LEN_UNIT = r"(mm|millimet(?:re|er)s?|cm|centimet(?:re|er)s?|m|met(?:re|er)s?|in|inch(?:es)?|ft|feet|foot)\b"
+_MASS_UNIT = r"(mg|milligrams?|g|grams?|kg|kilograms?|oz|ounces?|lbs?|pounds?)\b"
+
+_WINGSPAN_AFTER_RE = re.compile(
+    rf"\bwingspans?\b[^.;\n]{{0,45}}?{_RANGE}\s*{_LEN_UNIT}",
+    re.IGNORECASE,
+)
+_WINGSPAN_BEFORE_RE = re.compile(
+    rf"{_RANGE}\s*{_LEN_UNIT}(?:\s*\([^)]{{1,35}}\))?\s+(?:in\s+)?wingspan\b",
+    re.IGNORECASE,
+)
+_MASS_AFTER_RE = re.compile(
+    rf"\b(?:weigh(?:s|ing)?|body\s+mass|adult\s+weight|weight|mass)\b[^.;\n]{{0,55}}?{_RANGE}\s*{_MASS_UNIT}",
+    re.IGNORECASE,
+)
+_BAD_MASS_CONTEXT_RE = re.compile(
+    r"\b(?:egg|eggs|clutch|chick|chicks|nestling|fledgling|hatchling|brain|heart|liver|"
+    r"newborn|birth|calf|fawn|antler|antlers|horn|horns|tusk|skull|feather|nest)\b",
+    re.IGNORECASE,
+)
+
+
+def _to_float(raw: str) -> float:
+    return float(raw.replace(",", ""))
+
+
+def _convert_length_cm(val: float, unit: str) -> float:
+    u = unit.lower()
+    if u.startswith("mm") or u.startswith("millimet"):
+        return val * 0.1
+    if u.startswith("cm") or u.startswith("centimet"):
+        return val
+    if u == "m" or u.startswith("met"):
+        return val * 100.0
+    if u.startswith("in"):
+        return val * 2.54
+    if u.startswith("f"):
+        return val * 30.48
+    return val
+
+
+def _convert_mass_g(val: float, unit: str) -> float:
+    u = unit.lower()
+    if u.startswith("mg") or u.startswith("milligram"):
+        return val * 0.001
+    if u.startswith("kg") or u.startswith("kilogram"):
+        return val * 1000.0
+    if u == "g" or u.startswith("gram"):
+        return val
+    if u.startswith("oz") or u.startswith("ounce"):
+        return val * 28.3495
+    if u.startswith("lb") or u.startswith("pound"):
+        return val * 453.592
+    return val
+
+
+def extract_wiki_measurements(
+    text: str,
+    taxon_class: str = "Aves",
+) -> tuple[float | None, float | None]:
+    """Extracts adult (wingspan_cm, mass_g) from Wikipedia plain-text article prose."""
+    if not text:
+        return None, None
+    # Scan lead + Description sections (up to 20k chars covers long bird articles)
+    snippet = text[:20000]
+
+    wingspan_cm: float | None = None
+    if taxon_class != "Amphibia":
+        lo_ws, hi_ws = (5.0, 370.0) if taxon_class == "Aves" else ((0.3, 35.0) if taxon_class == "Insecta" else (10.0, 180.0))
+        for pat in (_WINGSPAN_AFTER_RE, _WINGSPAN_BEFORE_RE):
+            for m in pat.finditer(snippet):
+                v1 = _to_float(m.group(1))
+                v2 = _to_float(m.group(2)) if m.group(2) else v1
+                unit = m.group(3)
+                cm = _convert_length_cm((v1 + v2) / 2.0, unit)
+                if lo_ws <= cm <= hi_ws:
+                    wingspan_cm = round(cm, 1)
+                    break
+            if wingspan_cm is not None:
+                break
+
+    mass_g: float | None = None
+    lo_m, hi_m = (
+        (1.5, 160_000.0) if taxon_class == "Aves"
+        else ((1.5, 200_000_000.0) if taxon_class == "Mammalia" else (0.01, 5_000.0))
+    )
+    for m in _MASS_AFTER_RE.finditer(snippet):
+        # Only inspect the same sentence immediately before the mass phrase
+        ctx_before = snippet[max(0, m.start() - 55) : m.start()].rsplit(".", 1)[-1].rsplit("\n", 1)[-1]
+        if _BAD_MASS_CONTEXT_RE.search(ctx_before):
+            continue
+        v1 = _to_float(m.group(1))
+        v2 = _to_float(m.group(2)) if m.group(2) else v1
+        unit = m.group(3)
+        g = _convert_mass_g((v1 + v2) / 2.0, unit)
+        if lo_m <= g <= hi_m:
+            mass_g = round(g, 1)
+            break
+
+    return wingspan_cm, mass_g
+
+
+_AVONET_MASS_CACHE: dict[str, float] | None = None
+
+
+def _load_avonet_masses(root: Path) -> dict[str, float]:
+    global _AVONET_MASS_CACHE
+    if _AVONET_MASS_CACHE is not None:
+        return _AVONET_MASS_CACHE
+    cache_file = root / "packs" / "_bootstrap_cache" / "bird_sizes.csv"
+    out: dict[str, float] = {}
+    if cache_file.exists():
+        try:
+            for row in csv.DictReader(io.StringIO(cache_file.read_text(encoding="utf-8"))):
+                sci = (row.get("scientific_name") or "").strip()
+                mg = row.get("mass_g")
+                if sci and mg:
+                    try:
+                        out[sci] = float(mg)
+                    except ValueError:
+                        pass
+        except Exception:
+            pass
+    _AVONET_MASS_CACHE = out
+    return out
+
 BAD_PLATE_RE = re.compile(
     r"crossley|\bmap\b|stamp|mural|distribution|taxiderm|kunstformen|jellyfish|medusa|cnidaria|"
     r"\bskulls?\b|\bskelet|\bcrani|\bteeth\b|\btooth\b|\bbrains?\b|anatom|dissect|\beggs?\b|\bnests?\b|"
@@ -677,9 +805,10 @@ def harvest_traits_and_blurb(
 ) -> int | None:
     with connect(root) as conn:
         row = conn.execute(
-            "SELECT gbif_key, wikidata_id, family, order_name, region, wingspan_cm, mass_g, iucn, blurb FROM species WHERE sci = ?",
+            "SELECT taxon_class, gbif_key, wikidata_id, family, order_name, region, wingspan_cm, mass_g, iucn, blurb FROM species WHERE sci = ?",
             (sci,),
         ).fetchone()
+    taxon_class = row["taxon_class"] if row else "Aves"
     gbif_key = row["gbif_key"] if row else None
     wikidata_id = row["wikidata_id"] if row else None
     family = row["family"] if row else None
@@ -690,6 +819,7 @@ def harvest_traits_and_blurb(
     iucn = row["iucn"] if row else None
     blurb = row["blurb"] if row else None
     blurb_url = None
+    wiki_title: str | None = None
 
     if gbif_key is None or not family:
         try:
@@ -701,8 +831,27 @@ def harvest_traits_and_blurb(
                     gbif_key = j.get("speciesKey") or j.get("acceptedUsageKey") or j.get("usageKey")
                     family = j.get("family") or family
                     order_name = j.get("order") or order_name
+                    # Check AVONET mass under GBIF's accepted canonicalName if missing
+                    if mass_g is None and taxon_class == "Aves" and j.get("canonicalName"):
+                        mass_g = _load_avonet_masses(root).get(j["canonicalName"])
         except Exception as e:
             _log(root, sci, "gbif", "error", detail=str(e))
+
+    # If a bird is still missing AVONET mass due to a genus split, check its GBIF synonyms
+    if mass_g is None and taxon_class == "Aves" and gbif_key:
+        avonet = _load_avonet_masses(root)
+        if avonet:
+            try:
+                time.sleep(delay * 0.3)
+                sr = client.get(f"https://api.gbif.org/v1/species/{gbif_key}/synonyms", params={"limit": "20"})
+                if sr.status_code == 200:
+                    for syn in sr.json().get("results") or []:
+                        cname = (syn.get("canonicalName") or "").strip()
+                        if cname in avonet:
+                            mass_g = avonet[cname]
+                            break
+            except Exception:
+                pass
 
     if not blurb or not wikidata_id:
         try:
@@ -712,6 +861,8 @@ def harvest_traits_and_blurb(
                 j = r.json()
                 if j.get("wikibase_item"):
                     wikidata_id = wikidata_id or j["wikibase_item"]
+                if j.get("title"):
+                    wiki_title = j["title"]
                 if not blurb and j.get("type") != "disambiguation" and j.get("extract"):
                     blurb = j["extract"].strip()
                     blurb_url = ((j.get("content_urls") or {}).get("desktop") or {}).get("page")
@@ -727,6 +878,37 @@ def harvest_traits_and_blurb(
         mass_g = mass_g if mass_g is not None else wd_mass
         iucn = iucn or wd_iucn
         region = region or wd_reg
+
+    # Fill missing wingspan or adult body mass from full Wikipedia article prose (official MediaWiki API)
+    need_ws = wingspan_cm is None and taxon_class in ("Aves", "Insecta")
+    need_mass = mass_g is None
+    if need_ws or need_mass:
+        try:
+            for title_try in dict.fromkeys([t for t in (wiki_title, sci, common) if t]):
+                time.sleep(delay * 0.4)
+                wr = client.get(
+                    "https://en.wikipedia.org/w/api.php",
+                    params={
+                        "action": "query",
+                        "prop": "extracts",
+                        "explaintext": "1",
+                        "redirects": "1",
+                        "format": "json",
+                        "titles": title_try,
+                    },
+                )
+                if wr.status_code == 200:
+                    pages = (wr.json().get("query") or {}).get("pages") or {}
+                    ext = next((p.get("extract") or "" for p in pages.values() if p.get("extract")), "")
+                    if ext:
+                        w_ws, w_mass = extract_wiki_measurements(ext, taxon_class=taxon_class)
+                        if wingspan_cm is None and w_ws is not None:
+                            wingspan_cm = w_ws
+                        if mass_g is None and w_mass is not None:
+                            mass_g = w_mass
+                        break
+        except Exception as e:
+            _log(root, sci, "wiki_measures", "error", detail=str(e))
 
     status = "complete" if (family and blurb) else ("partial" if (family or blurb) else "missing")
     with connect(root) as conn:
@@ -1004,7 +1186,13 @@ def run_batch(
                 todo = conn.execute(
                     """
                     SELECT sci, common, tier FROM species
-                    WHERE tier <= ? AND (plate_status IN ('missing', 'pending') OR traits_status != 'complete' OR audio_status = 'missing')
+                    WHERE tier <= ? AND (
+                      plate_status IN ('missing', 'pending')
+                      OR traits_status != 'complete'
+                      OR audio_status = 'missing'
+                      OR mass_g IS NULL
+                      OR (taxon_class = 'Aves' AND wingspan_cm IS NULL)
+                    )
                     ORDER BY tier ASC, common ASC
                     LIMIT ?
                     """,

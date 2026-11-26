@@ -174,7 +174,13 @@
         <div><label for="f-region">Native range</label><input id="f-region" /></div>
       </div>
       <div class="row">
-        <div><label for="f-wingspan">Wingspan (cm)</label><input id="f-wingspan" type="number" step="0.1" /></div>
+        <div>
+          <label for="f-wingspan" style="display:flex;justify-content:space-between;align-items:center">
+            <span>Wingspan (cm)</span>
+            <a id="lookup-size" href="#" target="_blank" rel="noopener" style="color:var(--sepia);text-transform:none;letter-spacing:0;text-decoration:none;font-size:11px">Look up ↗</a>
+          </label>
+          <input id="f-wingspan" type="number" step="0.1" />
+        </div>
         <div><label for="f-mass">Weight (g)</label><input id="f-mass" type="number" step="0.1" /></div>
       </div>
       <label for="f-blurb">Summary / Blurb</label>
@@ -378,9 +384,11 @@ async function showCurrent() {
   document.getElementById('f-region').value = sp.region_override || '';
   document.getElementById('f-region').placeholder = sp.region || '';
   document.getElementById('f-wingspan').value = sp.wingspan_override ?? '';
-  document.getElementById('f-wingspan').placeholder = sp.wingspan_cm ?? '';
+  document.getElementById('f-wingspan').placeholder = sp.wingspan_cm ?? (sp.taxon_class === 'Mammalia' || sp.taxon_class === 'Amphibia' ? 'N/A' : '');
   document.getElementById('f-mass').value = sp.mass_override ?? '';
   document.getElementById('f-mass').placeholder = sp.mass_g ?? '';
+  const lookQ = encodeURIComponent(`"${sp.common_override || sp.common}" "${sp.sci}" wingspan weight`);
+  document.getElementById('lookup-size').href = `https://www.google.com/search?q=${lookQ}`;
   document.getElementById('f-blurb').value = sp.blurb_override || '';
   document.getElementById('f-blurb').placeholder = sp.blurb || 'No blurb yet';
   document.getElementById('f-notes').value = sp.notes || '';

@@ -210,6 +210,30 @@ class CodexBackendTests(unittest.TestCase):
             100.0,
         )
 
+    def test_wiki_measurement_extractor_handles_units_and_skips_eggs_and_antlers(self) -> None:
+        ws, mg = harvester.extract_wiki_measurements(
+            "The common kingfisher has a wingspan of 24–26 cm (9.4–10.2 in). "
+            "Each egg weighs 4.3 g. Adult birds weigh 34–46 g.",
+            taxon_class="Aves",
+        )
+        self.assertEqual(ws, 25.0)
+        self.assertEqual(mg, 40.0)
+
+        ws2, mg2 = harvester.extract_wiki_measurements(
+            "Stags carry antlers weighing up to 15 kg. "
+            "Adult red deer males typically weigh 160 to 240 kg (350 to 530 lb).",
+            taxon_class="Mammalia",
+        )
+        self.assertIsNone(ws2)
+        self.assertEqual(mg2, 200000.0)
+
+        ws3, mg3 = harvester.extract_wiki_measurements(
+            "Males have a 89 to 122 cm (35 to 48 in) wingspan and a body mass of 0.8–1.2 kg.",
+            taxon_class="Aves",
+        )
+        self.assertEqual(ws3, 105.5)
+        self.assertEqual(mg3, 1000.0)
+
     def test_local_qa_demotes_jellyfish_and_promotes_good_deer_plate(self) -> None:
         # Initially the higher-auto_score bad jellyfish plate was primary
         with db.connect(self.root) as conn:
