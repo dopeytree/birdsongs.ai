@@ -349,7 +349,14 @@ class CodexBackendTests(unittest.TestCase):
         self.assertEqual(cur.json()["updated_species"], 1)
         self.assertIn("Cervus elaphus", cur.json()["merged"]["species"])
 
-        # 8. Review HTML UI renders cleanly
+        # 8. Clicking between multiple alternative plates promotes the most recently picked one
+        plates_before = client.get("/api/species/Cervus elaphus").json()["plates"]
+        p1, p2 = plates_before[0]["id"], plates_before[1]["id"]
+        self.assertEqual(client.post(f"/api/plates/{p1}/verdict", json={"verdict": "correct"}).json()["primary_plate_id"], p1)
+        self.assertEqual(client.post(f"/api/plates/{p2}/verdict", json={"verdict": "correct"}).json()["primary_plate_id"], p2)
+        self.assertEqual(client.post(f"/api/plates/{p1}/verdict", json={"verdict": "correct"}).json()["primary_plate_id"], p1)
+
+        # 9. Review HTML UI renders cleanly
         rv = client.get("/review")
         self.assertEqual(rv.status_code, 200)
         self.assertIn("QA Suspect / Mismatch", rv.text)

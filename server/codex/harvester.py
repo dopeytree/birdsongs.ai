@@ -288,10 +288,14 @@ def save_image_and_thumb(root: Path, sci: str, url: str, raw: bytes) -> tuple[st
     return plate_rel, thumb_rel
 
 
+def _log(root: Path, sci: str, stage: str, outcome: str, *, http_status: int | None = None, detail: str = "") -> None:
+    with connect(root) as conn:
+        log_harvest(conn, sci, stage, outcome, http_status=http_status, detail=detail)
+
+
 def harvest_plates_for(
-    conn,
-    client: httpx.Client,
     root: Path,
+    client: httpx.Client,
     sci: str,
     common: str,
     *,
@@ -299,12 +303,14 @@ def harvest_plates_for(
     delay: float,
 ) -> None:
     # 1. Check if we already have an accepted plate candidate (e.g. Fugleramme)
-    existing = conn.execute(
-        "SELECT * FROM plates WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong' ORDER BY is_primary DESC, auto_score DESC",
-        (sci,),
-    ).fetchall()
+    with connect(root) as conn:
+        existing = conn.execute(
+            "SELECT id FROM plates WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong' LIMIT 1",
+            (sci,),
+        ).fetchone()
 
     # If no vintage candidates yet, search Wikimedia Commons categories -> Commons search -> iNaturalist photo
+    # (zero SQLite locks held during network calls or sleeps!)
     if not existing:
         found: list[tuple[float, str, str, str, str, str | None]] = []
 
@@ -329,7 +335,7 @@ def harvest_plates_for(
                         },
                     )
                     if r.status_code == 429:
-                        log_harvest(conn, sci, "plate_commons_cat", "rate_limited", http_status=429, detail=cat)
+                        _log(root, sci, "plate_commons_cat", "rate_limited", http_status=429, detail=cat)
                         time.sleep(5.0)
                         continue
                     if r.status_code != 200:
@@ -351,7 +357,7 @@ def harvest_plates_for(
                     if found:
                         break
                 except Exception as e:
-                    log_harvest(conn, sci, "plate_commons_cat", "error", detail=f"{cat}: {e}")
+                    _log(root, sci, "plate_commons_cat", "error", detail=f"{cat}: {e}")
             if found:
                 break
 
@@ -388,7 +394,7 @@ def harvest_plates_for(
                         if sc >= 25:
                             found.append((sc, ii["thumburl"], "commons_search", "illustration", title.rsplit(".", 1)[0], ii.get("descriptionurl")))
             except Exception as e:
-                log_harvest(conn, sci, "plate_commons_search", "error", detail=str(e))
+                _log(root, sci, "plate_commons_search", "error", detail=str(e))
 
         # 1c. Clearly-tagged CC photo fallback from iNaturalist (only when no vintage plate was found)
         if not found and allow_photo:
@@ -408,40 +414,45 @@ def harvest_plates_for(
                             found.append((5.0, u, "inat_photo", "photo", dp.get("attribution") or "iNaturalist", tx.get("wikipedia_url")))
                             break
             except Exception as e:
-                log_harvest(conn, sci, "plate_inat_photo", "error", detail=str(e))
+                _log(root, sci, "plate_inat_photo", "error", detail=str(e))
 
         found.sort(key=lambda x: -x[0])
         now = utc_now()
-        for sc, url, source, kind, artist, page in found[:6]:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO plates(sci, url, source, kind, artist, license, page_url, auto_score, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (sci, url, source, kind, artist, "Open / CC", page, sc, now),
-            )
-        if not found:
-            log_harvest(conn, sci, "plate", "missing", detail="No Fugleramme, Commons illustration, or photo found")
-        else:
-            log_harvest(conn, sci, "plate", "discovered", detail=f"{len(found)} candidates via {found[0][2]}")
+        with connect(root) as conn:
+            for sc, url, source, kind, artist, page in found[:6]:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO plates(sci, url, source, kind, artist, license, page_url, auto_score, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (sci, url, source, kind, artist, "Open / CC", page, sc, now),
+                )
+            if not found:
+                log_harvest(conn, sci, "plate", "missing", detail="No Fugleramme, Commons illustration, or photo found")
+            else:
+                log_harvest(conn, sci, "plate", "discovered", detail=f"{len(found)} candidates via {found[0][2]}")
 
     # 2. Download & thumbnail the primary plate if not cached locally yet
-    best = promote_best_plate(conn, sci)
+    with connect(root) as conn:
+        best_row = promote_best_plate(conn, sci)
+        best = dict(best_row) if best_row else None
+
     if best and (not best["local_path"] or not (root / best["local_path"]).exists()):
         try:
             time.sleep(delay * 0.5)
             resp = client.get(best["url"])
             if resp.status_code == 200 and resp.content:
                 plate_rel, thumb_rel = save_image_and_thumb(root, sci, best["url"], resp.content)
-                conn.execute(
-                    "UPDATE plates SET local_path = ?, thumb_path = ? WHERE id = ?",
-                    (plate_rel, thumb_rel, best["id"]),
-                )
-                log_harvest(conn, sci, "plate_download", "ok", http_status=200, detail=best["source"])
+                with connect(root) as conn:
+                    conn.execute(
+                        "UPDATE plates SET local_path = ?, thumb_path = ? WHERE id = ?",
+                        (plate_rel, thumb_rel, best["id"]),
+                    )
+                    log_harvest(conn, sci, "plate_download", "ok", http_status=200, detail=best["source"])
             else:
-                log_harvest(conn, sci, "plate_download", "http_error", http_status=resp.status_code, detail=best["url"])
+                _log(root, sci, "plate_download", "http_error", http_status=resp.status_code, detail=best["url"])
         except Exception as e:
-            log_harvest(conn, sci, "plate_download", "error", detail=f"{best['url']}: {e}")
+            _log(root, sci, "plate_download", "error", detail=f"{best['url']}: {e}")
 
 
 def _extract_wd_quantity(claims: dict[str, Any], prop: str, units: dict[str, float]) -> float | None:
@@ -470,7 +481,7 @@ def _commons_thumb_url(filename: str, width: int = 800) -> str:
 
 
 def harvest_wikidata_for(
-    conn,
+    root: Path,
     client: httpx.Client,
     sci: str,
     common: str,
@@ -478,7 +489,7 @@ def harvest_wikidata_for(
     *,
     allow_photo: bool,
     delay: float,
-) -> tuple[float | None, float | None, str | None, str | None, str | None]:
+) -> tuple[str | None, float | None, float | None, str | None, str | None]:
     """Pulls wingspan (P2050), mass (P2067), IUCN (P141), endemic/range (P183), and P18 image."""
     try:
         if not qid:
@@ -553,55 +564,56 @@ def harvest_wikidata_for(
                 pass
 
         # Optional P18 image candidate if the species still has no plate
-        has_plate = conn.execute(
-            "SELECT 1 FROM plates WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong' LIMIT 1", (sci,)
-        ).fetchone()
-        if not has_plate:
-            for c in (claims.get("P18") or [])[:2]:
-                fname = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
-                if not isinstance(fname, str) or BAD_PLATE_RE.search(fname):
-                    continue
-                is_illus = bool(
-                    re.search(
-                        r"gould|keulemans|audubon|naumann|buffon|lilford|thorburn|jardine|lithograph|engraving|plate|illustration|bhl",
-                        fname,
-                        re.I,
+        with connect(root) as conn:
+            has_plate = conn.execute(
+                "SELECT 1 FROM plates WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong' LIMIT 1", (sci,)
+            ).fetchone()
+            if not has_plate:
+                for c in (claims.get("P18") or [])[:2]:
+                    fname = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+                    if not isinstance(fname, str) or BAD_PLATE_RE.search(fname):
+                        continue
+                    is_illus = bool(
+                        re.search(
+                            r"gould|keulemans|audubon|naumann|buffon|lilford|thorburn|jardine|lithograph|engraving|plate|illustration|bhl",
+                            fname,
+                            re.I,
+                        )
                     )
-                )
-                if not is_illus and not allow_photo:
-                    continue
-                url = _commons_thumb_url(fname, 800)
-                sc = score_plate(fname, sci, common) if is_illus else 12.0
-                if sc < 0:
-                    continue
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO plates(
-                      sci, url, source, kind, artist, license, page_url, auto_score, created_at
-                    ) VALUES (?, ?, 'wikidata_p18', ?, ?, 'Wikimedia / CC', ?, ?, ?)
-                    """,
-                    (
-                        sci,
-                        url,
-                        "illustration" if is_illus else "photo",
-                        fname.rsplit(".", 1)[0],
-                        f"https://commons.wikimedia.org/wiki/File:{fname.replace(' ', '_')}",
-                        sc,
-                        utc_now(),
-                    ),
-                )
-                promote_best_plate(conn, sci)
-                log_harvest(conn, sci, "plate_wikidata", "discovered", detail=fname)
-                break
+                    if not is_illus and not allow_photo:
+                        continue
+                    url = _commons_thumb_url(fname, 800)
+                    sc = score_plate(fname, sci, common) if is_illus else 12.0
+                    if sc < 0:
+                        continue
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO plates(
+                          sci, url, source, kind, artist, license, page_url, auto_score, created_at
+                        ) VALUES (?, ?, 'wikidata_p18', ?, ?, 'Wikimedia / CC', ?, ?, ?)
+                        """,
+                        (
+                            sci,
+                            url,
+                            "illustration" if is_illus else "photo",
+                            fname.rsplit(".", 1)[0],
+                            f"https://commons.wikimedia.org/wiki/File:{fname.replace(' ', '_')}",
+                            sc,
+                            utc_now(),
+                        ),
+                    )
+                    promote_best_plate(conn, sci)
+                    log_harvest(conn, sci, "plate_wikidata", "discovered", detail=fname)
+                    break
 
         return qid, wingspan_cm, mass_g, iucn, region
     except Exception as e:
-        log_harvest(conn, sci, "wikidata", "error", detail=str(e))
+        _log(root, sci, "wikidata", "error", detail=str(e))
         return qid, None, None, None, None
 
 
 def harvest_traits_and_blurb(
-    conn,
+    root: Path,
     client: httpx.Client,
     sci: str,
     common: str,
@@ -609,10 +621,11 @@ def harvest_traits_and_blurb(
     allow_photo: bool,
     delay: float,
 ) -> int | None:
-    row = conn.execute(
-        "SELECT gbif_key, wikidata_id, family, order_name, region, wingspan_cm, mass_g, iucn, blurb FROM species WHERE sci = ?",
-        (sci,),
-    ).fetchone()
+    with connect(root) as conn:
+        row = conn.execute(
+            "SELECT gbif_key, wikidata_id, family, order_name, region, wingspan_cm, mass_g, iucn, blurb FROM species WHERE sci = ?",
+            (sci,),
+        ).fetchone()
     gbif_key = row["gbif_key"] if row else None
     wikidata_id = row["wikidata_id"] if row else None
     family = row["family"] if row else None
@@ -635,7 +648,7 @@ def harvest_traits_and_blurb(
                     family = j.get("family") or family
                     order_name = j.get("order") or order_name
         except Exception as e:
-            log_harvest(conn, sci, "gbif", "error", detail=str(e))
+            _log(root, sci, "gbif", "error", detail=str(e))
 
     if not blurb or not wikidata_id:
         try:
@@ -649,11 +662,11 @@ def harvest_traits_and_blurb(
                     blurb = j["extract"].strip()
                     blurb_url = ((j.get("content_urls") or {}).get("desktop") or {}).get("page")
         except Exception as e:
-            log_harvest(conn, sci, "wiki", "error", detail=str(e))
+            _log(root, sci, "wiki", "error", detail=str(e))
 
     if wingspan_cm is None or not iucn or not region or mass_g is None:
         wd_qid, wd_ws, wd_mass, wd_iucn, wd_reg = harvest_wikidata_for(
-            conn, client, sci, common, wikidata_id, allow_photo=allow_photo, delay=delay
+            root, client, sci, common, wikidata_id, allow_photo=allow_photo, delay=delay
         )
         wikidata_id = wikidata_id or wd_qid
         wingspan_cm = wingspan_cm if wingspan_cm is not None else wd_ws
@@ -662,39 +675,40 @@ def harvest_traits_and_blurb(
         region = region or wd_reg
 
     status = "complete" if (family and blurb) else ("partial" if (family or blurb) else "missing")
-    conn.execute(
-        """
-        UPDATE species SET
-          gbif_key = COALESCE(?, gbif_key),
-          wikidata_id = COALESCE(?, wikidata_id),
-          family = COALESCE(?, family),
-          order_name = COALESCE(?, order_name),
-          region = COALESCE(?, region),
-          wingspan_cm = COALESCE(?, wingspan_cm),
-          mass_g = COALESCE(?, mass_g),
-          iucn = COALESCE(?, iucn),
-          blurb = COALESCE(?, blurb),
-          blurb_url = COALESCE(?, blurb_url),
-          traits_status = ?,
-          updated_at = ?
-        WHERE sci = ?
-        """,
-        (
-            gbif_key,
-            wikidata_id,
-            family,
-            order_name,
-            region,
-            wingspan_cm,
-            mass_g,
-            iucn,
-            blurb,
-            blurb_url,
-            status,
-            utc_now(),
-            sci,
-        ),
-    )
+    with connect(root) as conn:
+        conn.execute(
+            """
+            UPDATE species SET
+              gbif_key = COALESCE(?, gbif_key),
+              wikidata_id = COALESCE(?, wikidata_id),
+              family = COALESCE(?, family),
+              order_name = COALESCE(?, order_name),
+              region = COALESCE(?, region),
+              wingspan_cm = COALESCE(?, wingspan_cm),
+              mass_g = COALESCE(?, mass_g),
+              iucn = COALESCE(?, iucn),
+              blurb = COALESCE(?, blurb),
+              blurb_url = COALESCE(?, blurb_url),
+              traits_status = ?,
+              updated_at = ?
+            WHERE sci = ?
+            """,
+            (
+                gbif_key,
+                wikidata_id,
+                family,
+                order_name,
+                region,
+                wingspan_cm,
+                mass_g,
+                iucn,
+                blurb,
+                blurb_url,
+                status,
+                utc_now(),
+                sci,
+            ),
+        )
     return gbif_key
 
 
@@ -739,21 +753,21 @@ def transcode_audio_m4a(src_bytes: bytes, dest: Path) -> bool:
 
 
 def harvest_audio_for(
-    conn,
-    client: httpx.Client,
     root: Path,
+    client: httpx.Client,
     sci: str,
     gbif_key: int | None,
     *,
     download_audio: bool,
     delay: float,
 ) -> None:
-    existing_count = conn.execute(
-        "SELECT COUNT(*) FROM audio_clips WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong'", (sci,)
-    ).fetchone()[0]
-    if existing_count >= 2:
-        conn.execute("UPDATE species SET audio_status = '2_clips' WHERE sci = ?", (sci,))
-        return
+    with connect(root) as conn:
+        existing_count = conn.execute(
+            "SELECT COUNT(*) FROM audio_clips WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong'", (sci,)
+        ).fetchone()[0]
+        if existing_count >= 2:
+            conn.execute("UPDATE species SET audio_status = '2_clips' WHERE sci = ?", (sci,))
+            return
 
     clips: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -789,7 +803,7 @@ def harvest_audio_for(
                             }
                         )
         except Exception as e:
-            log_harvest(conn, sci, "audio_gbif", "error", detail=str(e))
+            _log(root, sci, "audio_gbif", "error", detail=str(e))
 
     if len(clips) < 2:
         try:
@@ -819,7 +833,7 @@ def harvest_audio_for(
                             }
                         )
         except Exception as e:
-            log_harvest(conn, sci, "audio_inat", "error", detail=str(e))
+            _log(root, sci, "audio_inat", "error", detail=str(e))
 
     # Pick up to 2 diverse clips (Song + Call when available)
     chosen: list[dict[str, Any]] = []
@@ -834,8 +848,7 @@ def harvest_audio_for(
         if c not in chosen:
             chosen.append(c)
 
-    now = utc_now()
-    saved_n = 0
+    prepared: list[tuple[dict[str, Any], str | None]] = []
     for c in chosen:
         local_rel = None
         if download_audio:
@@ -849,30 +862,33 @@ def harvest_audio_for(
                     if resp.status_code == 200 and resp.content and transcode_audio_m4a(resp.content, dest):
                         local_rel = f"audio/{dest.name}"
                 except Exception as e:
-                    log_harvest(conn, sci, "audio_download", "error", detail=f"{c['url']}: {e}")
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO audio_clips(
-              sci, url, label, source, recordist, location, license, page_url, local_path, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                sci,
-                c["url"],
-                c["label"],
-                c["source"],
-                c["recordist"],
-                c["location"],
-                c["license"],
-                c["page_url"],
-                local_rel,
-                now,
-            ),
-        )
-        saved_n += 1
+                    _log(root, sci, "audio_download", "error", detail=f"{c['url']}: {e}")
+        prepared.append((c, local_rel))
 
-    st = "2_clips" if saved_n >= 2 else ("1_clip" if saved_n == 1 else "missing")
-    conn.execute("UPDATE species SET audio_status = ?, updated_at = ? WHERE sci = ?", (st, now, sci))
+    now = utc_now()
+    with connect(root) as conn:
+        for c, local_rel in prepared:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO audio_clips(
+                  sci, url, label, source, recordist, location, license, page_url, local_path, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sci,
+                    c["url"],
+                    c["label"],
+                    c["source"],
+                    c["recordist"],
+                    c["location"],
+                    c["license"],
+                    c["page_url"],
+                    local_rel,
+                    now,
+                ),
+            )
+        st = "2_clips" if len(prepared) >= 2 else ("1_clip" if len(prepared) == 1 else "missing")
+        conn.execute("UPDATE species SET audio_status = ?, updated_at = ? WHERE sci = ?", (st, now, sci))
 
 
 def harvest_one(
@@ -885,12 +901,12 @@ def harvest_one(
     download_audio: bool,
     delay: float,
 ) -> None:
+    harvest_plates_for(root, client, sci, common, allow_photo=allow_photo, delay=delay)
+    gbif_key = harvest_traits_and_blurb(root, client, sci, common, allow_photo=allow_photo, delay=delay)
+    # If Wikidata discovered a P18 fallback plate, make sure it gets cached & thumbnailed too.
+    harvest_plates_for(root, client, sci, common, allow_photo=allow_photo, delay=delay)
+    harvest_audio_for(root, client, sci, gbif_key, download_audio=download_audio, delay=delay)
     with connect(root) as conn:
-        harvest_plates_for(conn, client, root, sci, common, allow_photo=allow_photo, delay=delay)
-        gbif_key = harvest_traits_and_blurb(conn, client, sci, common, allow_photo=allow_photo, delay=delay)
-        # If Wikidata discovered a P18 fallback plate, make sure it gets cached & thumbnailed too.
-        harvest_plates_for(conn, client, root, sci, common, allow_photo=allow_photo, delay=delay)
-        harvest_audio_for(conn, client, root, sci, gbif_key, download_audio=download_audio, delay=delay)
         conn.execute("UPDATE species SET harvested_at = ? WHERE sci = ?", (utc_now(), sci))
 
 

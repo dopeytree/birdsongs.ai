@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS plates (
   qa_label TEXT,
   qa_checked_at TEXT,
   human_verdict TEXT,
+  picked_at TEXT,
   reject_reason TEXT,
   is_primary INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
@@ -170,6 +171,10 @@ def connect(root: Path | None = None) -> Iterator[sqlite3.Connection]:
     path = db_path(root)
     conn = sqlite3.connect(str(path), timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
+    conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
         conn.commit()
@@ -199,6 +204,7 @@ def init_db(root: Path | None = None) -> Path:
         _ensure_column(conn, "plates", "qa_status", "TEXT")
         _ensure_column(conn, "plates", "qa_label", "TEXT")
         _ensure_column(conn, "plates", "qa_checked_at", "TEXT")
+        _ensure_column(conn, "plates", "picked_at", "TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_plates_qa ON plates(qa_status, human_verdict)")
     return db_path(base)
 
@@ -232,6 +238,7 @@ def promote_best_plate(conn: sqlite3.Connection, sci: str) -> sqlite3.Row | None
         WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong'
         ORDER BY
           CASE WHEN human_verdict = 'correct' THEN 0 ELSE 1 END,
+          COALESCE(picked_at, '') DESC,
           CASE COALESCE(qa_status, '') WHEN 'mismatch' THEN 2 WHEN 'suspect' THEN 1 ELSE 0 END,
           CASE kind WHEN 'cutout' THEN 0 WHEN 'illustration' THEN 1 ELSE 2 END,
           auto_score DESC,

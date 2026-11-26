@@ -15,6 +15,7 @@ services:
 
   codex-harvester:
     image: birdsongs-codex:latest
+    build: .
     container_name: birdsongs-codex-harvester
     restart: unless-stopped
     depends_on:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import gzip
 import hashlib
 import json
@@ -439,13 +440,14 @@ def update_species(sci: str, body: SpeciesEditBody) -> dict[str, Any]:
 @app.post("/api/plates/{plate_id}/verdict")
 def verdict_plate(plate_id: int, body: VerdictBody) -> dict[str, Any]:
     now = utc_now()
+    picked_at = datetime.now(timezone.utc).isoformat() if body.verdict == "correct" else None
     with connect() as conn:
         p = conn.execute("SELECT * FROM plates WHERE id = ?", (plate_id,)).fetchone()
         if not p:
             raise HTTPException(status_code=404, detail="Plate not found")
         conn.execute(
-            "UPDATE plates SET human_verdict = ?, reject_reason = ? WHERE id = ?",
-            (body.verdict, body.reason, plate_id),
+            "UPDATE plates SET human_verdict = ?, picked_at = ?, reject_reason = ? WHERE id = ?",
+            (body.verdict, picked_at, body.reason, plate_id),
         )
         best = promote_best_plate(conn, p["sci"])
         if body.verdict:

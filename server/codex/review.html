@@ -170,7 +170,7 @@
 </main>
 
 <script>
-let queue = [], idx = 0, current = null;
+let queue = [], idx = 0, current = null, busy = false;
 
 async function loadStats() {
   const s = await (await fetch('/stats')).json();
@@ -294,14 +294,22 @@ async function showCurrent() {
 }
 
 async function pickPlate(id) {
-  await fetch(`/api/plates/${id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:'correct'}) });
-  await showCurrent(); loadStats();
+  if (busy) return;
+  busy = true;
+  try {
+    await fetch(`/api/plates/${id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:'correct'}) });
+    await showCurrent(); loadStats();
+  } finally { busy = false; }
 }
 async function ratePlate(v) {
+  if (busy) return;
   const p = current?.plates.find(x => x.is_primary) || current?.plates[0];
   if (!p) return;
-  await fetch(`/api/plates/${p.id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:v}) });
-  await showCurrent(); loadStats();
+  busy = true;
+  try {
+    await fetch(`/api/plates/${p.id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:v}) });
+    await showCurrent(); loadStats();
+  } finally { busy = false; }
 }
 async function rateAudio(id, v) {
   await fetch(`/api/audio/${id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:v}) });
