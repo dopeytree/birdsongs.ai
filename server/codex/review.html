@@ -79,15 +79,17 @@
   </select>
   <select id="filter" class="pill" style="width:auto">
     <option value="unreviewed">Unreviewed</option>
+    <option value="suspect">QA Suspect / Mismatch</option>
     <option value="missing">Missing plate</option>
     <option value="flagged">Flagged</option>
     <option value="verified">Verified</option>
     <option value="all">All</option>
   </select>
-  <input id="search" placeholder="Search species…" style="width:180px" />
+  <input id="search" placeholder="Search or describe bird…" style="width:210px" />
   <div class="spacer"></div>
+  <button class="pill" id="btn-pack" onclick="buildPack()">Build Pack</button>
   <button class="pill" onclick="toggleLogs()">Diagnostics Log</button>
-  <a class="pill" href="/pack/codex.sqlite.gz" style="text-decoration:none">Download SQLite Pack</a>
+  <a class="pill" href="/pack/manifest.json" target="_blank" style="text-decoration:none">Pack Manifest</a>
 </header>
 
 <div id="stats" class="stats">Loading Codex stats…</div>
@@ -173,20 +175,49 @@ let queue = [], idx = 0, current = null;
 async function loadStats() {
   const s = await (await fetch('/stats')).json();
   const tiers = (s.by_tier || []).map(t =>
-    `<div class="stat-card"><b>Tier ${t.tier}</b>: ${t.verified}/${t.total} verified · ${t.has_plate} plates · ${t.missing_plate} missing · ${t.has_audio} audio</div>`
+    `<div class="stat-card"><b>Tier ${t.tier}</b>: ${t.verified}/${t.total} verified · ${t.has_plate} plates · ${t.suspect_plate || 0} suspect · ${t.missing_plate} missing · ${t.has_audio} audio</div>`
   ).join('');
+  const qa = s.qa || {};
+  const qaChip = `<div class="stat-card"><b>QA</b>: ${qa.pass || 0} pass · ${qa.suspect || 0} suspect · ${qa.mismatch || 0} mismatch · ${s.embeddings_loaded ? 'Search: ' + s.embeddings_model : 'FTS5 search'}</div>`;
   document.getElementById('stats').innerHTML =
-    `<div class="stat-card"><b>Total</b>: ${s.total_species} species (${s.harvested} harvested, ${s.verified} verified)</div>` + tiers;
+    `<div class="stat-card"><b>Total</b>: ${s.total_species} species (${s.harvested} harvested, ${s.verified} verified)</div>` + tiers + qaChip;
+}
+
+async function buildPack() {
+  const btn = document.getElementById('btn-pack');
+  const tier = document.getElementById('tier').value;
+  btn.disabled = true; btn.textContent = 'Building…';
+  try {
+    const res = await (await fetch('/api/pack/build', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ tier: tier ? parseInt(tier, 10) : null, include_embeddings: true })
+    })).json();
+    const c = res.manifest?.counts || {};
+    btn.textContent = `Pack OK (${c.species || 0} sp)`;
+    loadStats();
+    setTimeout(() => { btn.textContent = 'Build Pack'; btn.disabled = false; }, 2500);
+  } catch (e) {
+    btn.textContent = 'Pack failed';
+    setTimeout(() => { btn.textContent = 'Build Pack'; btn.disabled = false; }, 2500);
+  }
 }
 
 async function loadQueue() {
   const tier = document.getElementById('tier').value;
   const f = document.getElementById('filter').value;
   const q = document.getElementById('search').value.trim();
+  if (q && q.includes(' ')) {
+    const res = await (await fetch('/api/search?' + new URLSearchParams({ q, limit: '100' }))).json();
+    queue = res.items || [];
+    idx = 0;
+    await showCurrent();
+    return;
+  }
   const params = new URLSearchParams({ limit: '200' });
   if (tier) params.set('tier', tier);
   if (q) params.set('q', q);
   if (f === 'missing') params.set('plate_status', 'missing');
+  else if (f === 'suspect') params.set('plate_status', 'suspect');
   else if (f !== 'all') params.set('status', f);
   const res = await (await fetch('/api/species?' + params)).json();
   queue = res.items || [];
@@ -230,9 +261,10 @@ async function showCurrent() {
   const img = document.getElementById('plate-img');
   const pe = document.getElementById('plate-empty');
   if (primary) {
-    img.src = primary.local_path ? `/plates/${encodeURIComponent(sp.sci)}?v=${primary.id}` : primary.url;
+    img.src = primary.local_path ? `/plates/by-id/${primary.id}` : primary.url;
     img.style.display = 'block'; pe.style.display = 'none';
-    document.getElementById('plate-meta').textContent = `${primary.source} (${primary.kind}) · ${primary.artist || ''}`;
+    const qaTag = primary.qa_status ? ` · QA: ${primary.qa_status}${primary.qa_label ? ' (' + primary.qa_label + ')' : ''}` : '';
+    document.getElementById('plate-meta').textContent = `${primary.source} (${primary.kind}) · ${primary.artist || ''}${qaTag}`;
   } else {
     img.style.display = 'none'; pe.style.display = 'block';
     document.getElementById('plate-meta').textContent = '';

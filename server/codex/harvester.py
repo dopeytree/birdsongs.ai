@@ -60,6 +60,42 @@ V3_FUG_SYNONYMS: dict[str, str] = {
     "Setophaga aestiva": "setophaga-petechia",
     "Icterus bullockiorum": "icterus-bullockii",
     "Acanthis flammea": "acanthis-cabaret",
+    "Acanthis hornemanni": "acanthis-flammea",
+    "Curruca curruca": "sylvia-curruca",
+    "Curruca communis": "sylvia-communis",
+    "Curruca nisoria": "sylvia-nisoria",
+    "Curruca melanocephala": "sylvia-melanocephala",
+    "Curruca hortensis": "sylvia-hortensis",
+    "Curruca cantillans": "sylvia-cantillans",
+    "Curruca undata": "sylvia-undata",
+    "Curruca sarda": "sylvia-sarda",
+    "Curruca conspicillata": "sylvia-conspicillata",
+    "Curruca ruppeli": "sylvia-ruppeli",
+}
+
+IUCN_QIDS: dict[str, str] = {
+    "Q211005": "LC",
+    "Q719675": "NT",
+    "Q278113": "VU",
+    "Q11394": "EN",
+    "Q219127": "CR",
+    "Q239509": "EW",
+    "Q237350": "EX",
+    "Q3245245": "DD",
+}
+
+LENGTH_TO_CM: dict[str, float] = {
+    "Q174728": 1.0,      # centimetre
+    "Q11573": 100.0,     # metre
+    "Q174789": 0.1,      # millimetre
+    "Q218593": 2.54,     # inch
+}
+
+MASS_TO_G: dict[str, float] = {
+    "Q41803": 1.0,       # gram
+    "Q11570": 1000.0,    # kilogram
+    "Q3241121": 0.001,   # milligram
+    "Q100995": 453.592,  # pound
 }
 
 BAD_PLATE_RE = re.compile(
@@ -408,11 +444,183 @@ def harvest_plates_for(
             log_harvest(conn, sci, "plate_download", "error", detail=f"{best['url']}: {e}")
 
 
-def harvest_traits_and_blurb(conn, client: httpx.Client, sci: str, *, delay: float) -> int | None:
-    row = conn.execute("SELECT gbif_key, family, order_name, blurb FROM species WHERE sci = ?", (sci,)).fetchone()
+def _extract_wd_quantity(claims: dict[str, Any], prop: str, units: dict[str, float]) -> float | None:
+    for c in claims.get(prop) or []:
+        dv = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+        if not isinstance(dv, dict):
+            continue
+        amt = dv.get("amount")
+        unit_url = dv.get("unit") or ""
+        qid = unit_url.rsplit("/", 1)[-1] if "/" in unit_url else ""
+        factor = units.get(qid)
+        if amt is None or factor is None:
+            continue
+        try:
+            val = float(amt) * factor
+            if val > 0:
+                return round(val, 2)
+        except ValueError:
+            continue
+    return None
+
+
+def _commons_thumb_url(filename: str, width: int = 800) -> str:
+    clean = filename.strip().replace(" ", "_")
+    return f"https://commons.wikimedia.org/wiki/Special:FilePath/{clean}?width={width}"
+
+
+def harvest_wikidata_for(
+    conn,
+    client: httpx.Client,
+    sci: str,
+    common: str,
+    qid: str | None,
+    *,
+    allow_photo: bool,
+    delay: float,
+) -> tuple[float | None, float | None, str | None, str | None, str | None]:
+    """Pulls wingspan (P2050), mass (P2067), IUCN (P141), endemic/range (P183), and P18 image."""
+    try:
+        if not qid:
+            time.sleep(delay * 0.4)
+            sr = client.get(
+                "https://www.wikidata.org/w/api.php",
+                params={
+                    "action": "wbsearchentities",
+                    "search": sci,
+                    "language": "en",
+                    "type": "item",
+                    "limit": "3",
+                    "format": "json",
+                },
+            )
+            if sr.status_code == 200:
+                for hit in sr.json().get("search") or []:
+                    desc = (hit.get("description") or "").lower()
+                    if any(k in desc for k in ("species", "bird", "mammal", "frog", "toad", "insect", "taxon", "animal")):
+                        qid = hit.get("id")
+                        break
+        if not qid:
+            return None, None, None, None, None
+
+        time.sleep(delay * 0.4)
+        er = client.get(f"https://www.wikidata.org/wiki/Special:EntityData/{qid}.json")
+        if er.status_code != 200:
+            return qid, None, None, None, None
+        entity = (er.json().get("entities") or {}).get(qid) or {}
+        claims = entity.get("claims") or {}
+
+        wingspan_cm = _extract_wd_quantity(claims, "P2050", LENGTH_TO_CM)
+        mass_g = _extract_wd_quantity(claims, "P2067", MASS_TO_G)
+
+        iucn = None
+        for c in claims.get("P141") or []:
+            iq = (((c.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}).get("id")
+            if iq in IUCN_QIDS:
+                iucn = IUCN_QIDS[iq]
+                break
+
+        region = None
+        region_qids: list[str] = []
+        for prop in ("P183", "P9714"):
+            for c in (claims.get(prop) or [])[:3]:
+                rq = (((c.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}).get("id")
+                if rq and rq not in region_qids:
+                    region_qids.append(rq)
+        if region_qids:
+            try:
+                time.sleep(delay * 0.3)
+                lr = client.get(
+                    "https://www.wikidata.org/w/api.php",
+                    params={
+                        "action": "wbgetentities",
+                        "ids": "|".join(region_qids[:3]),
+                        "props": "labels",
+                        "languages": "en",
+                        "format": "json",
+                    },
+                )
+                if lr.status_code == 200:
+                    ents = lr.json().get("entities") or {}
+                    names = [
+                        ((ents.get(rq) or {}).get("labels") or {}).get("en", {}).get("value")
+                        for rq in region_qids[:3]
+                    ]
+                    names = [n for n in names if n]
+                    if names:
+                        region = ", ".join(names)
+            except Exception:
+                pass
+
+        # Optional P18 image candidate if the species still has no plate
+        has_plate = conn.execute(
+            "SELECT 1 FROM plates WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong' LIMIT 1", (sci,)
+        ).fetchone()
+        if not has_plate:
+            for c in (claims.get("P18") or [])[:2]:
+                fname = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+                if not isinstance(fname, str) or BAD_PLATE_RE.search(fname):
+                    continue
+                is_illus = bool(
+                    re.search(
+                        r"gould|keulemans|audubon|naumann|buffon|lilford|thorburn|jardine|lithograph|engraving|plate|illustration|bhl",
+                        fname,
+                        re.I,
+                    )
+                )
+                if not is_illus and not allow_photo:
+                    continue
+                url = _commons_thumb_url(fname, 800)
+                sc = score_plate(fname, sci, common) if is_illus else 12.0
+                if sc < 0:
+                    continue
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO plates(
+                      sci, url, source, kind, artist, license, page_url, auto_score, created_at
+                    ) VALUES (?, ?, 'wikidata_p18', ?, ?, 'Wikimedia / CC', ?, ?, ?)
+                    """,
+                    (
+                        sci,
+                        url,
+                        "illustration" if is_illus else "photo",
+                        fname.rsplit(".", 1)[0],
+                        f"https://commons.wikimedia.org/wiki/File:{fname.replace(' ', '_')}",
+                        sc,
+                        utc_now(),
+                    ),
+                )
+                promote_best_plate(conn, sci)
+                log_harvest(conn, sci, "plate_wikidata", "discovered", detail=fname)
+                break
+
+        return qid, wingspan_cm, mass_g, iucn, region
+    except Exception as e:
+        log_harvest(conn, sci, "wikidata", "error", detail=str(e))
+        return qid, None, None, None, None
+
+
+def harvest_traits_and_blurb(
+    conn,
+    client: httpx.Client,
+    sci: str,
+    common: str,
+    *,
+    allow_photo: bool,
+    delay: float,
+) -> int | None:
+    row = conn.execute(
+        "SELECT gbif_key, wikidata_id, family, order_name, region, wingspan_cm, mass_g, iucn, blurb FROM species WHERE sci = ?",
+        (sci,),
+    ).fetchone()
     gbif_key = row["gbif_key"] if row else None
+    wikidata_id = row["wikidata_id"] if row else None
     family = row["family"] if row else None
     order_name = row["order_name"] if row else None
+    region = row["region"] if row else None
+    wingspan_cm = row["wingspan_cm"] if row else None
+    mass_g = row["mass_g"] if row else None
+    iucn = row["iucn"] if row else None
     blurb = row["blurb"] if row else None
     blurb_url = None
 
@@ -429,32 +637,63 @@ def harvest_traits_and_blurb(conn, client: httpx.Client, sci: str, *, delay: flo
         except Exception as e:
             log_harvest(conn, sci, "gbif", "error", detail=str(e))
 
-    if not blurb:
+    if not blurb or not wikidata_id:
         try:
             time.sleep(delay * 0.5)
             r = client.get(f"https://en.wikipedia.org/api/rest_v1/page/summary/{sci.replace(' ', '_')}?redirect=true")
             if r.status_code == 200:
                 j = r.json()
-                if j.get("type") != "disambiguation" and j.get("extract"):
+                if j.get("wikibase_item"):
+                    wikidata_id = wikidata_id or j["wikibase_item"]
+                if not blurb and j.get("type") != "disambiguation" and j.get("extract"):
                     blurb = j["extract"].strip()
                     blurb_url = ((j.get("content_urls") or {}).get("desktop") or {}).get("page")
         except Exception as e:
             log_harvest(conn, sci, "wiki", "error", detail=str(e))
+
+    if wingspan_cm is None or not iucn or not region or mass_g is None:
+        wd_qid, wd_ws, wd_mass, wd_iucn, wd_reg = harvest_wikidata_for(
+            conn, client, sci, common, wikidata_id, allow_photo=allow_photo, delay=delay
+        )
+        wikidata_id = wikidata_id or wd_qid
+        wingspan_cm = wingspan_cm if wingspan_cm is not None else wd_ws
+        mass_g = mass_g if mass_g is not None else wd_mass
+        iucn = iucn or wd_iucn
+        region = region or wd_reg
 
     status = "complete" if (family and blurb) else ("partial" if (family or blurb) else "missing")
     conn.execute(
         """
         UPDATE species SET
           gbif_key = COALESCE(?, gbif_key),
+          wikidata_id = COALESCE(?, wikidata_id),
           family = COALESCE(?, family),
           order_name = COALESCE(?, order_name),
+          region = COALESCE(?, region),
+          wingspan_cm = COALESCE(?, wingspan_cm),
+          mass_g = COALESCE(?, mass_g),
+          iucn = COALESCE(?, iucn),
           blurb = COALESCE(?, blurb),
           blurb_url = COALESCE(?, blurb_url),
           traits_status = ?,
           updated_at = ?
         WHERE sci = ?
         """,
-        (gbif_key, family, order_name, blurb, blurb_url, status, utc_now(), sci),
+        (
+            gbif_key,
+            wikidata_id,
+            family,
+            order_name,
+            region,
+            wingspan_cm,
+            mass_g,
+            iucn,
+            blurb,
+            blurb_url,
+            status,
+            utc_now(),
+            sci,
+        ),
     )
     return gbif_key
 
@@ -648,7 +887,9 @@ def harvest_one(
 ) -> None:
     with connect(root) as conn:
         harvest_plates_for(conn, client, root, sci, common, allow_photo=allow_photo, delay=delay)
-        gbif_key = harvest_traits_and_blurb(conn, client, sci, delay=delay)
+        gbif_key = harvest_traits_and_blurb(conn, client, sci, common, allow_photo=allow_photo, delay=delay)
+        # If Wikidata discovered a P18 fallback plate, make sure it gets cached & thumbnailed too.
+        harvest_plates_for(conn, client, root, sci, common, allow_photo=allow_photo, delay=delay)
         harvest_audio_for(conn, client, root, sci, gbif_key, download_audio=download_audio, delay=delay)
         conn.execute("UPDATE species SET harvested_at = ? WHERE sci = ?", (utc_now(), sci))
 
@@ -662,6 +903,8 @@ def run_batch(
     download_audio: bool,
     delay: float,
     only_species: str | None = None,
+    retry_missing: bool = False,
+    retry_errors: bool = False,
 ) -> int:
     with make_client() as client:
         with connect(root) as conn:
@@ -674,6 +917,28 @@ def run_batch(
                 todo = conn.execute(
                     "SELECT sci, common, tier FROM species WHERE sci = ? OR lower(common) = lower(?)",
                     (only_species, only_species),
+                ).fetchall()
+            elif retry_errors:
+                todo = conn.execute(
+                    """
+                    SELECT DISTINCT s.sci, s.common, s.tier
+                    FROM species s
+                    JOIN harvest_log h ON h.sci = s.sci
+                    WHERE s.tier <= ? AND h.outcome IN ('rate_limited', 'error', 'http_error')
+                    ORDER BY s.tier ASC, s.common ASC
+                    LIMIT ?
+                    """,
+                    (max_tier, limit),
+                ).fetchall()
+            elif retry_missing:
+                todo = conn.execute(
+                    """
+                    SELECT sci, common, tier FROM species
+                    WHERE tier <= ? AND (plate_status IN ('missing', 'pending') OR traits_status != 'complete' OR audio_status = 'missing')
+                    ORDER BY tier ASC, common ASC
+                    LIMIT ?
+                    """,
+                    (max_tier, limit),
                 ).fetchall()
             else:
                 todo = conn.execute(
@@ -710,6 +975,8 @@ def main() -> None:
     parser.add_argument("--tier", type=int, default=int(os.environ.get("HARVEST_MAX_TIER", "4")))
     parser.add_argument("--limit", type=int, default=25)
     parser.add_argument("--species", type=str, default=None, help="Harvest one specific species")
+    parser.add_argument("--retry-missing", action="store_true", help="Retry species missing plate, traits, or audio")
+    parser.add_argument("--retry-errors", action="store_true", help="Retry species that hit rate-limits or errors")
     args = parser.parse_args()
 
     root = data_dir()
@@ -746,6 +1013,8 @@ def main() -> None:
             download_audio=download_audio,
             delay=delay,
             only_species=args.species,
+            retry_missing=args.retry_missing,
+            retry_errors=args.retry_errors,
         )
         print(f"[harvester] Finished batch ({n} species).")
 

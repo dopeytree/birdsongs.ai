@@ -1,9 +1,12 @@
-"""FastAPI Codex server & species-by-species Review UI for Unraid."""
+"""FastAPI Codex backend, remote QA API, semantic search & Review UI for Unraid."""
 
 from __future__ import annotations
 
 import gzip
+import hashlib
+import json
 import shutil
+import sqlite3
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -20,17 +23,35 @@ from db import (
     db_path,
     export_curation_payload,
     init_db,
+    log_harvest,
     promote_best_plate,
     utc_now,
 )
+from embeddings import SemanticIndex, hybrid_search
+from pack import export_pack
 
-app = FastAPI(title="birdsongs.ai Codex Server", version="0.1.0")
+app = FastAPI(title="birdsongs.ai Codex Server", version="0.2.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+_semantic_cache: tuple[float, SemanticIndex | None] = (0.0, None)
+
+
+def _get_semantic_index(root: Path | None = None) -> SemanticIndex | None:
+    global _semantic_cache
+    packs = (root or data_dir()) / "packs"
+    idx_file = packs / "codex_embeddings_index.json"
+    if not idx_file.exists():
+        _semantic_cache = (0.0, None)
+        return None
+    mtime = idx_file.stat().st_mtime
+    if _semantic_cache[0] != mtime or _semantic_cache[1] is None:
+        _semantic_cache = (mtime, SemanticIndex.load(packs))
+    return _semantic_cache[1]
 
 
 @app.on_event("startup")
@@ -41,6 +62,18 @@ def _startup() -> None:
 class VerdictBody(BaseModel):
     verdict: str | None = None  # 'correct' | 'wrong' | None
     reason: str | None = None
+
+
+class PlateQABody(BaseModel):
+    qa_score: float
+    qa_status: str  # 'pass' | 'suspect' | 'mismatch'
+    qa_label: str = ""
+
+
+class PackBuildBody(BaseModel):
+    tier: int | None = None
+    include_embeddings: bool = True
+    embeddings_backend: str = "auto"
 
 
 class SpeciesEditBody(BaseModel):
@@ -57,12 +90,22 @@ class SpeciesEditBody(BaseModel):
 
 @app.get("/health")
 def health() -> dict[str, Any]:
-    return {"ok": True, "data_dir": str(data_dir())}
+    root = data_dir()
+    idx = _get_semantic_index(root)
+    return {
+        "ok": True,
+        "version": app.version,
+        "data_dir": str(root),
+        "semantic_index": bool(idx),
+        "semantic_model": idx.model if idx else None,
+    }
 
 
 @app.get("/stats")
 def stats() -> dict[str, Any]:
-    with connect() as conn:
+    root = data_dir()
+    idx = _get_semantic_index(root)
+    with connect(root) as conn:
         total = conn.execute("SELECT COUNT(*) FROM species").fetchone()[0]
         harvested = conn.execute("SELECT COUNT(*) FROM species WHERE harvested_at IS NOT NULL").fetchone()[0]
         verified = conn.execute("SELECT COUNT(*) FROM species WHERE status = 'verified'").fetchone()[0]
@@ -76,6 +119,7 @@ def stats() -> dict[str, Any]:
                   SUM(CASE WHEN harvested_at IS NOT NULL THEN 1 ELSE 0 END) AS harvested,
                   SUM(CASE WHEN status = 'verified' THEN 1 ELSE 0 END) AS verified,
                   SUM(CASE WHEN plate_status IN ('verified','fugleramme','commons_plate','photo_fallback') THEN 1 ELSE 0 END) AS has_plate,
+                  SUM(CASE WHEN plate_status = 'suspect' THEN 1 ELSE 0 END) AS suspect_plate,
                   SUM(CASE WHEN plate_status IN ('missing','rejected') THEN 1 ELSE 0 END) AS missing_plate,
                   SUM(CASE WHEN audio_status IN ('1_clip','2_clips') THEN 1 ELSE 0 END) AS has_audio
                 FROM species
@@ -88,6 +132,12 @@ def stats() -> dict[str, Any]:
             r["plate_status"]: r["n"]
             for r in conn.execute("SELECT plate_status, COUNT(*) AS n FROM species GROUP BY plate_status")
         }
+        qa_counts = {
+            (r["qa_status"] or "unchecked"): r["n"]
+            for r in conn.execute(
+                "SELECT qa_status, COUNT(*) AS n FROM plates WHERE local_path IS NOT NULL GROUP BY qa_status"
+            )
+        }
         return {
             "total_species": total,
             "harvested": harvested,
@@ -95,7 +145,70 @@ def stats() -> dict[str, Any]:
             "flagged": flagged,
             "by_tier": by_tier,
             "by_plate_status": by_plate,
+            "qa": qa_counts,
+            "embeddings_loaded": bool(idx),
+            "embeddings_model": idx.model if idx else None,
         }
+
+
+@app.get("/api/catalog")
+def get_catalog(
+    tier: int | None = Query(None),
+    verified_only: bool = Query(False),
+) -> JSONResponse:
+    """Compact full-catalog metadata feed for the app's Codex gallery."""
+    where: list[str] = []
+    params: list[Any] = []
+    if tier is not None:
+        where.append("s.tier <= ?")
+        params.append(tier)
+    if verified_only:
+        where.append("s.status = 'verified'")
+    clause = f"WHERE {' AND '.join(where)}" if where else ""
+    with connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT s.sci, COALESCE(s.common_override, s.common) AS common,
+                   s.taxon_class AS class, s.tier,
+                   COALESCE(s.family_override, s.family) AS family,
+                   s.order_name AS order_name,
+                   COALESCE(s.region_override, s.region) AS region,
+                   COALESCE(s.wingspan_override, s.wingspan_cm) AS wingspan_cm,
+                   COALESCE(s.mass_override, s.mass_g) AS mass_g,
+                   s.iucn, s.status, s.plate_status, s.audio_status,
+                   p.kind AS plate_kind, p.artist AS plate_artist,
+                   p.qa_status AS plate_qa_status,
+                   CASE WHEN p.thumb_path IS NOT NULL THEN 1 ELSE 0 END AS has_thumb
+            FROM species s
+            LEFT JOIN plates p ON p.sci = s.sci AND p.is_primary = 1
+            {clause}
+            ORDER BY s.tier ASC, common ASC
+            """,
+            params,
+        ).fetchall()
+    items = [dict(r) for r in rows]
+    payload = {"count": len(items), "items": items}
+    etag = hashlib.sha1(json.dumps({"n": len(items), "t": tier, "v": verified_only}, sort_keys=True).encode()).hexdigest()[:16]
+    return JSONResponse(payload, headers={"ETag": f'"{etag}"', "Cache-Control": "public, max-age=120"})
+
+
+@app.get("/api/search")
+def search_species(
+    q: str = Query(..., min_length=1),
+    limit: int = Query(30, ge=1, le=200),
+) -> dict[str, Any]:
+    """Hybrid FTS5 BM25 + compact int8 vector semantic search."""
+    root = data_dir()
+    idx = _get_semantic_index(root)
+    with connect(root) as conn:
+        items = hybrid_search(conn, q, index=idx, limit=limit)
+    return {
+        "query": q,
+        "semantic": bool(idx),
+        "model": idx.model if idx else None,
+        "count": len(items),
+        "items": items,
+    }
 
 
 @app.get("/api/species")
@@ -103,6 +216,7 @@ def list_species(
     tier: int | None = Query(None),
     status: str | None = Query(None),
     plate_status: str | None = Query(None),
+    qa_status: str | None = Query(None),
     q: str | None = Query(None),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -118,13 +232,26 @@ def list_species(
     if plate_status:
         where.append("s.plate_status = ?")
         params.append(plate_status)
+    if qa_status:
+        where.append("p.qa_status = ?")
+        params.append(qa_status)
     if q and q.strip():
         like = f"%{q.strip().lower()}%"
-        where.append("(lower(s.sci) LIKE ? OR lower(COALESCE(s.common_override, s.common)) LIKE ? OR lower(COALESCE(s.family_override, s.family, '')) LIKE ?)")
+        where.append(
+            "(lower(s.sci) LIKE ? OR lower(COALESCE(s.common_override, s.common)) LIKE ? "
+            "OR lower(COALESCE(s.family_override, s.family, '')) LIKE ?)"
+        )
         params.extend([like, like, like])
     clause = f"WHERE {' AND '.join(where)}" if where else ""
     with connect() as conn:
-        total = conn.execute(f"SELECT COUNT(*) FROM species s {clause}", params).fetchone()[0]
+        total = conn.execute(
+            f"""
+            SELECT COUNT(*) FROM species s
+            LEFT JOIN plates p ON p.sci = s.sci AND p.is_primary = 1
+            {clause}
+            """,
+            params,
+        ).fetchone()[0]
         rows = conn.execute(
             f"""
             SELECT s.sci, COALESCE(s.common_override, s.common) AS common, s.taxon_class, s.tier,
@@ -133,7 +260,8 @@ def list_species(
                    COALESCE(s.wingspan_override, s.wingspan_cm) AS wingspan_cm,
                    COALESCE(s.mass_override, s.mass_g) AS mass_g,
                    s.status, s.plate_status, s.audio_status, s.traits_status,
-                   p.thumb_path, p.local_path, p.source AS plate_source, p.kind AS plate_kind
+                   p.thumb_path, p.local_path, p.source AS plate_source, p.kind AS plate_kind,
+                   p.qa_score, p.qa_status, p.qa_label
             FROM species s
             LEFT JOIN plates p ON p.sci = s.sci AND p.is_primary = 1
             {clause}
@@ -143,6 +271,88 @@ def list_species(
             [*params, limit, offset],
         ).fetchall()
         return {"total": total, "items": [dict(r) for r in rows]}
+
+
+@app.get("/api/species/{sci}/card")
+def get_species_card(sci: str) -> dict[str, Any]:
+    """Unified single-request BirdCard payload (traits, blurb, plates, audio, QA)."""
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM species WHERE sci = ?", (sci,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Species not found")
+        plates = [
+            {
+                "id": p["id"],
+                "url": f"/plates/by-id/{p['id']}" if p["local_path"] else p["url"],
+                "remote_url": p["url"],
+                "thumb_url": f"/thumbs/{sci}.webp" if p["is_primary"] and p["thumb_path"] else None,
+                "source": p["source"],
+                "kind": p["kind"],
+                "ready": p["kind"] in ("cutout", "photo"),
+                "artist": p["artist"],
+                "license": p["license"],
+                "page_url": p["page_url"],
+                "is_primary": bool(p["is_primary"]),
+                "qa_score": p["qa_score"],
+                "qa_status": p["qa_status"],
+                "qa_label": p["qa_label"],
+                "human_verdict": p["human_verdict"],
+            }
+            for p in conn.execute(
+                """
+                SELECT * FROM plates
+                WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong'
+                ORDER BY is_primary DESC, auto_score DESC, id ASC
+                """,
+                (sci,),
+            )
+        ]
+        audio = [
+            {
+                "id": a["id"],
+                "url": f"/audio/{a['id']}.m4a" if a["local_path"] else a["url"],
+                "remote_url": a["url"],
+                "cached": bool(a["local_path"]),
+                "label": a["label"],
+                "source": a["source"],
+                "recordist": a["recordist"],
+                "location": a["location"],
+                "license": a["license"],
+                "page_url": a["page_url"],
+                "human_verdict": a["human_verdict"],
+            }
+            for a in conn.execute(
+                "SELECT * FROM audio_clips WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong' ORDER BY id ASC",
+                (sci,),
+            )
+        ]
+        try:
+            tags = json.loads(row["tags_json"] or "[]")
+        except Exception:
+            tags = []
+        return {
+            "sci": row["sci"],
+            "common": row["common_override"] or row["common"],
+            "taxon_class": row["taxon_class"],
+            "tier": row["tier"],
+            "order": row["order_name"],
+            "family": row["family_override"] or row["family"],
+            "region": row["region_override"] or row["region"],
+            "wingspan_cm": row["wingspan_override"] if row["wingspan_override"] is not None else row["wingspan_cm"],
+            "mass_g": row["mass_override"] if row["mass_override"] is not None else row["mass_g"],
+            "iucn": row["iucn"],
+            "gbif_key": row["gbif_key"],
+            "wikidata_id": row["wikidata_id"],
+            "blurb": row["blurb_override"] or row["blurb"],
+            "blurb_url": row["blurb_url"],
+            "notes": row["notes"],
+            "tags": tags,
+            "status": row["status"],
+            "plate_status": row["plate_status"],
+            "audio_status": row["audio_status"],
+            "plates": plates,
+            "audio": audio,
+        }
 
 
 @app.get("/api/species/{sci}")
@@ -246,6 +456,58 @@ def verdict_plate(plate_id: int, body: VerdictBody) -> dict[str, Any]:
         return {"ok": True, "sci": p["sci"], "primary_plate_id": best["id"] if best else None}
 
 
+@app.get("/api/qa/queue")
+def qa_queue(
+    tier: int | None = Query(None),
+    limit: int = Query(200, ge=1, le=1000),
+) -> dict[str, Any]:
+    """Returns cached, unchecked plates for remote Mac MPS / RTX 3060 CUDA BioCLIP workers."""
+    where = ["p.local_path IS NOT NULL", "COALESCE(p.human_verdict, '') = ''", "p.qa_checked_at IS NULL"]
+    params: list[Any] = []
+    if tier is not None:
+        where.append("s.tier <= ?")
+        params.append(tier)
+    with connect() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT p.id, p.sci, p.url, p.source, p.kind, p.artist,
+                   COALESCE(s.common_override, s.common) AS common, s.taxon_class, s.tier
+            FROM plates p
+            JOIN species s ON s.sci = p.sci
+            WHERE {' AND '.join(where)}
+            ORDER BY s.tier ASC, p.is_primary DESC, p.id ASC
+            LIMIT ?
+            """,
+            [*params, limit],
+        ).fetchall()
+        return {"count": len(rows), "items": [dict(r) for r in rows]}
+
+
+@app.post("/api/plates/{plate_id}/qa")
+def submit_plate_qa(plate_id: int, body: PlateQABody) -> dict[str, Any]:
+    """Stores automated BioCLIP / heuristic visual QA verdict and re-ranks primary plate."""
+    if body.qa_status not in ("pass", "suspect", "mismatch"):
+        raise HTTPException(status_code=400, detail="qa_status must be pass, suspect, or mismatch")
+    now = utc_now()
+    with connect() as conn:
+        p = conn.execute("SELECT * FROM plates WHERE id = ?", (plate_id,)).fetchone()
+        if not p:
+            raise HTTPException(status_code=404, detail="Plate not found")
+        conn.execute(
+            "UPDATE plates SET qa_score = ?, qa_status = ?, qa_label = ?, qa_checked_at = ? WHERE id = ?",
+            (body.qa_score, body.qa_status, body.qa_label, now, plate_id),
+        )
+        if body.qa_status != "pass":
+            log_harvest(conn, p["sci"], "qa", body.qa_status, detail=f"plate#{plate_id} {body.qa_label}")
+        best = promote_best_plate(conn, p["sci"])
+        return {
+            "ok": True,
+            "sci": p["sci"],
+            "qa_status": body.qa_status,
+            "primary_plate_id": best["id"] if best else None,
+        }
+
+
 @app.post("/api/audio/{clip_id}/verdict")
 def verdict_audio(clip_id: int, body: VerdictBody) -> dict[str, Any]:
     now = utc_now()
@@ -278,6 +540,32 @@ def serve_thumb(sci: str):
     if not path.exists():
         raise HTTPException(status_code=404, detail="File missing on disk")
     return FileResponse(path, media_type="image/webp", headers={"Cache-Control": "public, max-age=604800"})
+
+
+@app.get("/plates/by-id/{plate_id}")
+def serve_plate_by_id(plate_id: int):
+    root = data_dir()
+    with connect(root) as conn:
+        p = conn.execute(
+            "SELECT local_path, thumb_path, artist, kind FROM plates WHERE id = ? LIMIT 1", (plate_id,)
+        ).fetchone()
+    if not p:
+        raise HTTPException(status_code=404, detail="Plate not found")
+    rel = p["local_path"] or p["thumb_path"]
+    if not rel:
+        raise HTTPException(status_code=404, detail="Plate not downloaded yet")
+    path = root / rel
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="File missing on disk")
+    return FileResponse(
+        path,
+        media_type="image/webp",
+        headers={
+            "Cache-Control": "public, max-age=604800",
+            "X-Plate-Artist": (p["artist"] or "").encode("ascii", "ignore").decode(),
+            "X-Plate-Kind": p["kind"] or "illustration",
+        },
+    )
 
 
 @app.get("/plates/{sci}")
@@ -345,21 +633,60 @@ def get_logs(limit: int = Query(150, ge=1, le=500), outcome: str | None = Query(
         return [dict(r) for r in rows]
 
 
+@app.post("/api/pack/build")
+def build_pack_endpoint(body: PackBuildBody) -> dict[str, Any]:
+    root = data_dir()
+    manifest = export_pack(
+        root,
+        max_tier=body.tier,
+        include_embeddings=body.include_embeddings,
+        embeddings_backend=body.embeddings_backend,
+    )
+    # Refresh in-memory semantic index immediately after pack build
+    _get_semantic_index(root)
+    return {"ok": True, "manifest": manifest}
+
+
+@app.get("/pack/manifest.json")
+def get_pack_manifest():
+    path = data_dir() / "packs" / "manifest.json"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="No pack exported yet. Run pack.py or POST /api/pack/build.")
+    return FileResponse(path, media_type="application/json")
+
+
 @app.get("/pack/codex.sqlite.gz")
 def download_pack():
     src = db_path()
     if not src.exists():
         raise HTTPException(status_code=404, detail="Database not initialized yet")
     out = data_dir() / "packs" / "codex.sqlite.gz"
-    with tempfile.NamedTemporaryFile(delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-    try:
-        with src.open("rb") as f_in, gzip.open(tmp_path, "wb", compresslevel=6) as f_out:
+    with tempfile.TemporaryDirectory() as td:
+        snap = Path(td) / "snap.sqlite"
+        sconn = sqlite3.connect(str(src))
+        dconn = sqlite3.connect(str(snap))
+        try:
+            sconn.backup(dconn)
+            dconn.execute("PRAGMA journal_mode = DELETE")
+            dconn.commit()
+        finally:
+            dconn.close()
+            sconn.close()
+        tmp_gz = out.with_suffix(".gz.tmp")
+        with snap.open("rb") as f_in, gzip.open(tmp_gz, "wb", compresslevel=6) as f_out:
             shutil.copyfileobj(f_in, f_out)
-        shutil.move(str(tmp_path), str(out))
-    finally:
-        tmp_path.unlink(missing_ok=True)
+        tmp_gz.replace(out)
     return FileResponse(out, media_type="application/gzip", filename="codex.sqlite.gz")
+
+
+@app.get("/pack/{filename}")
+def download_named_pack(filename: str):
+    if "/" in filename or "\\" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename")
+    path = data_dir() / "packs" / filename
+    if not path.exists() or not path.is_file():
+        raise HTTPException(status_code=404, detail="Pack file not found")
+    return FileResponse(path, filename=filename)
 
 
 @app.get("/review", response_class=HTMLResponse)

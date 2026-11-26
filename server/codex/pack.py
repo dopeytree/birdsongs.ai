@@ -1,39 +1,109 @@
 """Export frozen, release-ready offline Codex packs from Unraid SQLite + media.
 
-Produces:
-  - `packs/codex-tier<N>.sqlite.gz`: clean offline SQLite snapshot (with overrides applied)
-  - `packs/thumbs-tier<N>.tar.gz`: 160 px WebP thumbnail bundle for 0 ms zoomed-out Codex walls
-  - `packs/curation-export.json`: full human curation & rejection ledger for future embeddings/ML runs
+Produces under `<data>/packs/`:
+  - `codex-<tier>.sqlite.gz`: clean, VACUUMed offline SQLite snapshot (stripped of `harvest_log`)
+  - `thumbs-<tier>.tar.gz`: 160 px WebP thumbnail bundle for 0 ms zoomed-out Codex walls
+  - `codex_embeddings.bin` + `codex_embeddings_index.json`: compact int8 semantic search index
+  - `curation-export.json`: full human curation & rejection ledger
+  - `manifest.json`: SHA-256 checksums, byte sizes, counts, and download URLs
 """
 
 from __future__ import annotations
 
 import argparse
 import gzip
+import hashlib
 import json
 import shutil
+import sqlite3
 import tarfile
+import tempfile
 from pathlib import Path
+from typing import Any
 
-from db import connect, data_dir, db_path, export_curation_payload
+from db import connect, data_dir, db_path, export_curation_payload, init_db, utc_now
+from embeddings import build_embeddings
 
 
-def export_pack(root: Path, max_tier: int | None = None) -> dict[str, str]:
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _artifact_entry(path: Path) -> dict[str, Any]:
+    return {
+        "filename": path.name,
+        "url": f"/pack/{path.name}",
+        "bytes": path.stat().st_size,
+        "sha256": _sha256(path),
+    }
+
+
+def _build_clean_sqlite_gz(root: Path, dest_gz: Path, max_tier: int | None) -> dict[str, int]:
+    """Creates a clean, optionally tier-filtered, VACUUMed, gzipped SQLite release DB."""
+    src_path = db_path(root)
+    with tempfile.TemporaryDirectory() as td:
+        clean_db = Path(td) / "codex_clean.sqlite"
+        src = sqlite3.connect(str(src_path))
+        dst = sqlite3.connect(str(clean_db))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+
+        conn = sqlite3.connect(str(clean_db))
+        try:
+            conn.execute("PRAGMA journal_mode = DELETE")
+            conn.execute("PRAGMA foreign_keys = ON")
+            # Strip bulky operational harvest logs from shipped client packs
+            conn.execute("DELETE FROM harvest_log")
+            if max_tier is not None:
+                conn.execute("DELETE FROM species WHERE tier > ?", (max_tier,))
+            counts = {
+                "species": conn.execute("SELECT COUNT(*) FROM species").fetchone()[0],
+                "verified": conn.execute("SELECT COUNT(*) FROM species WHERE status = 'verified'").fetchone()[0],
+                "plates": conn.execute("SELECT COUNT(*) FROM plates WHERE COALESCE(human_verdict,'') != 'wrong'").fetchone()[0],
+                "audio": conn.execute("SELECT COUNT(*) FROM audio_clips WHERE COALESCE(human_verdict,'') != 'wrong'").fetchone()[0],
+            }
+            conn.commit()
+            conn.execute("VACUUM")
+        finally:
+            conn.close()
+
+        tmp_gz = dest_gz.with_suffix(".gz.tmp")
+        with clean_db.open("rb") as f_in, gzip.open(tmp_gz, "wb", compresslevel=6) as f_out:
+            shutil.copyfileobj(f_in, f_out)
+        tmp_gz.replace(dest_gz)
+    return counts
+
+
+def export_pack(
+    root: Path,
+    *,
+    max_tier: int | None = None,
+    include_embeddings: bool = True,
+    embeddings_backend: str = "auto",
+) -> dict[str, Any]:
+    init_db(root)
     packs = root / "packs"
     packs.mkdir(parents=True, exist_ok=True)
     suffix = f"tier{max_tier}" if max_tier else "all"
 
-    # 1. Gzipped SQLite snapshot
+    # 1. Clean VACUUMed gzipped SQLite snapshot
     gz_path = packs / f"codex-{suffix}.sqlite.gz"
-    with db_path(root).open("rb") as f_in, gzip.open(gz_path, "wb", compresslevel=6) as f_out:
-        shutil.copyfileobj(f_in, f_out)
+    counts = _build_clean_sqlite_gz(root, gz_path, max_tier)
 
     # 2. WebP thumbnail archive for matching tier
     thumbs_path = packs / f"thumbs-{suffix}.tar.gz"
     where = "WHERE s.tier <= ?" if max_tier else ""
     params = [max_tier] if max_tier else []
-    count = 0
-    with connect(root) as conn, tarfile.open(thumbs_path, "w:gz") as tar:
+    thumb_count = 0
+    tmp_tar = thumbs_path.with_suffix(".gz.tmp")
+    with connect(root) as conn, tarfile.open(tmp_tar, "w:gz") as tar:
         rows = conn.execute(
             f"""
             SELECT s.sci, p.thumb_path
@@ -50,26 +120,58 @@ def export_pack(root: Path, max_tier: int | None = None) -> dict[str, str]:
             f = root / rel
             if f.exists():
                 tar.add(f, arcname=f"{r['sci']}.webp")
-                count += 1
+                thumb_count += 1
+    tmp_tar.replace(thumbs_path)
+    counts["thumbs"] = thumb_count
 
     # 3. Curation ledger JSON
     cur_path = packs / "curation-export.json"
     with connect(root) as conn:
         cur_path.write_text(json.dumps(export_curation_payload(conn), indent=2), encoding="utf-8")
 
+    # 4. Compact int8 semantic embeddings
+    artifacts: dict[str, Any] = {
+        "sqlite_gz": _artifact_entry(gz_path),
+        "thumbs_tar_gz": _artifact_entry(thumbs_path),
+        "curation_json": _artifact_entry(cur_path),
+    }
+    if include_embeddings:
+        emb = build_embeddings(root, backend=embeddings_backend, max_tier=max_tier)
+        artifacts["embeddings_bin"] = _artifact_entry(Path(emb["bin_path"]))
+        artifacts["embeddings_index"] = _artifact_entry(Path(emb["index_path"]))
+        counts["embeddings"] = emb["count"]
+
+    manifest: dict[str, Any] = {
+        "version": 1,
+        "built_at": utc_now(),
+        "tier": max_tier or "all",
+        "counts": counts,
+        "artifacts": artifacts,
+    }
+    manifest_path = packs / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
     print(
         f"[pack] Exported {gz_path.name} ({gz_path.stat().st_size // 1024} KB), "
-        f"{thumbs_path.name} ({count} thumbs, {thumbs_path.stat().st_size // 1024} KB), "
-        f"and {cur_path.name}."
+        f"{thumbs_path.name} ({thumb_count} thumbs, {thumbs_path.stat().st_size // 1024} KB), "
+        f"curation-export.json, and manifest.json.",
+        flush=True,
     )
-    return {"sqlite_gz": str(gz_path), "thumbs_tar_gz": str(thumbs_path), "curation_json": str(cur_path)}
+    return manifest
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export offline birdsongs.ai Codex release packs")
     parser.add_argument("--tier", type=int, default=None, help="Include species up to this tier (default: all)")
+    parser.add_argument("--no-embeddings", action="store_true", help="Skip building int8 semantic embeddings")
+    parser.add_argument("--embeddings-backend", choices=("auto", "bge", "hashed"), default="auto")
     args = parser.parse_args()
-    export_pack(data_dir(), max_tier=args.tier)
+    export_pack(
+        data_dir(),
+        max_tier=args.tier,
+        include_embeddings=not args.no_embeddings,
+        embeddings_backend=args.embeddings_backend,
+    )
 
 
 if __name__ == "__main__":

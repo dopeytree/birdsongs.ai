@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS species (
   mass_g REAL,
   iucn TEXT,
   gbif_key INTEGER,
+  wikidata_id TEXT,
   blurb TEXT,
   blurb_url TEXT,
   tags_json TEXT NOT NULL DEFAULT '[]',
@@ -60,6 +61,10 @@ CREATE TABLE IF NOT EXISTS plates (
   local_path TEXT,
   thumb_path TEXT,
   auto_score REAL NOT NULL DEFAULT 0.0,
+  qa_score REAL,
+  qa_status TEXT,
+  qa_label TEXT,
+  qa_checked_at TEXT,
   human_verdict TEXT,
   reject_reason TEXT,
   is_primary INTEGER NOT NULL DEFAULT 0,
@@ -68,6 +73,7 @@ CREATE TABLE IF NOT EXISTS plates (
 );
 
 CREATE INDEX IF NOT EXISTS idx_plates_sci ON plates(sci, is_primary DESC, auto_score DESC);
+CREATE INDEX IF NOT EXISTS idx_plates_qa ON plates(qa_status, human_verdict);
 
 CREATE TABLE IF NOT EXISTS audio_clips (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -174,10 +180,27 @@ def connect(root: Path | None = None) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, ddl: str) -> None:
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
 def init_db(root: Path | None = None) -> Path:
-    with connect(root) as conn:
+    base = root or data_dir()
+    base.mkdir(parents=True, exist_ok=True)
+    for sub in ("thumbs", "plates", "audio", "packs"):
+        (base / sub).mkdir(exist_ok=True)
+    with connect(base) as conn:
         conn.executescript(SCHEMA_SQL)
-    return db_path(root)
+        # Idempotent schema migrations for existing Unraid SQLite databases.
+        _ensure_column(conn, "species", "wikidata_id", "TEXT")
+        _ensure_column(conn, "plates", "qa_score", "REAL")
+        _ensure_column(conn, "plates", "qa_status", "TEXT")
+        _ensure_column(conn, "plates", "qa_label", "TEXT")
+        _ensure_column(conn, "plates", "qa_checked_at", "TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_plates_qa ON plates(qa_status, human_verdict)")
+    return db_path(base)
 
 
 def log_harvest(
@@ -196,7 +219,12 @@ def log_harvest(
 
 
 def promote_best_plate(conn: sqlite3.Connection, sci: str) -> sqlite3.Row | None:
-    """Marks the best non-rejected plate as primary and updates species.plate_status."""
+    """Marks the best non-rejected plate as primary and updates species.plate_status.
+
+    Deprioritizes plates flagged as `qa_status = 'mismatch'` unless no cleaner
+    candidate exists, and marks the species `plate_status = 'suspect'` when its
+    primary plate was flagged by automated visual QA (and not yet human-verified).
+    """
     conn.execute("UPDATE plates SET is_primary = 0 WHERE sci = ?", (sci,))
     best = conn.execute(
         """
@@ -204,6 +232,7 @@ def promote_best_plate(conn: sqlite3.Connection, sci: str) -> sqlite3.Row | None
         WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong'
         ORDER BY
           CASE WHEN human_verdict = 'correct' THEN 0 ELSE 1 END,
+          CASE COALESCE(qa_status, '') WHEN 'mismatch' THEN 2 WHEN 'suspect' THEN 1 ELSE 0 END,
           CASE kind WHEN 'cutout' THEN 0 WHEN 'illustration' THEN 1 ELSE 2 END,
           auto_score DESC,
           id ASC
@@ -221,6 +250,8 @@ def promote_best_plate(conn: sqlite3.Connection, sci: str) -> sqlite3.Row | None
     conn.execute("UPDATE plates SET is_primary = 1 WHERE id = ?", (best["id"],))
     if best["human_verdict"] == "correct":
         status = "verified"
+    elif best["qa_status"] in ("mismatch", "suspect"):
+        status = "suspect"
     elif best["source"] == "fugleramme":
         status = "fugleramme"
     elif best["kind"] == "photo":
