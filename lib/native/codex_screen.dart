@@ -10,7 +10,7 @@ import 'package:plate_share/plate_share.dart';
 
 import '../app_state.dart';
 import '../engine/geo_advisor.dart';
-import '../main.dart' show ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../ui/paper_surface.dart';
 import 'bird_card.dart';
 import 'bird_records.dart' show RangeSeason;
@@ -134,14 +134,33 @@ class _CodexScreenState extends State<CodexScreen> {
   late String _sortKey;
   late bool _sortAsc;
 
+  /// False = Scroll mode (scroll wheel / swipe glides through thousands of
+  /// birds). True = Zoom mode (scroll wheel / touch slider zooms smoothly just
+  /// like No pecking order, while drag pans in 2D).
+  bool _zoomMode = false;
+
   final _canvasKey = GlobalKey<_ZoomableCodexCanvasState>();
 
-  // Lazy viewport plate cache & concurrency-capped queue.
+  // Dual-lane, viewport-prioritized plate streamer with 60 ms coalesced repaints:
+  // - Fast lane (disk-cached + Fugleramme CDN cut-outs): up to 14 concurrent
+  // - Commons lane (Wikimedia API lookups): up to 4 concurrent so we never hit 429s
   final Map<String, PlateArt?> _art = {};
-  final Set<String> _queued = {};
-  final List<CodexSpecies> _queue = [];
-  int _inFlight = 0;
-  static const _maxConcurrentPlates = 8;
+  final Map<String, PlateArt?> _pendingArt = {};
+  final Set<String> _inFlightSci = {};
+  List<CodexSpecies> _fastQueue = [];
+  List<CodexSpecies> _commonsQueue = [];
+  int _fastInFlight = 0;
+  int _commonsInFlight = 0;
+  Timer? _flushTimer;
+  String _lastViewportKey = '';
+  static const _maxFastConcurrent = 14;
+  static const _maxCommonsConcurrent = 4;
+
+  @override
+  void dispose() {
+    _flushTimer?.cancel();
+    super.dispose();
+  }
 
   AppState get app => widget.app;
   PlateStyle get _style => PlateStyle.named(app.settings.nativePlateStyle);
@@ -188,28 +207,73 @@ class _CodexScreenState extends State<CodexScreen> {
     });
   }
 
-  void _requestPlate(CodexSpecies sp) {
-    if (_art.containsKey(sp.sci) || !_queued.add(sp.sci)) return;
-    // Keep queue bounded to nearby viewport items so fast scrolling/zooming stays snappy.
-    if (_queue.length > 180) {
-      final dropped = _queue.removeAt(0);
-      _queued.remove(dropped.sci);
+  /// Replaces pending queues whenever the viewport moves so visible birds
+  /// always stream first (with a 2-row lookahead buffer) and off-screen birds
+  /// never clog the network queue.
+  void _syncViewport(String key, List<CodexSpecies> visible, List<CodexSpecies> prefetch) {
+    if (key == _lastViewportKey) return;
+    _lastViewportKey = key;
+    final nextFast = <CodexSpecies>[];
+    final nextCommons = <CodexSpecies>[];
+    final seen = <String>{};
+
+    void enqueue(CodexSpecies sp) {
+      if (!seen.add(sp.sci)) return;
+      if (_art.containsKey(sp.sci) || _pendingArt.containsKey(sp.sci) || _inFlightSci.contains(sp.sci)) return;
+      if (widget.lib.isFastLane(sp.sci)) {
+        nextFast.add(sp);
+      } else {
+        nextCommons.add(sp);
+      }
     }
-    _queue.add(sp);
+
+    for (final sp in visible) {
+      enqueue(sp);
+    }
+    for (final sp in prefetch) {
+      enqueue(sp);
+    }
+    _fastQueue = nextFast;
+    _commonsQueue = nextCommons;
     _drainPlates();
   }
 
   void _drainPlates() {
-    while (_inFlight < _maxConcurrentPlates && _queue.isNotEmpty) {
-      final sp = _queue.removeLast(); // LIFO prioritizes what is currently on screen
-      _inFlight++;
+    while (_fastInFlight < _maxFastConcurrent && _fastQueue.isNotEmpty) {
+      final sp = _fastQueue.removeAt(0);
+      if (_art.containsKey(sp.sci) || !_inFlightSci.add(sp.sci)) continue;
+      _fastInFlight++;
       widget.lib.plateFor(sp.sci, sp.common, _style).then((art) {
-        _inFlight--;
-        _queued.remove(sp.sci);
-        if (mounted) setState(() => _art[sp.sci] = art);
+        _fastInFlight--;
+        _inFlightSci.remove(sp.sci);
+        _queueArtPaint(sp.sci, art);
         _drainPlates();
       });
     }
+    while (_commonsInFlight < _maxCommonsConcurrent && _commonsQueue.isNotEmpty) {
+      final sp = _commonsQueue.removeAt(0);
+      if (_art.containsKey(sp.sci) || !_inFlightSci.add(sp.sci)) continue;
+      _commonsInFlight++;
+      widget.lib.plateFor(sp.sci, sp.common, _style).then((art) {
+        _commonsInFlight--;
+        _inFlightSci.remove(sp.sci);
+        _queueArtPaint(sp.sci, art);
+        _drainPlates();
+      });
+    }
+  }
+
+  void _queueArtPaint(String sci, PlateArt? art) {
+    if (!mounted) return;
+    _pendingArt[sci] = art;
+    _flushTimer ??= Timer(const Duration(milliseconds: 60), () {
+      _flushTimer = null;
+      if (!mounted || _pendingArt.isEmpty) return;
+      setState(() {
+        _art.addAll(_pendingArt);
+        _pendingArt.clear();
+      });
+    });
   }
 
   void _resetFilters() {
@@ -491,10 +555,11 @@ class _CodexScreenState extends State<CodexScreen> {
                                       items: items,
                                       filterSignature: filterSig,
                                       art: _art,
+                                      zoomMode: _zoomMode,
                                       showLabels: _showLabels,
                                       showLikelihood: _scope == _CodexScope.likely,
                                       likelihoodOf: app.geo.likelihoodToday,
-                                      onRequestPlate: _requestPlate,
+                                      onViewportChanged: _syncViewport,
                                       onOpenCard: _openCard,
                                     ),
                     ),
@@ -540,32 +605,37 @@ class _CodexScreenState extends State<CodexScreen> {
                                 },
                               ),
                             ),
-                          IconButton(
-                            constraints: const BoxConstraints.tightFor(width: 34, height: 36),
-                            padding: EdgeInsets.zero,
-                            iconSize: 19,
-                            tooltip: 'Zoom in',
-                            icon: const AdaptiveContrast(
-                              child: Icon(Symbols.zoom_in, color: adaptiveInkSource),
+                          // Explicit Scroll / Zoom mode toggle (Zoom mode matches
+                          // No pecking order: wheel & touch rail zoom smoothly).
+                          PaperSurface(
+                            borderRadius: 14,
+                            opacity: 0.88,
+                            padding: const EdgeInsets.all(2),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _modePill(
+                                  icon: Symbols.swap_vert,
+                                  label: 'Scroll',
+                                  active: !_zoomMode,
+                                  onTap: () {
+                                    hapticTap();
+                                    setState(() => _zoomMode = false);
+                                  },
+                                ),
+                                _modePill(
+                                  icon: Symbols.zoom_in,
+                                  label: 'Zoom',
+                                  active: _zoomMode,
+                                  onTap: () {
+                                    hapticTap();
+                                    setState(() => _zoomMode = true);
+                                  },
+                                ),
+                              ],
                             ),
-                            onPressed: () {
-                              hapticTap();
-                              _canvasKey.currentState?.zoomBy(1.55);
-                            },
                           ),
-                          IconButton(
-                            constraints: const BoxConstraints.tightFor(width: 34, height: 36),
-                            padding: EdgeInsets.zero,
-                            iconSize: 19,
-                            tooltip: 'Zoom out',
-                            icon: const AdaptiveContrast(
-                              child: Icon(Symbols.zoom_out, color: adaptiveInkSource),
-                            ),
-                            onPressed: () {
-                              hapticTap();
-                              _canvasKey.currentState?.zoomBy(1 / 1.55);
-                            },
-                          ),
+                          const SizedBox(width: 2),
                           IconButton(
                             constraints: const BoxConstraints.tightFor(width: 38, height: 38),
                             padding: EdgeInsets.zero,
@@ -594,7 +664,7 @@ class _CodexScreenState extends State<CodexScreen> {
                     Positioned(
                       left: cornerLeft,
                       top: cornerTop,
-                      right: cornerRight + 112,
+                      right: cornerRight + (app.curation.curatedCount > 0 ? 210 : 176),
                       child: SpeciesSortBar(
                         open: _filterOpen,
                         sortKey: _sortKey,
@@ -633,6 +703,42 @@ class _CodexScreenState extends State<CodexScreen> {
                 );
               },
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _modePill({
+    required IconData icon,
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: active ? ink : Colors.transparent,
+      borderRadius: BorderRadius.circular(11),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(11),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: active ? paper : ink),
+              const SizedBox(width: 3.5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontFamily: caps,
+                  fontSize: 10.5,
+                  letterSpacing: 0.35,
+                  color: active ? paper : ink,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -726,20 +832,22 @@ class _ZoomableCodexCanvas extends StatefulWidget {
     required this.items,
     required this.filterSignature,
     required this.art,
+    required this.zoomMode,
     required this.showLabels,
     required this.showLikelihood,
     required this.likelihoodOf,
-    required this.onRequestPlate,
+    required this.onViewportChanged,
     required this.onOpenCard,
   });
 
   final List<CodexSpecies> items;
   final String filterSignature;
   final Map<String, PlateArt?> art;
+  final bool zoomMode;
   final bool showLabels;
   final bool showLikelihood;
   final double? Function(String sci) likelihoodOf;
-  final ValueChanged<CodexSpecies> onRequestPlate;
+  final void Function(String key, List<CodexSpecies> visible, List<CodexSpecies> prefetch) onViewportChanged;
   final ValueChanged<CodexSpecies> onOpenCard;
 
   @override
@@ -816,7 +924,7 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
   int _colsFor(int count, Size view) {
     if (count <= 0) return 1;
     final wide = view.width >= 720;
-    final maxCols = wide ? 24 : 12;
+    final maxCols = wide ? 28 : 14;
     final minCols = wide ? 4 : 3;
     final aspect = view.height > 0 ? (view.width / view.height).clamp(0.5, 2.0) : 1.0;
     final ideal = math.sqrt(count * aspect).ceil();
@@ -833,9 +941,9 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
     final fitW = availW / math.max(1.0, _sheetW);
     final fitAll = math.min(fitW, availH / math.max(1.0, _sheetH));
     // Allow fitting all birds on screen when reasonably visible, or zooming way out
-    // to the full 12–24 column museum wall (~26–30 px per bird minimum).
-    final floorPx = view.width >= 720 ? 32.0 : 26.0;
-    return math.max(fitAll, math.min(fitW, floorPx / _cellW)).clamp(0.18, 2.0);
+    // to the full 14–28 column museum tapestry (~22–28 px per bird minimum).
+    final floorPx = view.width >= 720 ? 28.0 : 22.0;
+    return math.max(fitAll, math.min(fitW, floorPx / _cellW)).clamp(0.15, 2.0);
   }
 
   double _defaultScaleFor(Size view) {
@@ -965,13 +1073,15 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
       final showLabelNow = widget.showLabels && stepX >= 62;
       final padTile = (stepX * 0.045).clamp(1.0, 8.0);
 
+      final visible = <CodexSpecies>[];
+      final prefetch = <CodexSpecies>[];
       final children = <Widget>[];
       for (var r = r0; r <= r1; r++) {
         for (var c = c0; c <= c1; c++) {
           final idx = r * _sheetCols + c;
           if (idx >= widget.items.length) continue;
           final sp = widget.items[idx];
-          widget.onRequestPlate(sp);
+          visible.add(sp);
           final left = _pan.dx + c * stepX;
           final top = _pan.dy + r * stepY;
           children.add(Positioned(
@@ -994,60 +1104,149 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
         }
       }
 
-      return Listener(
-        onPointerSignal: (event) {
-          if (event is PointerScaleEvent) {
-            zoomBy(event.scale, focal: event.localPosition);
-          } else if (event is PointerScrollEvent) {
-            _stopMomentum();
-            final kb = HardwareKeyboard.instance;
-            final zoomModifier = kb.isMetaPressed || kb.isControlPressed;
-            if (zoomModifier) {
-              final factor = math.exp(-event.scrollDelta.dy * 0.0045);
-              zoomBy(factor, focal: event.localPosition);
-            } else {
-              final next = _clampPan(_pan - event.scrollDelta, _scale, _view);
-              if (next != _pan) setState(() => _pan = next);
-            }
-          }
-        },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onDoubleTapDown: (d) => _lastTapPos = d.localPosition,
-          onDoubleTap: _handleDoubleTap,
-          onScaleStart: (d) {
-            _stopMomentum();
-            _startScale = _scale;
-            _startPan = _pan;
-            _startFocal = d.localFocalPoint;
-          },
-          onScaleUpdate: (d) {
-            final minS = _minScaleFor(_view);
-            final maxS = _maxScaleFor(_view);
-            final nextScale = (_startScale * d.scale).clamp(minS, maxS);
-            final ratio = nextScale / _startScale;
-            final focal = d.localFocalPoint;
-            final nextPan = focal - (_startFocal - _startPan) * ratio;
-            setState(() {
-              _scale = nextScale;
-              _pan = _clampPan(nextPan, nextScale, _view);
-            });
-          },
-          onScaleEnd: (d) {
-            final v = d.velocity.pixelsPerSecond;
-            if (v.distance > 120) {
-              _velocity = Offset(v.dx.clamp(-3200, 3200), v.dy.clamp(-3200, 3200));
-              _lastTick = Duration.zero;
-              if (!_ticker.isActive) _ticker.start();
-            }
-          },
-          child: ClipRect(
-            child: Stack(
-              fit: StackFit.expand,
-              children: children,
+      // 2-row lookahead buffer above and below so scrolling reveals ready plates.
+      final pr0 = math.max(0, r0 - 2);
+      final pr1 = math.min(math.max(0, totalRows - 1), r1 + 2);
+      for (var r = pr0; r <= pr1; r++) {
+        if (r >= r0 && r <= r1) continue;
+        for (var c = c0; c <= c1; c++) {
+          final idx = r * _sheetCols + c;
+          if (idx < widget.items.length) prefetch.add(widget.items[idx]);
+        }
+      }
+      final vpKey = '${widget.filterSignature}|$r0-$r1|$c0-$c1';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onViewportChanged(vpKey, visible, prefetch);
+      });
+
+      final minS = _minScaleFor(view);
+      final maxS = _maxScaleFor(view);
+      final logSpan = math.log(maxS / minS);
+      final sliderVal = logSpan > 0.001 ? (math.log(_scale / minS) / logSpan).clamp(0.0, 1.0) : 0.0;
+
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: Listener(
+              onPointerSignal: (event) {
+                if (event is PointerScaleEvent) {
+                  zoomBy(event.scale, focal: event.localPosition);
+                } else if (event is PointerScrollEvent) {
+                  _stopMomentum();
+                  final kb = HardwareKeyboard.instance;
+                  final shouldZoom = widget.zoomMode || kb.isMetaPressed || kb.isControlPressed;
+                  if (shouldZoom) {
+                    final factor = math.exp(-event.scrollDelta.dy * 0.0045);
+                    zoomBy(factor, focal: event.localPosition);
+                  } else {
+                    final next = _clampPan(_pan - event.scrollDelta, _scale, _view);
+                    if (next != _pan) setState(() => _pan = next);
+                  }
+                }
+              },
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onDoubleTapDown: (d) => _lastTapPos = d.localPosition,
+                onDoubleTap: _handleDoubleTap,
+                onScaleStart: (d) {
+                  _stopMomentum();
+                  _startScale = _scale;
+                  _startPan = _pan;
+                  _startFocal = d.localFocalPoint;
+                },
+                onScaleUpdate: (d) {
+                  final nextScale = (_startScale * d.scale).clamp(minS, maxS);
+                  final ratio = nextScale / _startScale;
+                  final focal = d.localFocalPoint;
+                  final nextPan = focal - (_startFocal - _startPan) * ratio;
+                  setState(() {
+                    _scale = nextScale;
+                    _pan = _clampPan(nextPan, nextScale, _view);
+                  });
+                },
+                onScaleEnd: (d) {
+                  final v = d.velocity.pixelsPerSecond;
+                  if (v.distance > 120) {
+                    _velocity = Offset(v.dx.clamp(-3200, 3200), v.dy.clamp(-3200, 3200));
+                    _lastTick = Duration.zero;
+                    if (!_ticker.isActive) _ticker.start();
+                  }
+                },
+                child: ClipRect(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: children,
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
+          // Sleek one-handed vertical zoom slider on right edge when in Zoom mode
+          if (widget.zoomMode)
+            Positioned(
+              right: 12,
+              top: 0,
+              bottom: 0,
+              child: Center(
+                child: PaperSurface(
+                  borderRadius: 16,
+                  opacity: 0.90,
+                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 30, height: 28),
+                        padding: EdgeInsets.zero,
+                        iconSize: 17,
+                        tooltip: 'Zoom in',
+                        icon: const Icon(Symbols.add, color: ink),
+                        onPressed: () {
+                          hapticTap();
+                          zoomBy(1.55);
+                        },
+                      ),
+                      SizedBox(
+                        height: 150,
+                        width: 32,
+                        child: RotatedBox(
+                          quarterTurns: 3,
+                          child: SliderTheme(
+                            data: SliderTheme.of(context).copyWith(
+                              trackHeight: 2.5,
+                              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+                              overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                              activeTrackColor: madder,
+                              inactiveTrackColor: rule.withValues(alpha: 0.6),
+                              thumbColor: ink,
+                            ),
+                            child: Slider(
+                              value: sliderVal,
+                              onChanged: (v) {
+                                final target = minS * math.exp(v * logSpan);
+                                zoomBy(target / _scale);
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 30, height: 28),
+                        padding: EdgeInsets.zero,
+                        iconSize: 17,
+                        tooltip: 'Zoom out',
+                        icon: const Icon(Symbols.remove, color: ink),
+                        onPressed: () {
+                          hapticTap();
+                          zoomBy(1 / 1.55);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       );
     });
   }

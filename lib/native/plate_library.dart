@@ -105,10 +105,13 @@ class PlateLibrary {
 
   final _client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
+    ..maxConnectionsPerHost = 12
     // Wikimedia asks for a User-Agent that says who is calling.
     ..userAgent = 'BirdsongApp/0.1 (https://github.com/dopeytree/birdsongs.ai)';
 
   final Map<String, Future<PlateArt?>> _asked = {};
+  final Map<String, Future<File>> _fetching = {};
+  Timer? _foundSaveTimer;
   Future<void>? _manifestLoad;
   final Map<String, List<String>> _cutouts = {}; // slug -> manifest keys, best first
   final Map<String, String> _cutoutSource = {}; // manifest key -> artist key
@@ -193,6 +196,39 @@ class PlateLibrary {
   /// skipped and custom image URLs appear first.
   CodexCurationStore? curation;
 
+  /// True when [sci] already has a saved choice, ready-made Fugleramme cut-out,
+  /// or cached Commons lookup (so it can stream on Codex's fast lane without
+  /// waiting behind Commons category API calls).
+  bool isFastLane(String sci) {
+    if (_choices.containsKey(sci)) return true;
+    if (hasCutout(sci)) return true;
+    if ((curation?.of(sci)?.customImageUrls ?? const []).isNotEmpty) return true;
+    final key = '${parts ? 'p.' : ''}$sci';
+    return _found.containsKey(key);
+  }
+
+  List<PlateCandidate> _instantCandidates(String sci) {
+    final aliased = _alias[sci];
+    final keys = _cutouts[_slug(sci)] ?? (aliased is String ? _cutouts[_slug(aliased)] : null) ?? const [];
+    final customUrls = curation?.of(sci)?.customImageUrls ?? const <String>[];
+    final out = <PlateCandidate>[
+      for (final u in customUrls)
+        PlateCandidate(u, ready: false, credit: 'Curated custom illustration.'),
+      for (final key in keys)
+        PlateCandidate(
+          '$_art/artwork/classic/$key',
+          ready: true,
+          credit: '${_artists[_cutoutSource[key]] == null ? '' : '${_artists[_cutoutSource[key]]}. '}'
+              'Cut-out from the Fugleramme project, CC BY-SA 4.0.',
+          page: _cutoutPage[key],
+        ),
+    ];
+    if (curation != null) {
+      out.removeWhere((c) => curation!.isImageRejected(sci, c.url));
+    }
+    return out;
+  }
+
   Future<PlateArt?> _find(String sci, String common, PlateStyle style) async {
     final chosen = _choices[sci];
     if (chosen is Map) {
@@ -205,8 +241,19 @@ class PlateLibrary {
         }
       }
     }
-    final all = await candidates(sci, common);
-    return all.isEmpty ? null : load(all.first, style);
+    // Fast path: use curated custom URLs or ready-made Fugleramme cut-outs
+    // immediately without hitting Wikimedia Commons API at all.
+    await (_manifestLoad ??= _loadManifest());
+    final instant = _instantCandidates(sci);
+    if (instant.isNotEmpty) {
+      return load(instant.first, style);
+    }
+    // Fallback: look up Wikimedia Commons plates only when no cut-out exists.
+    final commons = await _commonsPlates(sci, common);
+    final valid = curation == null
+        ? commons
+        : [for (final c in commons) if (!curation!.isImageRejected(sci, c.url)) c];
+    return valid.isEmpty ? null : load(valid.first, style);
   }
 
   /// Marks [badUrl] rejected for [sci], clears any matching saved choice or
@@ -456,10 +503,24 @@ class PlateLibrary {
       't': now,
       'v': [for (final c in best) c.toJson()]
     };
-    try {
-      await File('${dir.path}/found.json').writeAsString(jsonEncode(_found));
-    } catch (_) {}
+    _scheduleFoundSave();
     return best;
+  }
+
+  void _scheduleFoundSave() {
+    _foundSaveTimer?.cancel();
+    _foundSaveTimer = Timer(const Duration(seconds: 2), _flushFound);
+  }
+
+  void _flushFound() {
+    _foundSaveTimer?.cancel();
+    _foundSaveTimer = null;
+    try {
+      final body = jsonEncode(_found);
+      final target = File('${dir.path}/found.json');
+      final part = File('${target.path}.part');
+      part.writeAsString(body).then((_) => part.rename(target.path)).catchError((Object _) => target);
+    } catch (_) {}
   }
 
   Future<List<PlateCandidate>> _commonsCategory(String cat, String sci, String common, String kin) async {
@@ -588,13 +649,21 @@ class PlateLibrary {
 
   // ---- fetching, once ------------------------------------------------------
 
-  /// The picture at [url], from the device if it is here already.
+  /// The picture at [url], from the device if it is here already (deduplicates
+  /// concurrent fetches of the same URL).
   Future<File> _fetch(String url) async {
     final file = File('${dir.path}/${_name(url)}');
     if (await file.exists() && await file.length() > 0) return file;
-    final part = File('${file.path}.part');
-    await part.writeAsBytes(await _bytes(url), flush: true);
-    return part.rename(file.path);
+    return _fetching[url] ??= () async {
+      try {
+        if (await file.exists() && await file.length() > 0) return file;
+        final part = File('${file.path}.part');
+        await part.writeAsBytes(await _bytes(url), flush: true);
+        return await part.rename(file.path);
+      } finally {
+        _fetching.remove(url);
+      }
+    }();
   }
 
   /// JSON kept a week under [name]; an older copy is better than none.
@@ -640,7 +709,10 @@ class PlateLibrary {
     return '${hex(fnv(0x811C9DC5))}${hex(fnv(0x9747B28C))}';
   }
 
-  void close() => _client.close(force: true);
+  void close() {
+    if (_foundSaveTimer != null) _flushFound();
+    _client.close(force: true);
+  }
 }
 
 // compute() takes one argument: the pixels and their size.
