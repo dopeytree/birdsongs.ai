@@ -20,11 +20,13 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import sqlite3
 from pathlib import Path
 from typing import Any
 
+import httpx
 import numpy as np
 
 from db import connect, data_dir, init_db, utc_now
@@ -163,12 +165,56 @@ def dequantize_int8(q: np.ndarray, scales: np.ndarray) -> np.ndarray:
     return q.astype(np.float32) * scales.astype(np.float32)[:, None]
 
 
+def _normalize_rows(mat: np.ndarray, target_dim: int | None = None) -> np.ndarray:
+    if mat.ndim == 1:
+        mat = mat[None, :]
+    if target_dim is not None and mat.shape[1] > target_dim:
+        mat = mat[:, :target_dim]
+    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+    return (mat / np.where(norms > 1e-8, norms, 1.0)).astype(np.float32)
+
+
+def _encode_openai_api(
+    texts: list[str],
+    *,
+    api_url: str,
+    model: str,
+    api_key: str | None = None,
+    batch_size: int = 64,
+    target_dim: int | None = None,
+) -> np.ndarray:
+    """Calls any OpenAI-compatible `/v1/embeddings` server (MLX, LM Studio, Ollama, vLLM)."""
+    base = api_url.strip().rstrip("/")
+    endpoint = base if base.endswith("/embeddings") else (f"{base}/embeddings" if base.endswith("/v1") else f"{base}/v1/embeddings")
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    chunks: list[np.ndarray] = []
+    with httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0), headers=headers) as client:
+        for i in range(0, len(texts), batch_size):
+            batch = texts[i : i + batch_size]
+            body: dict[str, Any] = {"model": model, "input": batch}
+            r = client.post(endpoint, json=body)
+            r.raise_for_status()
+            data = r.json().get("data") or []
+            data.sort(key=lambda item: item.get("index", 0))
+            arr = np.asarray([item["embedding"] for item in data], dtype=np.float32)
+            chunks.append(arr)
+    if not chunks:
+        return np.zeros((0, target_dim or DEFAULT_DIM), dtype=np.float32)
+    return _normalize_rows(np.vstack(chunks), target_dim=target_dim)
+
+
 def build_embeddings(
     root: Path,
     *,
     backend: str = "auto",
     model_name: str = "BAAI/bge-small-en-v1.5",
     max_tier: int | None = None,
+    api_url: str | None = None,
+    api_key: str | None = None,
+    target_dim: int | None = None,
 ) -> dict[str, Any]:
     """Builds and saves int8 semantic embeddings under `<root>/packs/`."""
     init_db(root)
@@ -196,16 +242,34 @@ def build_embeddings(
 
     used_backend = "hashed"
     used_model = "hashed-ngram-384"
+    used_api_url: str | None = None
     vecs: np.ndarray
 
-    if backend in ("auto", "bge"):
+    resolved_api_url = (api_url or os.environ.get("EMBEDDINGS_API_URL") or "").strip()
+    resolved_api_key = api_key or os.environ.get("EMBEDDINGS_API_KEY")
+
+    if backend == "openai" or (backend == "auto" and resolved_api_url):
+        if not resolved_api_url:
+            raise RuntimeError("OpenAI-compatible backend requested but `--api-url` / EMBEDDINGS_API_URL is empty.")
+        print(f"[embed] Encoding {len(docs)} species via {resolved_api_url} ({model_name})...", flush=True)
+        vecs = _encode_openai_api(
+            docs,
+            api_url=resolved_api_url,
+            model=model_name,
+            api_key=resolved_api_key,
+            target_dim=target_dim,
+        )
+        used_backend = "openai"
+        used_model = model_name
+        used_api_url = resolved_api_url
+    elif backend in ("auto", "bge"):
         try:
             from sentence_transformers import SentenceTransformer  # type: ignore
 
             st = SentenceTransformer(model_name)
             print(f"[embed] Encoding {len(docs)} species with {model_name}...", flush=True)
             vecs = st.encode(docs, batch_size=64, normalize_embeddings=True, show_progress_bar=False)
-            vecs = np.asarray(vecs, dtype=np.float32)
+            vecs = _normalize_rows(np.asarray(vecs, dtype=np.float32), target_dim=target_dim)
             used_backend = "bge"
             used_model = model_name
         except Exception as e:
@@ -215,11 +279,11 @@ def build_embeddings(
                     "Install `pip install -r requirements-ml.txt` or use `--backend hashed`."
                 ) from e
             print(f"[embed] sentence-transformers unavailable ({e}); using zero-dependency hashed-ngram backend.", flush=True)
-            vecs = _encode_hashed(docs, dim=DEFAULT_DIM)
+            vecs = _encode_hashed(docs, dim=target_dim or DEFAULT_DIM)
     else:
-        vecs = _encode_hashed(docs, dim=DEFAULT_DIM)
+        vecs = _encode_hashed(docs, dim=target_dim or DEFAULT_DIM)
 
-    dim = int(vecs.shape[1]) if vecs.ndim == 2 and vecs.shape[0] > 0 else DEFAULT_DIM
+    dim = int(vecs.shape[1]) if vecs.ndim == 2 and vecs.shape[0] > 0 else (target_dim or DEFAULT_DIM)
     q, scales = quantize_int8(vecs)
 
     bin_path = packs / "codex_embeddings.bin"
@@ -228,7 +292,7 @@ def build_embeddings(
         f.write(q.tobytes())
         f.write(scales.tobytes())
 
-    meta = {
+    meta: dict[str, Any] = {
         "version": 1,
         "backend": used_backend,
         "model": used_model,
@@ -237,6 +301,8 @@ def build_embeddings(
         "built_at": utc_now(),
         "scis": scis,
     }
+    if used_api_url:
+        meta["api_url"] = used_api_url
     idx_path.write_text(json.dumps(meta), encoding="utf-8")
     print(
         f"[embed] Built {bin_path.name} ({bin_path.stat().st_size // 1024} KB) "
@@ -257,11 +323,19 @@ def build_embeddings(
 class SemanticIndex:
     """In-memory int8 vector index for instant natural-language species search."""
 
-    def __init__(self, scis: list[str], vectors: np.ndarray, backend: str, model: str) -> None:
+    def __init__(
+        self,
+        scis: list[str],
+        vectors: np.ndarray,
+        backend: str,
+        model: str,
+        api_url: str | None = None,
+    ) -> None:
         self.scis = scis
         self.vectors = vectors  # float32 normalized [N, dim]
         self.backend = backend
         self.model = model
+        self.api_url = api_url
         self._st_model: Any = None
 
     @classmethod
@@ -284,22 +358,48 @@ class SemanticIndex:
         vecs = dequantize_int8(q, scales)
         norms = np.linalg.norm(vecs, axis=1, keepdims=True)
         vecs = vecs / np.where(norms > 1e-8, norms, 1.0)
-        return cls(scis, vecs.astype(np.float32), meta.get("backend", "hashed"), meta.get("model", "hashed-ngram-384"))
+        return cls(
+            scis,
+            vecs.astype(np.float32),
+            meta.get("backend", "hashed"),
+            meta.get("model", "hashed-ngram-384"),
+            api_url=meta.get("api_url"),
+        )
 
-    def _encode_query(self, query: str) -> np.ndarray:
+    def _encode_query(self, query: str) -> np.ndarray | None:
+        dim = int(self.vectors.shape[1])
+        if self.backend == "openai":
+            url = (os.environ.get("EMBEDDINGS_API_URL") or self.api_url or "").strip()
+            if not url:
+                return None
+            try:
+                arr = _encode_openai_api(
+                    [query],
+                    api_url=url,
+                    model=self.model,
+                    api_key=os.environ.get("EMBEDDINGS_API_KEY"),
+                    batch_size=1,
+                    target_dim=dim,
+                )
+                return arr[0] if len(arr) else None
+            except Exception:
+                # Gracefully fall back to FTS5 if the Mac/MLX server is asleep
+                return None
         if self.backend == "bge":
             if self._st_model is None:
                 from sentence_transformers import SentenceTransformer  # type: ignore
 
                 self._st_model = SentenceTransformer(self.model)
             v = self._st_model.encode([query], normalize_embeddings=True, show_progress_bar=False)[0]
-            return np.asarray(v, dtype=np.float32)
-        return _encode_hashed_query(query, dim=int(self.vectors.shape[1]))
+            return _normalize_rows(np.asarray(v, dtype=np.float32), target_dim=dim)[0]
+        return _encode_hashed_query(query, dim=dim)
 
     def search(self, query: str, top_k: int = 30) -> list[tuple[str, float]]:
         if not self.scis or not query.strip():
             return []
         qv = self._encode_query(query)
+        if qv is None:
+            return []
         scores = self.vectors @ qv
         k = min(top_k, len(self.scis))
         top_idx = np.argpartition(-scores, k - 1)[:k]
@@ -399,11 +499,22 @@ def hybrid_search(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build compact int8 semantic embeddings for birdsongs.ai Codex")
-    parser.add_argument("--backend", choices=("auto", "bge", "hashed"), default="auto")
+    parser.add_argument("--backend", choices=("auto", "openai", "bge", "hashed"), default="auto")
     parser.add_argument("--model", type=str, default="BAAI/bge-small-en-v1.5")
+    parser.add_argument("--api-url", type=str, default=None, help="OpenAI-compatible /v1/embeddings base URL (MLX / LM Studio / Ollama)")
+    parser.add_argument("--api-key", type=str, default=None, help="Optional Bearer token for the embeddings server")
+    parser.add_argument("--dim", type=int, default=None, help="Optional Matryoshka dimension slice (e.g. 384 or 512 for Qwen3-Embedding)")
     parser.add_argument("--tier", type=int, default=None, help="Only embed species up to this tier")
     args = parser.parse_args()
-    build_embeddings(data_dir(), backend=args.backend, model_name=args.model, max_tier=args.tier)
+    build_embeddings(
+        data_dir(),
+        backend=args.backend,
+        model_name=args.model,
+        max_tier=args.tier,
+        api_url=args.api_url,
+        api_key=args.api_key,
+        target_dim=args.dim,
+    )
 
 
 if __name__ == "__main__":
