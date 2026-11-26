@@ -64,11 +64,14 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _lat;
   late final TextEditingController _lon;
+  late final TextEditingController _codexUrl;
   final _limit = TextEditingController();
   final _ignoreAdd = TextEditingController();
   late _SettingsTab _tab = widget.app.engine.running ? _SettingsTab.listening : _SettingsTab.display;
   bool _converting = false;
   String? _convertNote;
+  bool _syncingCodex = false;
+  String? _codexSyncNote;
 
   /// The page's version, from assets/web/UPSTREAM.json (tool/sync_web.py).
   late final Future<String?> _webVersion = rootBundle
@@ -87,6 +90,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _lat = TextEditingController(text: s.latitude?.toString() ?? '');
     _lon = TextEditingController(text: s.longitude?.toString() ?? '');
+    _codexUrl = TextEditingController(text: s.codexServerUrl);
     app.page?.read().then((d) {
       if (!mounted || d == null) return;
       final n = (d['limit'] as num?)?.toInt() ?? 0;
@@ -99,9 +103,33 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void dispose() {
     _lat.dispose();
     _lon.dispose();
+    _codexUrl.dispose();
     _limit.dispose();
     _ignoreAdd.dispose();
     super.dispose();
+  }
+
+  void _saveCodexUrl() {
+    final raw = _codexUrl.text.trim();
+    s.update((x) => x.codexServerUrl = raw);
+    setState(() {
+      _codexSyncNote = raw.isEmpty ? 'Codex server cleared (using GitHub & Commons).' : 'Saved ${s.codexServerBase}.';
+    });
+  }
+
+  Future<void> _syncCodexServer() async {
+    final url = s.codexServerBase;
+    if (_syncingCodex || url.isEmpty) return;
+    setState(() {
+      _syncingCodex = true;
+      _codexSyncNote = 'Syncing curation with $url…';
+    });
+    final res = await app.curation.syncWithCodexServer(url);
+    if (!mounted) return;
+    setState(() {
+      _syncingCodex = false;
+      _codexSyncNote = res.message;
+    });
   }
 
   void _addIgnored() {
@@ -1044,6 +1072,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ],
+        const Divider(height: 24, color: rule),
+        Text('Codex server (Unraid / LAN)', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
+        Text(
+          'Optional home server caching all 10,000+ plates, thumbnails, and species curation. '
+          'Checked first on your LAN; falls back automatically when away from home.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _codexUrl,
+                decoration: const InputDecoration(
+                  hintText: 'http://192.168.1.50:8090',
+                  isDense: true,
+                ),
+                keyboardType: TextInputType.url,
+                onSubmitted: (_) => _saveCodexUrl(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(onPressed: _saveCodexUrl, child: const Text('Save')),
+          ],
+        ),
+        if (s.codexServerBase.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _syncingCodex ? null : _syncCodexServer,
+                icon: _syncingCodex
+                    ? const SizedBox.square(
+                        dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Symbols.sync, size: 18),
+                label: Text(_syncingCodex ? 'Syncing…' : 'Sync curation'),
+              ),
+              TextButton.icon(
+                onPressed: () => launchUrl(
+                  Uri.parse('${s.codexServerBase}/review'),
+                  mode: LaunchMode.externalApplication,
+                ),
+                icon: const Icon(Symbols.open_in_new, size: 16),
+                label: const Text('Open Review UI'),
+              ),
+            ],
+          ),
+        ],
+        if (_codexSyncNote != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(_codexSyncNote!, style: theme.textTheme.bodySmall),
+          ),
         const Divider(height: 24, color: rule),
         OutlinedButton.icon(
           onPressed: app.engine.running ? null : () => _confirmClear(context),

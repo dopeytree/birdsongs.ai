@@ -158,4 +158,21 @@ void main() {
     expect(s.keepPastOf(s.stations[1]), isTrue);
     expect(s.toJson()['stationKeepPast'], {'a': false});
   });
+
+  test('codexServerUrl normalizes, persists, and syncs via iCloud JSON', () async {
+    final s = await loadWith({'codexServerUrl': ' 192.168.1.50:8090/ '});
+    expect(s.codexServerUrl, '192.168.1.50:8090/');
+    expect(s.codexServerBase, 'http://192.168.1.50:8090');
+    expect(s.toJson()['codexServerUrl'], '192.168.1.50:8090/');
+    expect(s.toSyncJson()['codexServerUrl'], '192.168.1.50:8090/');
+
+    final other = await loadWith({});
+    expect(other.codexServerBase, '');
+    final merged = other.mergeFromSyncJson({
+      'updatedAt': DateTime.now().millisecondsSinceEpoch + 1000,
+      'codexServerUrl': 'https://codex.local:8090///',
+    });
+    expect(merged, isTrue);
+    expect(other.codexServerBase, 'https://codex.local:8090');
+  });
 }

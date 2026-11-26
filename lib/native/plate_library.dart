@@ -67,6 +67,25 @@ class PlateArt {
   String get credit => from.credit;
 }
 
+/// Diagnostic entry recorded for every plate lookup so missing plates,
+/// rate-limits (HTTP 429), and fallback sources are visible in the Codex UI.
+class PlateDiagnostic {
+  const PlateDiagnostic({
+    required this.at,
+    required this.sci,
+    required this.outcome,
+    this.detail = '',
+  });
+
+  final DateTime at;
+  final String sci;
+
+  /// `'chosen'`, `'codex_server'`, `'custom'`, `'fugleramme'`, `'commons_hit'`,
+  /// `'commons_empty'`, `'http_429'`, `'rejected'`, `'error'`
+  final String outcome;
+  final String detail;
+}
+
 /// Finds plates for a species and keeps them on the device, so each picture
 /// is fetched once: the Fugleramme cut-outs first, then the engraved plates
 /// on Wikimedia Commons, as the web page chooses them (a shorter version of
@@ -196,10 +215,103 @@ class PlateLibrary {
   /// skipped and custom image URLs appear first.
   CodexCurationStore? curation;
 
-  /// True when [sci] already has a saved choice, ready-made Fugleramme cut-out,
-  /// or cached Commons lookup (so it can stream on Codex's fast lane without
-  /// waiting behind Commons category API calls).
+  /// BirdNET+ V3.0 scientific names that were renamed relative to Fugleramme's
+  /// older asset slugs (recovering ~20 vintage cut-outs such as Eurasian Wren,
+  /// Common Reed Bunting, Yellow Warbler, Bullock's Oriole, Lesser Redpoll).
+  @visibleForTesting
+  static const v3FugSynonyms = <String, String>{
+    'Schoeniclus schoeniclus': 'emberiza-schoeniclus',
+    'Schoeniclus pusillus': 'emberiza-pusilla',
+    'Schoeniclus rusticus': 'emberiza-rustica',
+    'Schoeniclus aureolus': 'emberiza-aureola',
+    'Granativora melanocephala': 'emberiza-melanocephala',
+    'Nannus troglodytes': 'troglodytes-troglodytes',
+    'Setophaga aestiva': 'setophaga-petechia',
+    'Icterus bullockiorum': 'icterus-bullockii',
+    'Acanthis flammea': 'acanthis-cabaret',
+    'Acanthis hornemanni': 'acanthis-flammea',
+    'Curruca curruca': 'sylvia-curruca',
+    'Curruca communis': 'sylvia-communis',
+    'Curruca nisoria': 'sylvia-nisoria',
+    'Curruca melanocephala': 'sylvia-melanocephala',
+    'Curruca hortensis': 'sylvia-hortensis',
+    'Curruca cantillans': 'sylvia-cantillans',
+    'Curruca undata': 'sylvia-undata',
+    'Curruca sarda': 'sylvia-sarda',
+    'Curruca conspicillata': 'sylvia-conspicillata',
+    'Curruca ruppeli': 'sylvia-ruppeli',
+  };
+
+  /// Resolves the Fugleramme cut-out slug for [sci] using exact slug match,
+  /// BirdNET+ V3.0 synonym bridge, and upstream `birdnet_aliases.json`.
+  @visibleForTesting
+  static String? resolveCutoutSlug(String sci, Set<String> availableSlugs, Map<String, dynamic> aliases) {
+    final direct = _slug(sci);
+    if (availableSlugs.contains(direct)) return direct;
+    final syn = v3FugSynonyms[sci];
+    if (syn != null && availableSlugs.contains(syn)) return syn;
+    final aliased = aliases[sci];
+    if (aliased is String) {
+      final aSlug = _slug(aliased);
+      if (availableSlugs.contains(aSlug)) return aSlug;
+    }
+    return null;
+  }
+
+  String _codexServerUrl = '';
+  DateTime? _codexServerBackoffUntil;
+  final List<PlateDiagnostic> _diagnostics = [];
+  static const _maxDiagnostics = 500;
+
+  /// Optional self-hosted Unraid / LAN Codex server base URL.
+  String get codexServerUrl => _codexServerUrl;
+  set codexServerUrl(String raw) {
+    var u = raw.trim();
+    if (u.isNotEmpty) {
+      if (!u.startsWith('http://') && !u.startsWith('https://')) u = 'http://$u';
+      while (u.endsWith('/')) {
+        u = u.substring(0, u.length - 1);
+      }
+    }
+    if (u == _codexServerUrl) return;
+    _codexServerUrl = u;
+    _codexServerBackoffUntil = null;
+    _asked.clear();
+  }
+
+  /// Recent plate lookup diagnostics (newest first, capped at 500 entries).
+  List<PlateDiagnostic> get diagnostics => List.unmodifiable(_diagnostics);
+
+  void clearDiagnostics() => _diagnostics.clear();
+
+  void _logDiag(String sci, String outcome, [String detail = '']) {
+    _diagnostics.insert(0, PlateDiagnostic(at: DateTime.now(), sci: sci, outcome: outcome, detail: detail));
+    if (_diagnostics.length > _maxDiagnostics) {
+      _diagnostics.removeRange(_maxDiagnostics, _diagnostics.length);
+    }
+  }
+
+  List<String> _cutoutKeysFor(String sci) {
+    final direct = _cutouts[_slug(sci)];
+    if (direct != null && direct.isNotEmpty) return direct;
+    final syn = v3FugSynonyms[sci];
+    if (syn != null) {
+      final bySyn = _cutouts[syn];
+      if (bySyn != null && bySyn.isNotEmpty) return bySyn;
+    }
+    final aliased = _alias[sci];
+    if (aliased is String) {
+      final byAlias = _cutouts[_slug(aliased)];
+      if (byAlias != null && byAlias.isNotEmpty) return byAlias;
+    }
+    return const [];
+  }
+
+  /// True when [sci] already has a Codex server configured, saved choice,
+  /// ready-made Fugleramme cut-out, or cached Commons lookup (so it can stream
+  /// on Codex's fast lane without waiting behind Commons category API calls).
   bool isFastLane(String sci) {
+    if (_codexServerUrl.isNotEmpty) return true;
     if (_choices.containsKey(sci)) return true;
     if (hasCutout(sci)) return true;
     if ((curation?.of(sci)?.customImageUrls ?? const []).isNotEmpty) return true;
@@ -208,8 +320,7 @@ class PlateLibrary {
   }
 
   List<PlateCandidate> _instantCandidates(String sci) {
-    final aliased = _alias[sci];
-    final keys = _cutouts[_slug(sci)] ?? (aliased is String ? _cutouts[_slug(aliased)] : null) ?? const [];
+    final keys = _cutoutKeysFor(sci);
     final customUrls = curation?.of(sci)?.customImageUrls ?? const <String>[];
     final out = <PlateCandidate>[
       for (final u in customUrls)
@@ -229,31 +340,127 @@ class PlateLibrary {
     return out;
   }
 
+  Future<PlateArt?> _tryCodexServer(String sci, PlateStyle style) async {
+    final base = _codexServerUrl;
+    if (base.isEmpty) return null;
+    final backoff = _codexServerBackoffUntil;
+    if (backoff != null && DateTime.now().isBefore(backoff)) return null;
+
+    final url = '$base/plates/${Uri.encodeComponent(sci)}';
+    if (curation?.isImageRejected(sci, url) ?? false) return null;
+
+    final file = File('${dir.path}/${_name(url)}');
+    final metaFile = File('${file.path}.meta.json');
+    if (await file.exists() && await file.length() > 0) {
+      var ready = true;
+      var credit = 'Cached on Codex server.';
+      try {
+        if (await metaFile.exists()) {
+          final meta = jsonDecode(await metaFile.readAsString()) as Map<String, dynamic>;
+          ready = meta['ready'] != false;
+          if (meta['credit'] is String && (meta['credit'] as String).isNotEmpty) {
+            credit = meta['credit'] as String;
+          }
+        }
+      } catch (_) {}
+      final cand = PlateCandidate(url, ready: ready, credit: credit);
+      _logDiag(sci, 'codex_server', 'cache');
+      return load(cand, style);
+    }
+
+    try {
+      final req = await _client.getUrl(Uri.parse(url));
+      final res = await req.close().timeout(const Duration(seconds: 4));
+      if (res.statusCode == 404) {
+        await res.drain<void>();
+        return null;
+      }
+      if (res.statusCode != 200) {
+        await res.drain<void>();
+        _logDiag(sci, 'error', 'Codex server HTTP ${res.statusCode}');
+        return null;
+      }
+      final kind = (res.headers.value('x-plate-kind') ?? 'illustration').toLowerCase();
+      final artist = (res.headers.value('x-plate-artist') ?? '').trim();
+      final all = BytesBuilder(copy: false);
+      await for (final chunk in res) {
+        all.add(chunk);
+      }
+      final bytes = all.takeBytes();
+      if (bytes.isEmpty) return null;
+      final part = File('${file.path}.part');
+      await part.writeAsBytes(bytes, flush: true);
+      await part.rename(file.path);
+      final ready = kind == 'cutout' || kind == 'photo';
+      final credit = artist.isNotEmpty ? '$artist. Cached on Codex server.' : 'Cached on Codex server.';
+      try {
+        await metaFile.writeAsString(jsonEncode({'ready': ready, 'credit': credit}));
+      } catch (_) {}
+      final cand = PlateCandidate(url, ready: ready, credit: credit);
+      _logDiag(sci, 'codex_server', kind);
+      return await load(cand, style);
+    } catch (e) {
+      // LAN server unreachable (e.g. away from home): back off 30 s so walks stay fast.
+      _codexServerBackoffUntil = DateTime.now().add(const Duration(seconds: 30));
+      _logDiag(sci, 'error', 'Codex server unreachable (fallback active): $e');
+      return null;
+    }
+  }
+
   Future<PlateArt?> _find(String sci, String common, PlateStyle style) async {
     final chosen = _choices[sci];
     if (chosen is Map) {
       final url = chosen['url'] as String?;
       if (url == null || !(curation?.isImageRejected(sci, url) ?? false)) {
         try {
-          return await load(PlateCandidate.fromJson(chosen.cast<String, dynamic>()), style);
+          final art = await load(PlateCandidate.fromJson(chosen.cast<String, dynamic>()), style);
+          _logDiag(sci, 'chosen', url ?? '');
+          return art;
         } catch (e) {
           debugPrint('chosen plate $sci: $e');
         }
       }
     }
-    // Fast path: use curated custom URLs or ready-made Fugleramme cut-outs
+    // 1. Optional self-hosted Unraid / LAN Codex server first (instant local cache).
+    if (_codexServerUrl.isNotEmpty) {
+      final fromServer = await _tryCodexServer(sci, style);
+      if (fromServer != null) return fromServer;
+    }
+    // 2. Fast path: use curated custom URLs or ready-made Fugleramme cut-outs
     // immediately without hitting Wikimedia Commons API at all.
     await (_manifestLoad ??= _loadManifest());
     final instant = _instantCandidates(sci);
     if (instant.isNotEmpty) {
-      return load(instant.first, style);
+      final first = instant.first;
+      final art = await load(first, style);
+      _logDiag(sci, first.ready ? 'fugleramme' : 'custom', first.url);
+      return art;
     }
-    // Fallback: look up Wikimedia Commons plates only when no cut-out exists.
-    final commons = await _commonsPlates(sci, common);
-    final valid = curation == null
-        ? commons
-        : [for (final c in commons) if (!curation!.isImageRejected(sci, c.url)) c];
-    return valid.isEmpty ? null : load(valid.first, style);
+    // 3. Fallback: look up Wikimedia Commons plates only when no cut-out exists.
+    try {
+      final commons = await _commonsPlates(sci, common);
+      final valid = curation == null
+          ? commons
+          : [for (final c in commons) if (!curation!.isImageRejected(sci, c.url)) c];
+      if (valid.isEmpty) {
+        _logDiag(sci, commons.isEmpty ? 'commons_empty' : 'rejected',
+            commons.isEmpty ? 'No Commons illustration category found' : 'All candidates rejected');
+        return null;
+      }
+      final art = await load(valid.first, style);
+      _logDiag(sci, 'commons_hit', valid.first.credit);
+      return art;
+    } on HttpException catch (e) {
+      if (e.message.contains('429')) {
+        _logDiag(sci, 'http_429', 'Wikimedia Commons rate limit (HTTP 429)');
+      } else {
+        _logDiag(sci, 'error', 'HTTP ${e.message}');
+      }
+      rethrow;
+    } catch (e) {
+      _logDiag(sci, 'error', '$e');
+      rethrow;
+    }
   }
 
   /// Marks [badUrl] rejected for [sci], clears any matching saved choice or
@@ -278,8 +485,7 @@ class PlateLibrary {
   /// URL flagged as wrong in [curation].
   Future<List<PlateCandidate>> candidates(String sci, String common) async {
     await (_manifestLoad ??= _loadManifest());
-    final aliased = _alias[sci];
-    final keys = _cutouts[_slug(sci)] ?? (aliased is String ? _cutouts[_slug(aliased)] : null) ?? const [];
+    final keys = _cutoutKeysFor(sci);
     final customUrls = curation?.of(sci)?.customImageUrls ?? const <String>[];
     final out = <PlateCandidate>[
       for (final u in customUrls)
@@ -439,11 +645,7 @@ class PlateLibrary {
   Future<void> ensureManifest() => _manifestLoad ??= _loadManifest();
 
   /// Whether [sci] has a ready-made vintage cut-out in the loaded manifest.
-  bool hasCutout(String sci) {
-    if (_cutouts.containsKey(_slug(sci))) return true;
-    final aliased = _alias[sci];
-    return aliased is String && _cutouts.containsKey(_slug(aliased));
-  }
+  bool hasCutout(String sci) => _cutoutKeysFor(sci).isNotEmpty;
 
   /// Number of species with ready-made vintage cut-outs in the loaded manifest.
   int get cutoutCount => _cutouts.length;

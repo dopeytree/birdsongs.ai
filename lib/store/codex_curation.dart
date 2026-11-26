@@ -475,6 +475,49 @@ class CodexCurationStore extends ChangeNotifier {
   /// feeding into offline Codex SQLite / embeddings training builds.
   String exportJson() => const JsonEncoder.withIndent('  ').convert(toSyncJson());
 
+  /// Bidirectionally syncs curation overrides and image/audio/fact verdicts
+  /// with a self-hosted Codex server (`POST <baseUrl>/api/curation`).
+  Future<({bool ok, String message})> syncWithCodexServer(String baseUrl) async {
+    var base = baseUrl.trim();
+    if (base.isEmpty) return (ok: false, message: 'No Codex server URL configured.');
+    if (!base.startsWith('http://') && !base.startsWith('https://')) base = 'http://$base';
+    while (base.endsWith('/')) {
+      base = base.substring(0, base.length - 1);
+    }
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    try {
+      final uri = Uri.parse('$base/api/curation');
+      final req = await client.postUrl(uri);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode(toSyncJson()));
+      final res = await req.close().timeout(const Duration(seconds: 12));
+      final body = await res.transform(utf8.decoder).join();
+      if (res.statusCode != 200) {
+        return (ok: false, message: 'Codex server returned HTTP ${res.statusCode}.');
+      }
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) {
+        return (ok: false, message: 'Unexpected response from Codex server.');
+      }
+      final merged = decoded['merged'];
+      var pulled = false;
+      if (merged is Map) {
+        pulled = mergeFromSyncJson(Map<String, dynamic>.from(merged));
+      }
+      final updatedOnServer = (decoded['updated_species'] as num?)?.toInt() ?? 0;
+      return (
+        ok: true,
+        message: 'Synced with Codex server ($curatedCount species locally'
+            '${updatedOnServer > 0 ? ', $updatedOnServer pushed' : ''}'
+            '${pulled ? ', updates pulled' : ''}).',
+      );
+    } catch (e) {
+      return (ok: false, message: 'Could not reach Codex server: $e');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Map<String, dynamic> toSyncJson() => {
         'version': 1,
         'species': {

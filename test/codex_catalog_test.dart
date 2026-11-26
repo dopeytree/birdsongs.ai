@@ -4,6 +4,7 @@ import 'package:birdsong_app/engine/geo_advisor.dart';
 import 'package:birdsong_app/engine/model_catalog.dart';
 import 'package:birdsong_app/engine/model_manager.dart';
 import 'package:birdsong_app/native/codex_catalog.dart';
+import 'package:birdsong_app/native/plate_library.dart';
 import 'package:birdsong_app/native/species_sort.dart';
 import 'package:birdsong_app/store/detection_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,5 +69,25 @@ void main() {
     expect(formatCompactCount(1240), '1.2k');
     expect(formatCompactCount(10048), '10k');
     expect(formatCompactCount(20100), '20k');
+  });
+
+  test('PlateLibrary.resolveCutoutSlug bridges BirdNET+ V3.0 taxonomy renames to Fugleramme slugs', () {
+    const slugs = {
+      'erithacus-rubecula',
+      'emberiza-schoeniclus',
+      'troglodytes-troglodytes',
+      'setophaga-petechia',
+      'icterus-bullockii',
+      'acanthis-cabaret',
+      'sylvia-communis',
+    };
+    expect(PlateLibrary.resolveCutoutSlug('Erithacus rubecula', slugs, const {}), 'erithacus-rubecula');
+    expect(PlateLibrary.resolveCutoutSlug('Schoeniclus schoeniclus', slugs, const {}), 'emberiza-schoeniclus');
+    expect(PlateLibrary.resolveCutoutSlug('Nannus troglodytes', slugs, const {}), 'troglodytes-troglodytes');
+    expect(PlateLibrary.resolveCutoutSlug('Setophaga aestiva', slugs, const {}), 'setophaga-petechia');
+    expect(PlateLibrary.resolveCutoutSlug('Icterus bullockiorum', slugs, const {}), 'icterus-bullockii');
+    expect(PlateLibrary.resolveCutoutSlug('Acanthis flammea', slugs, const {}), 'acanthis-cabaret');
+    expect(PlateLibrary.resolveCutoutSlug('Curruca communis', slugs, const {}), 'sylvia-communis');
+    expect(PlateLibrary.resolveCutoutSlug('Unknown species', slugs, const {}), isNull);
   });
 }

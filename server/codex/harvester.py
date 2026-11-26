@@ -1,0 +1,754 @@
+"""Polite, resumable 24/7 Codex harvester for Unraid Docker Compose.
+
+Bootstraps the full ~10,048 BirdNET+ species list, ingests Fugleramme's
+manifest + 10,661-species bird_sizes.csv, assigns Tiers 1..4 (UK & Ireland
+first -> Fugleramme 896 -> Global 10K), and harvests:
+  1. Vintage plates (Fugleramme -> Wikimedia Commons categories -> Commons
+     illustration search -> Wikidata P18 -> optional iNaturalist CC photo),
+     generating 160 px WebP thumbnails for 100+ birds/sec Codex streaming.
+  2. GBIF taxonomy, Wikidata wingspan/range/IUCN, and Wikipedia blurbs.
+  3. Up to 2 Apple-playable normalized M4A reference calls (GBIF/Xeno-canto +
+     iNaturalist) via ffmpeg.
+  4. Full structured `harvest_log` diagnostics for every species & error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import httpx
+from PIL import Image
+
+from db import connect, data_dir, init_db, log_harvest, promote_best_plate, utc_now
+
+USER_AGENT = "BirdsongCodexHarvester/0.1 (https://github.com/dopeytree/birdsongs.ai)"
+
+BNL_COMMIT = "02bd0150b66fbf07f6c91d99802975822dd4d9fc"
+SHARED_LABELS_URL = (
+    f"https://raw.githubusercontent.com/birdnet-team/birdnet-live-app/{BNL_COMMIT}"
+    "/assets/models/BirdNET%2B_V3.0_Global_10K_FP16_BNL_Labels.csv"
+)
+UK_LABELS_URL = (
+    "https://huggingface.co/tphakala/BirdNET-Plus-V3.0/resolve/main/"
+    "regional/british-isles/birdnet-plus-v3.0-british-isles-labels-b1.txt"
+)
+FUGLERAMME_BASE = "https://raw.githubusercontent.com/arnegiacomo/fugleramme/main/assets"
+FUG_MANIFEST_URL = f"{FUGLERAMME_BASE}/artwork/classic/manifest.json"
+FUG_ALIASES_URL = f"{FUGLERAMME_BASE}/birdnet_aliases.json"
+FUG_SIZES_URL = f"{FUGLERAMME_BASE}/bird_sizes.csv"
+
+# BirdNET+ V3.0 -> Fugleramme slug bridge (recovering classic European/NA species
+# renamed between BirdNET v2.4 and BirdNET+ V3.0).
+V3_FUG_SYNONYMS: dict[str, str] = {
+    "Schoeniclus schoeniclus": "emberiza-schoeniclus",
+    "Schoeniclus pusillus": "emberiza-pusilla",
+    "Schoeniclus rusticus": "emberiza-rustica",
+    "Schoeniclus aureolus": "emberiza-aureola",
+    "Granativora melanocephala": "emberiza-melanocephala",
+    "Nannus troglodytes": "troglodytes-troglodytes",
+    "Setophaga aestiva": "setophaga-petechia",
+    "Icterus bullockiorum": "icterus-bullockii",
+    "Acanthis flammea": "acanthis-cabaret",
+}
+
+BAD_PLATE_RE = re.compile(
+    r"crossley|\bmap\b|stamp|mural|distribution|taxiderm|kunstformen|jellyfish|medusa|cnidaria|"
+    r"\bskulls?\b|\bskelet|\bcrani|\bteeth\b|\btooth\b|\bbrains?\b|anatom|dissect|\beggs?\b|\bnests?\b|"
+    r"\.svg$|\.ogg$|\.pdf$|\.webm$| & ",
+    re.IGNORECASE,
+)
+
+GOOD_ARTISTS = [
+    (re.compile(r"albin|selby|frivald|bewick|edwards|donovan|lewin|martinet|nederlandsche vogelen", re.I), 100.0),
+    (re.compile(r"keulemans", re.I), 85.0),
+    (re.compile(r"naumann|gould", re.I), 75.0),
+    (re.compile(r"buffon|audubon|lilford|thorburn|jardine|dresser|wolf|fuertes|wilson", re.I), 60.0),
+    (re.compile(r"wellcome|engraving|lithograph|bhl|biodiversity", re.I), 40.0),
+]
+
+FUG_ARTISTS = {
+    "gould": "John Gould",
+    "vonwright": "The von Wright brothers, Svenska Fåglar",
+    "audubon": "John James Audubon",
+    "fuertes": "Louis Agassiz Fuertes",
+    "dresser": "H. E. Dresser, A History of the Birds of Europe",
+    "keulemans": "J. G. Keulemans",
+    "wilson": "Alexander Wilson",
+    "levaillant": "François Levaillant",
+    "swainson": "William Swainson",
+}
+
+
+def slugify(sci: str) -> str:
+    return re.sub(r"\s+", "-", sci.strip().lower())
+
+
+def url_hash(url: str) -> str:
+    return hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
+
+
+def score_plate(title: str, sci: str, common: str, *, wide: bool = False) -> float:
+    t = re.sub(r"^File:", "", title)
+    if BAD_PLATE_RE.search(t):
+        return -1.0
+    low = t.lower()
+    squashed = re.sub(r"[\s_-]", "", low)
+    s = 10.0
+    for pattern, bonus in GOOD_ARTISTS:
+        if pattern.search(t):
+            s += bonus
+            break
+    if re.sub(r"\s+", "", sci.lower()) in squashed:
+        s += 150.0 if wide else 50.0
+    elif common and re.sub(r"[\s_-]", "", common.lower()) in squashed:
+        s += 110.0 if wide else 25.0
+    if re.search(r" (and|et|und) ", low):
+        s -= 35.0
+    return max(0.0, s)
+
+
+def make_client() -> httpx.Client:
+    return httpx.Client(
+        timeout=httpx.Timeout(20.0, connect=10.0),
+        follow_redirects=True,
+        headers={"User-Agent": USER_AGENT},
+    )
+
+
+def bootstrap_catalog(root: Path, client: httpx.Client) -> dict[str, Any]:
+    """Loads BirdNET+ 10K species, UK Tier-1 list, Fugleramme manifest & 10,661 body masses."""
+    init_db(root)
+    print("[bootstrap] Downloading BirdNET+ 10K labels, UK list, Fugleramme manifest & bird_sizes.csv...")
+
+    labels_txt = client.get(SHARED_LABELS_URL).text
+    uk_scis: set[str] = set()
+    try:
+        uk_txt = client.get(UK_LABELS_URL).text
+        for line in uk_txt.splitlines():
+            line = line.strip()
+            if "_" in line:
+                uk_scis.add(line.split("_", 1)[0].strip())
+    except Exception as e:
+        print(f"[bootstrap] UK list skipped: {e}")
+
+    fug_manifest: dict[str, Any] = {}
+    fug_aliases: dict[str, str] = {}
+    masses: dict[str, float] = {}
+    try:
+        fug_manifest = client.get(FUG_MANIFEST_URL).json()
+        fug_aliases = client.get(FUG_ALIASES_URL).json()
+        sizes_txt = client.get(FUG_SIZES_URL).text
+        for row in csv.DictReader(io.StringIO(sizes_txt)):
+            sci = (row.get("scientific_name") or "").strip()
+            mg = row.get("mass_g")
+            if sci and mg:
+                try:
+                    masses[sci] = float(mg)
+                except ValueError:
+                    pass
+    except Exception as e:
+        print(f"[bootstrap] Fugleramme metadata warning: {e}")
+
+    # Index Fugleramme manifest files by slug
+    fug_by_slug: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    for key, info in fug_manifest.items():
+        m = re.match(r"^birds/(.+?)(?:-(\d+))?\.(webp|png)$", key)
+        if m:
+            fug_by_slug.setdefault(m.group(1), []).append((key, info if isinstance(info, dict) else {}))
+
+    now = utc_now()
+    inserted = 0
+    fug_linked = 0
+
+    with connect(root) as conn:
+        reader = csv.DictReader(io.StringIO(labels_txt), delimiter=";")
+        for row in reader:
+            sci = (row.get("sci_name") or "").strip()
+            common = (row.get("com_name") or "").strip() or sci
+            cls = (row.get("class") or "Aves").strip()
+            if not sci or " " not in sci or cls.lower() in ("anthropogenic", "geophony", "music", "human/noise"):
+                continue
+
+            sl = slugify(sci)
+            fug_entries = fug_by_slug.get(sl)
+            if not fug_entries and sci in fug_aliases:
+                fug_entries = fug_by_slug.get(slugify(fug_aliases[sci]))
+            if not fug_entries and sci in V3_FUG_SYNONYMS:
+                fug_entries = fug_by_slug.get(V3_FUG_SYNONYMS[sci])
+
+            if sci in uk_scis:
+                tier = 1
+            elif fug_entries:
+                tier = 2
+            elif cls == "Aves":
+                tier = 3
+            else:
+                tier = 4
+
+            mass_g = masses.get(sci)
+            conn.execute(
+                """
+                INSERT INTO species(sci, common, taxon_class, tier, mass_g, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(sci) DO UPDATE SET
+                  common = excluded.common,
+                  taxon_class = excluded.taxon_class,
+                  tier = MIN(species.tier, excluded.tier),
+                  mass_g = COALESCE(species.mass_g, excluded.mass_g)
+                """,
+                (sci, common, cls, tier, mass_g, now),
+            )
+            inserted += 1
+
+            if fug_entries:
+                for idx, (fkey, finfo) in enumerate(sorted(fug_entries, key=lambda x: len(x[0]))):
+                    url = f"{FUGLERAMME_BASE}/artwork/classic/{fkey}"
+                    src_code = finfo.get("source") or ""
+                    artist = FUG_ARTISTS.get(src_code, src_code.title() if src_code else "Fugleramme")
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO plates(
+                          sci, url, source, kind, artist, license, page_url, auto_score, created_at
+                        ) VALUES (?, ?, 'fugleramme', 'cutout', ?, 'CC BY-SA 4.0', ?, ?, ?)
+                        """,
+                        (sci, url, artist, finfo.get("url"), 500.0 - idx, now),
+                    )
+                promote_best_plate(conn, sci)
+                fug_linked += 1
+
+    print(f"[bootstrap] Indexed {inserted} species (UK Tier 1: {len(uk_scis)}, Fugleramme linked: {fug_linked}, AVONET masses: {len(masses)}).")
+    return {"species": inserted, "uk": len(uk_scis), "fugleramme": fug_linked, "masses": len(masses)}
+
+
+def save_image_and_thumb(root: Path, sci: str, url: str, raw: bytes) -> tuple[str, str]:
+    h = url_hash(url)
+    sl = slugify(sci)
+    img = Image.open(io.BytesIO(raw))
+    if img.mode not in ("RGBA", "RGB"):
+        img = img.convert("RGBA")
+
+    # Full plate (capped at 1200 px long edge WebP lossless/high-quality for crisp zoom)
+    full_img = img.copy()
+    full_img.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+    plate_rel = f"plates/{sl}_{h}.webp"
+    full_img.save(root / plate_rel, format="WEBP", quality=88, method=4)
+
+    # 160 px WebP thumbnail (~3-6 KB each -> 100+ images/sec Codex wall!)
+    thumb_img = img.copy()
+    thumb_img.thumbnail((160, 160), Image.Resampling.LANCZOS)
+    thumb_rel = f"thumbs/{sl}_{h}.webp"
+    thumb_img.save(root / thumb_rel, format="WEBP", quality=78, method=4)
+    return plate_rel, thumb_rel
+
+
+def harvest_plates_for(
+    conn,
+    client: httpx.Client,
+    root: Path,
+    sci: str,
+    common: str,
+    *,
+    allow_photo: bool,
+    delay: float,
+) -> None:
+    # 1. Check if we already have an accepted plate candidate (e.g. Fugleramme)
+    existing = conn.execute(
+        "SELECT * FROM plates WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong' ORDER BY is_primary DESC, auto_score DESC",
+        (sci,),
+    ).fetchall()
+
+    # If no vintage candidates yet, search Wikimedia Commons categories -> Commons search -> iNaturalist photo
+    if not existing:
+        found: list[tuple[float, str, str, str, str, str | None]] = []
+
+        # 1a. Wikimedia Commons illustrations category (species, then genus)
+        genus = sci.split()[0]
+        for target_name, wide in [(sci, False), (genus, True)]:
+            for cat in (f"{target_name} (illustrations)", f"{target_name} illustrations"):
+                try:
+                    time.sleep(delay)
+                    r = client.get(
+                        "https://commons.wikimedia.org/w/api.php",
+                        params={
+                            "format": "json",
+                            "action": "query",
+                            "generator": "categorymembers",
+                            "gcmtype": "file",
+                            "gcmlimit": "30",
+                            "prop": "imageinfo",
+                            "iiprop": "url|size|mime",
+                            "iiurlwidth": "800",
+                            "gcmtitle": f"Category:{cat}",
+                        },
+                    )
+                    if r.status_code == 429:
+                        log_harvest(conn, sci, "plate_commons_cat", "rate_limited", http_status=429, detail=cat)
+                        time.sleep(5.0)
+                        continue
+                    if r.status_code != 200:
+                        continue
+                    pages = (r.json().get("query") or {}).get("pages") or {}
+                    for p in pages.values():
+                        ii = (p.get("imageinfo") or [None])[0]
+                        if not isinstance(ii, dict):
+                            continue
+                        if not re.match(r"^image/(jpeg|png|tiff)$", ii.get("mime") or ""):
+                            continue
+                        if (ii.get("width") or 0) < 350 or not ii.get("thumburl"):
+                            continue
+                        title = re.sub(r"^File:", "", p.get("title") or "")
+                        sc = score_plate(title, sci, common, wide=wide)
+                        if sc < 0:
+                            continue
+                        found.append((sc, ii["thumburl"], "commons_cat", "illustration", title.rsplit(".", 1)[0], ii.get("descriptionurl")))
+                    if found:
+                        break
+                except Exception as e:
+                    log_harvest(conn, sci, "plate_commons_cat", "error", detail=f"{cat}: {e}")
+            if found:
+                break
+
+        # 1b. Broader Wikimedia Commons illustration search (catches plates not placed in an illustrations subcategory)
+        if not found:
+            try:
+                time.sleep(delay)
+                r = client.get(
+                    "https://commons.wikimedia.org/w/api.php",
+                    params={
+                        "format": "json",
+                        "action": "query",
+                        "generator": "search",
+                        "gsrnamespace": "6",
+                        "gsrlimit": "15",
+                        "gsrsearch": f'"{sci}" (illustration OR plate OR lithograph OR Gould OR Keulemans OR Naumann OR Audubon OR BHL)',
+                        "prop": "imageinfo",
+                        "iiprop": "url|size|mime",
+                        "iiurlwidth": "800",
+                    },
+                )
+                if r.status_code == 200:
+                    pages = (r.json().get("query") or {}).get("pages") or {}
+                    for p in pages.values():
+                        ii = (p.get("imageinfo") or [None])[0]
+                        if not isinstance(ii, dict):
+                            continue
+                        if not re.match(r"^image/(jpeg|png|tiff)$", ii.get("mime") or ""):
+                            continue
+                        if (ii.get("width") or 0) < 350 or not ii.get("thumburl"):
+                            continue
+                        title = re.sub(r"^File:", "", p.get("title") or "")
+                        sc = score_plate(title, sci, common, wide=False)
+                        if sc >= 25:
+                            found.append((sc, ii["thumburl"], "commons_search", "illustration", title.rsplit(".", 1)[0], ii.get("descriptionurl")))
+            except Exception as e:
+                log_harvest(conn, sci, "plate_commons_search", "error", detail=str(e))
+
+        # 1c. Clearly-tagged CC photo fallback from iNaturalist (only when no vintage plate was found)
+        if not found and allow_photo:
+            try:
+                time.sleep(delay)
+                r = client.get(
+                    "https://api.inaturalist.org/v1/taxa",
+                    params={"q": sci, "rank": "species", "per_page": "3"},
+                )
+                if r.status_code == 200:
+                    for tx in r.json().get("results") or []:
+                        if (tx.get("name") or "").lower() != sci.lower():
+                            continue
+                        dp = tx.get("default_photo") or {}
+                        u = dp.get("medium_url") or dp.get("url")
+                        if u and dp.get("license_code"):
+                            found.append((5.0, u, "inat_photo", "photo", dp.get("attribution") or "iNaturalist", tx.get("wikipedia_url")))
+                            break
+            except Exception as e:
+                log_harvest(conn, sci, "plate_inat_photo", "error", detail=str(e))
+
+        found.sort(key=lambda x: -x[0])
+        now = utc_now()
+        for sc, url, source, kind, artist, page in found[:6]:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO plates(sci, url, source, kind, artist, license, page_url, auto_score, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (sci, url, source, kind, artist, "Open / CC", page, sc, now),
+            )
+        if not found:
+            log_harvest(conn, sci, "plate", "missing", detail="No Fugleramme, Commons illustration, or photo found")
+        else:
+            log_harvest(conn, sci, "plate", "discovered", detail=f"{len(found)} candidates via {found[0][2]}")
+
+    # 2. Download & thumbnail the primary plate if not cached locally yet
+    best = promote_best_plate(conn, sci)
+    if best and (not best["local_path"] or not (root / best["local_path"]).exists()):
+        try:
+            time.sleep(delay * 0.5)
+            resp = client.get(best["url"])
+            if resp.status_code == 200 and resp.content:
+                plate_rel, thumb_rel = save_image_and_thumb(root, sci, best["url"], resp.content)
+                conn.execute(
+                    "UPDATE plates SET local_path = ?, thumb_path = ? WHERE id = ?",
+                    (plate_rel, thumb_rel, best["id"]),
+                )
+                log_harvest(conn, sci, "plate_download", "ok", http_status=200, detail=best["source"])
+            else:
+                log_harvest(conn, sci, "plate_download", "http_error", http_status=resp.status_code, detail=best["url"])
+        except Exception as e:
+            log_harvest(conn, sci, "plate_download", "error", detail=f"{best['url']}: {e}")
+
+
+def harvest_traits_and_blurb(conn, client: httpx.Client, sci: str, *, delay: float) -> int | None:
+    row = conn.execute("SELECT gbif_key, family, order_name, blurb FROM species WHERE sci = ?", (sci,)).fetchone()
+    gbif_key = row["gbif_key"] if row else None
+    family = row["family"] if row else None
+    order_name = row["order_name"] if row else None
+    blurb = row["blurb"] if row else None
+    blurb_url = None
+
+    if gbif_key is None or not family:
+        try:
+            time.sleep(delay * 0.5)
+            r = client.get("https://api.gbif.org/v1/species/match", params={"name": sci, "kingdom": "Animalia"})
+            if r.status_code == 200:
+                j = r.json()
+                if j.get("matchType") not in (None, "NONE"):
+                    gbif_key = j.get("speciesKey") or j.get("acceptedUsageKey") or j.get("usageKey")
+                    family = j.get("family") or family
+                    order_name = j.get("order") or order_name
+        except Exception as e:
+            log_harvest(conn, sci, "gbif", "error", detail=str(e))
+
+    if not blurb:
+        try:
+            time.sleep(delay * 0.5)
+            r = client.get(f"https://en.wikipedia.org/api/rest_v1/page/summary/{sci.replace(' ', '_')}?redirect=true")
+            if r.status_code == 200:
+                j = r.json()
+                if j.get("type") != "disambiguation" and j.get("extract"):
+                    blurb = j["extract"].strip()
+                    blurb_url = ((j.get("content_urls") or {}).get("desktop") or {}).get("page")
+        except Exception as e:
+            log_harvest(conn, sci, "wiki", "error", detail=str(e))
+
+    status = "complete" if (family and blurb) else ("partial" if (family or blurb) else "missing")
+    conn.execute(
+        """
+        UPDATE species SET
+          gbif_key = COALESCE(?, gbif_key),
+          family = COALESCE(?, family),
+          order_name = COALESCE(?, order_name),
+          blurb = COALESCE(?, blurb),
+          blurb_url = COALESCE(?, blurb_url),
+          traits_status = ?,
+          updated_at = ?
+        WHERE sci = ?
+        """,
+        (gbif_key, family, order_name, blurb, blurb_url, status, utc_now(), sci),
+    )
+    return gbif_key
+
+
+def transcode_audio_m4a(src_bytes: bytes, dest: Path) -> bool:
+    tmp_in = dest.with_suffix(".src")
+    tmp_out = dest.with_suffix(".tmp.m4a")
+    try:
+        tmp_in.write_bytes(src_bytes)
+        res = subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-i",
+                str(tmp_in),
+                "-t",
+                "12",
+                "-af",
+                "loudnorm=I=-16:TP=-1.5:LRA=11",
+                "-ac",
+                "1",
+                "-ar",
+                "32000",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "64k",
+                str(tmp_out),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+        if res.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1024:
+            tmp_out.replace(dest)
+            return True
+        return False
+    except Exception:
+        return False
+    finally:
+        tmp_in.unlink(missing_ok=True)
+        tmp_out.unlink(missing_ok=True)
+
+
+def harvest_audio_for(
+    conn,
+    client: httpx.Client,
+    root: Path,
+    sci: str,
+    gbif_key: int | None,
+    *,
+    download_audio: bool,
+    delay: float,
+) -> None:
+    existing_count = conn.execute(
+        "SELECT COUNT(*) FROM audio_clips WHERE sci = ? AND COALESCE(human_verdict, '') != 'wrong'", (sci,)
+    ).fetchone()[0]
+    if existing_count >= 2:
+        conn.execute("UPDATE species SET audio_status = '2_clips' WHERE sci = ?", (sci,))
+        return
+
+    clips: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    if gbif_key:
+        try:
+            time.sleep(delay * 0.5)
+            r = client.get(
+                "https://api.gbif.org/v1/occurrence/search",
+                params={"taxonKey": str(gbif_key), "mediaType": "Sound", "limit": "20"},
+            )
+            if r.status_code == 200:
+                for item in r.json().get("results") or []:
+                    remarks = f"{item.get('occurrenceRemarks') or ''} {item.get('behavior') or ''}".lower()
+                    label = "Song" if "song" in remarks else ("Call" if "call" in remarks else "Recording")
+                    for m in item.get("media") or []:
+                        url = (m.get("identifier") or "").strip()
+                        mime = (m.get("format") or "").lower()
+                        if not url.startswith("http") or url in seen:
+                            continue
+                        if any(x in url.lower() or x in mime for x in (".ogg", ".opus", ".flac", "ogg", "opus")):
+                            continue
+                        seen.add(url)
+                        clips.append(
+                            {
+                                "url": url,
+                                "label": label,
+                                "source": "Xeno-canto" if "xeno-canto" in url else "GBIF",
+                                "recordist": (m.get("creator") or item.get("recordedBy") or "").strip(),
+                                "location": (item.get("country") or "").strip(),
+                                "license": (m.get("license") or item.get("license") or "").strip(),
+                                "page_url": m.get("references") or item.get("references"),
+                            }
+                        )
+        except Exception as e:
+            log_harvest(conn, sci, "audio_gbif", "error", detail=str(e))
+
+    if len(clips) < 2:
+        try:
+            time.sleep(delay * 0.5)
+            r = client.get(
+                "https://api.inaturalist.org/v1/observations",
+                params={"taxon_name": sci, "sounds": "true", "quality_grade": "research", "per_page": "8"},
+            )
+            if r.status_code == 200:
+                for obs in r.json().get("results") or []:
+                    for s in obs.get("sounds") or []:
+                        url = (s.get("file_url") or "").strip()
+                        if not url.startswith("http") or url in seen:
+                            continue
+                        if any(x in url.lower() for x in (".ogg", ".opus", ".flac")):
+                            continue
+                        seen.add(url)
+                        clips.append(
+                            {
+                                "url": url,
+                                "label": "Song" if "song" in (obs.get("description") or "").lower() else "Call",
+                                "source": "iNaturalist",
+                                "recordist": ((obs.get("user") or {}).get("name") or "").strip(),
+                                "location": (obs.get("place_guess") or "").strip(),
+                                "license": (s.get("license_code") or "").strip(),
+                                "page_url": obs.get("uri"),
+                            }
+                        )
+        except Exception as e:
+            log_harvest(conn, sci, "audio_inat", "error", detail=str(e))
+
+    # Pick up to 2 diverse clips (Song + Call when available)
+    chosen: list[dict[str, Any]] = []
+    for want in ("Song", "Call"):
+        for c in clips:
+            if c["label"] == want and c not in chosen:
+                chosen.append(c)
+                break
+    for c in clips:
+        if len(chosen) >= 2:
+            break
+        if c not in chosen:
+            chosen.append(c)
+
+    now = utc_now()
+    saved_n = 0
+    for c in chosen:
+        local_rel = None
+        if download_audio:
+            dest = root / "audio" / f"{slugify(sci)}_{url_hash(c['url'])}.m4a"
+            if dest.exists() and dest.stat().st_size > 1024:
+                local_rel = f"audio/{dest.name}"
+            else:
+                try:
+                    time.sleep(delay * 0.5)
+                    resp = client.get(c["url"])
+                    if resp.status_code == 200 and resp.content and transcode_audio_m4a(resp.content, dest):
+                        local_rel = f"audio/{dest.name}"
+                except Exception as e:
+                    log_harvest(conn, sci, "audio_download", "error", detail=f"{c['url']}: {e}")
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO audio_clips(
+              sci, url, label, source, recordist, location, license, page_url, local_path, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                sci,
+                c["url"],
+                c["label"],
+                c["source"],
+                c["recordist"],
+                c["location"],
+                c["license"],
+                c["page_url"],
+                local_rel,
+                now,
+            ),
+        )
+        saved_n += 1
+
+    st = "2_clips" if saved_n >= 2 else ("1_clip" if saved_n == 1 else "missing")
+    conn.execute("UPDATE species SET audio_status = ?, updated_at = ? WHERE sci = ?", (st, now, sci))
+
+
+def harvest_one(
+    root: Path,
+    client: httpx.Client,
+    sci: str,
+    common: str,
+    *,
+    allow_photo: bool,
+    download_audio: bool,
+    delay: float,
+) -> None:
+    with connect(root) as conn:
+        harvest_plates_for(conn, client, root, sci, common, allow_photo=allow_photo, delay=delay)
+        gbif_key = harvest_traits_and_blurb(conn, client, sci, delay=delay)
+        harvest_audio_for(conn, client, root, sci, gbif_key, download_audio=download_audio, delay=delay)
+        conn.execute("UPDATE species SET harvested_at = ? WHERE sci = ?", (utc_now(), sci))
+
+
+def run_batch(
+    root: Path,
+    *,
+    max_tier: int,
+    limit: int,
+    allow_photo: bool,
+    download_audio: bool,
+    delay: float,
+    only_species: str | None = None,
+) -> int:
+    with make_client() as client:
+        with connect(root) as conn:
+            total = conn.execute("SELECT COUNT(*) FROM species").fetchone()[0]
+        if total == 0:
+            bootstrap_catalog(root, client)
+
+        with connect(root) as conn:
+            if only_species:
+                todo = conn.execute(
+                    "SELECT sci, common, tier FROM species WHERE sci = ? OR lower(common) = lower(?)",
+                    (only_species, only_species),
+                ).fetchall()
+            else:
+                todo = conn.execute(
+                    """
+                    SELECT sci, common, tier FROM species
+                    WHERE tier <= ? AND harvested_at IS NULL
+                    ORDER BY tier ASC, common ASC
+                    LIMIT ?
+                    """,
+                    (max_tier, limit),
+                ).fetchall()
+
+        done = 0
+        for row in todo:
+            sci, common, tier = row["sci"], row["common"], row["tier"]
+            print(f"[harvest T{tier}] {common} ({sci})...", flush=True)
+            harvest_one(
+                root,
+                client,
+                sci,
+                common,
+                allow_photo=allow_photo,
+                download_audio=download_audio,
+                delay=delay,
+            )
+            done += 1
+        return done
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="birdsongs.ai Unraid Codex Harvester")
+    parser.add_argument("--bootstrap-only", action="store_true", help="Only load labels/Fugleramme/masses and exit")
+    parser.add_argument("--daemon", action="store_true", help="Run continuously, harvesting pending species by Tier")
+    parser.add_argument("--tier", type=int, default=int(os.environ.get("HARVEST_MAX_TIER", "4")))
+    parser.add_argument("--limit", type=int, default=25)
+    parser.add_argument("--species", type=str, default=None, help="Harvest one specific species")
+    args = parser.parse_args()
+
+    root = data_dir()
+    init_db(root)
+    allow_photo = os.environ.get("ALLOW_PHOTO_FALLBACK", "true").lower() in ("1", "true", "yes")
+    download_audio = os.environ.get("DOWNLOAD_AUDIO", "true").lower() in ("1", "true", "yes")
+    delay = float(os.environ.get("REQUEST_DELAY_SEC", "0.75"))
+
+    if args.bootstrap_only:
+        with make_client() as client:
+            bootstrap_catalog(root, client)
+        return
+
+    if args.daemon:
+        print(f"[harvester] Daemon started (max_tier={args.tier}, allow_photo={allow_photo}, delay={delay}s)")
+        while True:
+            n = run_batch(
+                root,
+                max_tier=args.tier,
+                limit=20,
+                allow_photo=allow_photo,
+                download_audio=download_audio,
+                delay=delay,
+            )
+            if n == 0:
+                print("[harvester] All species up to tier harvested. Sleeping 15 minutes...", flush=True)
+                time.sleep(900)
+    else:
+        n = run_batch(
+            root,
+            max_tier=args.tier,
+            limit=args.limit,
+            allow_photo=allow_photo,
+            download_audio=download_audio,
+            delay=delay,
+            only_species=args.species,
+        )
+        print(f"[harvester] Finished batch ({n} species).")
+
+
+if __name__ == "__main__":
+    main()

@@ -113,6 +113,11 @@ class Settings extends ChangeNotifier {
   /// or 'wav' (uncompressed PCM .wav).
   String clipFormat = 'aac';
 
+  /// Optional LAN / Unraid Codex server URL (e.g. `http://192.168.1.50:8090`).
+  /// When set, the app checks this server first for cached plates & thumbnails
+  /// and can bidirectionally sync curation verdicts with its Review UI.
+  String codexServerUrl = '';
+
   /// Sync sessions, recordings, plate choices, preferences and logs via iCloud
   /// Drive on Apple devices (enabled by default on iOS and macOS).
   bool icloudSync = Platform.isIOS || Platform.isMacOS;
@@ -381,6 +386,7 @@ class Settings extends ChangeNotifier {
     hopSeconds = (j['hopSeconds'] as num?)?.toDouble() ?? hopSeconds;
     micSource = j['micSource'] == 'headset' ? 'headset' : 'phone';
     clipFormat = j['clipFormat'] == 'wav' ? 'wav' : 'aac';
+    codexServerUrl = ((j['codexServerUrl'] as String?) ?? codexServerUrl).trim();
     icloudSync = (j['icloudSync'] as bool?) ?? icloudSync;
     final syncedAt = j['syncUpdatedAt'];
     if (syncedAt is num && syncedAt.isFinite) syncUpdatedAt = math.max(0, syncedAt.toInt());
@@ -542,6 +548,7 @@ class Settings extends ChangeNotifier {
         'hopSeconds': hopSeconds,
         'micSource': micSource,
         'clipFormat': clipFormat,
+        'codexServerUrl': codexServerUrl,
         'icloudSync': icloudSync,
         'syncUpdatedAt': syncUpdatedAt,
         'repeatSeconds': repeatSeconds,
@@ -608,6 +615,7 @@ class Settings extends ChangeNotifier {
         'threshold': threshold,
         'hopSeconds': hopSeconds,
         'clipFormat': clipFormat,
+        'codexServerUrl': codexServerUrl,
         'repeatSeconds': repeatSeconds,
         'animalsOnly': animalsOnly,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
@@ -679,6 +687,9 @@ class Settings extends ChangeNotifier {
       hopSeconds = (remote['hopSeconds'] as num?)?.toDouble() ?? hopSeconds;
       if (remote['clipFormat'] == 'wav' || remote['clipFormat'] == 'aac') {
         clipFormat = remote['clipFormat'] as String;
+      }
+      if (remote['codexServerUrl'] is String) {
+        codexServerUrl = (remote['codexServerUrl'] as String).trim();
       }
       repeatSeconds = (remote['repeatSeconds'] as num?)?.toDouble() ?? repeatSeconds;
       animalsOnly = (remote['animalsOnly'] as bool?) ?? animalsOnly;
@@ -787,6 +798,17 @@ class Settings extends ChangeNotifier {
   /// BirdNET-Go address without a trailing slash, with http:// if missing.
   String get birdnetBase {
     var u = birdnetUrl.trim();
+    if (u.isEmpty) return '';
+    if (!u.startsWith('http://') && !u.startsWith('https://')) u = 'http://$u';
+    while (u.endsWith('/')) {
+      u = u.substring(0, u.length - 1);
+    }
+    return u;
+  }
+
+  /// Self-hosted Codex server address without a trailing slash, with http:// if missing.
+  String get codexServerBase {
+    var u = codexServerUrl.trim();
     if (u.isEmpty) return '';
     if (!u.startsWith('http://') && !u.startsWith('https://')) u = 'http://$u';
     while (u.endsWith('/')) {

@@ -557,13 +557,27 @@ class _CodexScreenState extends State<CodexScreen> {
                                       onOpenCard: _openCard,
                                     ),
                     ),
-                    // Top-right quick zoom + close controls (auto-inverting over art)
+                    // Top-right quick diagnostics, curation export, and close controls
                     Positioned(
                       top: cornerTop,
                       right: cornerRight,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          if (widget.lib.diagnostics.isNotEmpty)
+                            IconButton(
+                              constraints: const BoxConstraints.tightFor(width: 34, height: 36),
+                              padding: EdgeInsets.zero,
+                              iconSize: 19,
+                              tooltip: 'Plate lookup diagnostics (${widget.lib.diagnostics.length})',
+                              icon: const AdaptiveContrast(
+                                child: Icon(Symbols.receipt_long, color: adaptiveInkSource),
+                              ),
+                              onPressed: () {
+                                hapticTap();
+                                _showDiagnosticsDialog();
+                              },
+                            ),
                           if (app.curation.curatedCount > 0)
                             Builder(
                               builder: (bc) => IconButton(
@@ -627,7 +641,10 @@ class _CodexScreenState extends State<CodexScreen> {
                     Positioned(
                       left: cornerLeft,
                       top: cornerTop,
-                      right: cornerRight + (app.curation.curatedCount > 0 ? 84 : 50),
+                      right: cornerRight +
+                          50 +
+                          (app.curation.curatedCount > 0 ? 36 : 0) +
+                          (widget.lib.diagnostics.isNotEmpty ? 36 : 0),
                       child: SpeciesSortBar(
                         open: _filterOpen,
                         sortKey: _sortKey,
@@ -668,6 +685,105 @@ class _CodexScreenState extends State<CodexScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Future<void> _showDiagnosticsDialog() async {
+    final logs = widget.lib.diagnostics;
+    final counts = <String, int>{};
+    for (final d in logs) {
+      counts[d.outcome] = (counts[d.outcome] ?? 0) + 1;
+    }
+    final failures = logs
+        .where((d) => const {'commons_empty', 'http_429', 'rejected', 'error'}.contains(d.outcome))
+        .toList();
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        backgroundColor: paper,
+        title: const Text('Plate lookup diagnostics'),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final e in counts.entries)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: paperDeep.withValues(alpha: 0.6),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${e.key}: ${e.value}',
+                        style: const TextStyle(fontSize: 12, color: ink),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                failures.isEmpty
+                    ? 'No missing plates or network errors recorded this session.'
+                    : 'Recent missing / rate-limited plates (${failures.length}):',
+                style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13.5, color: sepia),
+              ),
+              if (failures.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 240),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: paperDeep.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: failures.length,
+                    itemBuilder: (_, idx) {
+                      final d = failures[idx];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(
+                          '[${d.outcome}] ${d.sci}${d.detail.isEmpty ? '' : ' — ${d.detail}'}',
+                          style: const TextStyle(fontFamily: 'Menlo', fontSize: 11, color: ink),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          if (logs.isNotEmpty)
+            TextButton(
+              onPressed: () async {
+                final text = [
+                  for (final d in logs)
+                    '${d.at.toIso8601String()} [${d.outcome}] ${d.sci}${d.detail.isEmpty ? '' : ' — ${d.detail}'}',
+                ].join('\n');
+                await Clipboard.setData(ClipboardData(text: text));
+                if (c.mounted) {
+                  ScaffoldMessenger.of(c).showSnackBar(
+                    const SnackBar(content: Text('Copied plate diagnostics to clipboard.')),
+                  );
+                }
+              },
+              child: const Text('Copy log'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(c).pop(),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }

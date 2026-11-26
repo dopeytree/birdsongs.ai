@@ -341,8 +341,10 @@ class _NativePlateState extends State<NativePlate> {
     super.initState();
     _seenPlateChoicesRev = app.icloud.plateChoicesRevision;
     app.icloud.addListener(_onIcloudChanged);
+    app.settings.addListener(_onSettingsChanged);
     PlateLibrary.open(dataDir: app.dataDir).then((lib) {
       lib.curation = app.curation;
+      lib.codexServerUrl = app.settings.codexServerBase;
       if (mounted) {
         setState(() => _lib = lib);
       } else {
@@ -382,9 +384,26 @@ class _NativePlateState extends State<NativePlate> {
     });
   }
 
+  void _onSettingsChanged() {
+    final lib = _lib;
+    if (lib == null) return;
+    final nextUrl = app.settings.codexServerBase;
+    if (lib.codexServerUrl != nextUrl) {
+      lib.codexServerUrl = nextUrl;
+      if (mounted) {
+        setState(() {
+          _round++;
+          _art.clear();
+          _asking.clear();
+        });
+      }
+    }
+  }
+
   @override
   void dispose() {
     app.icloud.removeListener(_onIcloudChanged);
+    app.settings.removeListener(_onSettingsChanged);
     _landmarks.dispose();
     _noteTimer?.cancel();
     _feed?.dispose();

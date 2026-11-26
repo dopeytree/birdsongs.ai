@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>birdsongs.ai — Codex Review & Diagnostics</title>
+<style>
+  :root {
+    --paper: #EEE5CE;
+    --paper-deep: #E2D5B7;
+    --ink: #2A241C;
+    --sepia: #6B5338;
+    --rule: #BCAB86;
+    --madder: #8C3B2A;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--paper); color: var(--ink);
+    font-family: Georgia, "Times New Roman", serif; line-height: 1.45;
+  }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+    padding: 14px 20px; border-bottom: 1px solid var(--rule);
+    background: rgba(238,229,206,.92); position: sticky; top: 0; z-index: 10;
+  }
+  h1 { margin: 0; font-size: 20px; font-weight: 400; letter-spacing: .5px; }
+  .caps { font-variant: small-caps; letter-spacing: .8px; font-size: 13px; }
+  .pill {
+    border: none; border-radius: 11px; padding: 6px 11px; cursor: pointer;
+    background: var(--paper-deep); color: var(--ink); font: inherit; font-size: 13px;
+  }
+  .pill:hover { filter: brightness(.95); }
+  .pill.active, .pill.primary { background: var(--ink); color: var(--paper); }
+  .pill.danger { color: var(--madder); }
+  .pill.ok { background: #3B5B3B; color: var(--paper); }
+  .spacer { flex: 1; }
+  .stats { display: flex; gap: 10px; flex-wrap: wrap; padding: 10px 20px; border-bottom: 1px solid var(--rule); font-size: 13px; color: var(--sepia); }
+  .stat-card { background: rgba(226,213,183,.5); padding: 6px 10px; border-radius: 10px; }
+  main { max-width: 1080px; margin: 20px auto; padding: 0 20px 60px; }
+  .grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 28px; align-items: start; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .plate-box {
+    background: rgba(226,213,183,.35); border-radius: 16px; padding: 18px;
+    text-align: center; min-height: 300px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 12px;
+  }
+  .plate-box img { max-width: 100%; max-height: 440px; object-fit: contain; mix-blend-mode: multiply; }
+  .alts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .alt {
+    width: 74px; height: 92px; padding: 3px; border-radius: 8px; cursor: pointer;
+    background: var(--paper-deep); border: 2px solid transparent; position: relative;
+  }
+  .alt.primary { border-color: var(--madder); }
+  .alt.wrong { opacity: .35; }
+  .alt img { width: 100%; height: 100%; object-fit: contain; }
+  label { display: block; font-size: 11.5px; color: var(--sepia); text-transform: uppercase; letter-spacing: .6px; margin-top: 10px; }
+  input, textarea, select {
+    width: 100%; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--rule);
+    background: rgba(255,255,255,.45); color: var(--ink); font: inherit; font-size: 14px;
+  }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row > * { flex: 1; }
+  .audio-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--rule); font-size: 13.5px; }
+  .kbd { font-family: monospace; font-size: 11px; background: var(--paper-deep); padding: 1px 5px; border-radius: 4px; }
+  .log-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .log-table th, .log-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); }
+  .badge { font-size: 11px; padding: 2px 7px; border-radius: 8px; background: var(--paper-deep); }
+  .badge.madder { background: var(--madder); color: var(--paper); }
+</style>
+</head>
+<body>
+<header>
+  <h1>birdsongs.ai <span class="caps" style="color:var(--sepia)">Codex Review</span></h1>
+  <select id="tier" class="pill" style="width:auto">
+    <option value="1">Tier 1 · UK &amp; Life List</option>
+    <option value="2">Tier 2 · Fugleramme 896</option>
+    <option value="3">Tier 3 · Global Birds</option>
+    <option value="">All Tiers</option>
+  </select>
+  <select id="filter" class="pill" style="width:auto">
+    <option value="unreviewed">Unreviewed</option>
+    <option value="missing">Missing plate</option>
+    <option value="flagged">Flagged</option>
+    <option value="verified">Verified</option>
+    <option value="all">All</option>
+  </select>
+  <input id="search" placeholder="Search species…" style="width:180px" />
+  <div class="spacer"></div>
+  <button class="pill" onclick="toggleLogs()">Diagnostics Log</button>
+  <a class="pill" href="/pack/codex.sqlite.gz" style="text-decoration:none">Download SQLite Pack</a>
+</header>
+
+<div id="stats" class="stats">Loading Codex stats…</div>
+
+<main id="review-pane">
+  <div id="empty" style="display:none;text-align:center;padding:48px;font-style:italic;color:var(--sepia)">
+    No species in this queue. Try switching Tier or filter above.
+  </div>
+  <div id="card" class="grid" style="display:none">
+    <div>
+      <div class="plate-box">
+        <img id="plate-img" alt="" />
+        <div id="plate-empty" style="display:none;font-style:italic;color:var(--sepia)">No image cached for this species yet.</div>
+        <div id="plate-meta" style="font-size:12px;color:var(--sepia)"></div>
+        <div class="row" style="justify-content:center;flex:none">
+          <button class="pill ok" onclick="ratePlate('correct')">✓ Correct image</button>
+          <button class="pill danger" onclick="ratePlate('wrong')">✕ Wrong image <span class="kbd">X</span></button>
+        </div>
+      </div>
+      <div id="alts" class="alts"></div>
+      <div id="audio-box" style="margin-top:16px"></div>
+    </div>
+
+    <div>
+      <div class="row" style="align-items:baseline">
+        <div style="flex:3">
+          <div id="sp-common" style="font-size:28px;line-height:1.1"></div>
+          <div id="sp-sci" style="font-style:italic;color:var(--sepia);font-size:16px;margin-top:3px"></div>
+        </div>
+        <div style="flex:none;text-align:right">
+          <span id="queue-pos" class="badge"></span>
+          <span id="sp-status" class="badge"></span>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:14px">
+        <button class="pill ok" onclick="saveAndNext('verified')">✓ Verify &amp; Next <span class="kbd">Enter</span></button>
+        <button class="pill danger" onclick="saveAndNext('flagged')">⚑ Flag for later</button>
+        <button class="pill" onclick="step(1)">Skip <span class="kbd">→</span></button>
+        <button class="pill" onclick="step(-1)">← Prev</button>
+      </div>
+
+      <label>Common name override</label>
+      <input id="f-common" />
+      <div class="row">
+        <div><label>Family</label><input id="f-family" /></div>
+        <div><label>Native range</label><input id="f-region" /></div>
+      </div>
+      <div class="row">
+        <div><label>Wingspan (cm)</label><input id="f-wingspan" type="number" step="0.1" /></div>
+        <div><label>Weight (g)</label><input id="f-mass" type="number" step="0.1" /></div>
+      </div>
+      <label>Summary / Blurb</label>
+      <textarea id="f-blurb" rows="3"></textarea>
+      <label>Curator Notes</label>
+      <input id="f-notes" placeholder="e.g. Good Gould plate, swapped call" />
+      <label>Add Custom Plate Image URL</label>
+      <input id="f-custom-url" placeholder="https://…" />
+      <div id="sp-logs" style="margin-top:14px;font-size:12px;color:var(--sepia)"></div>
+    </div>
+  </div>
+</main>
+
+<main id="logs-pane" style="display:none">
+  <div class="row" style="margin-bottom:12px">
+    <h2 style="margin:0;font-weight:400">Harvest Diagnostics Log</h2>
+    <div style="flex:none">
+      <button class="pill" onclick="loadLogs()">All</button>
+      <button class="pill danger" onclick="loadLogs('missing')">Missing only</button>
+      <button class="pill danger" onclick="loadLogs('error')">Errors only</button>
+      <button class="pill danger" onclick="loadLogs('rate_limited')">Rate-limited</button>
+    </div>
+  </div>
+  <table class="log-table">
+    <thead><tr><th>Time</th><th>Species</th><th>Stage</th><th>Outcome</th><th>Detail</th></tr></thead>
+    <tbody id="log-rows"></tbody>
+  </table>
+</main>
+
+<script>
+let queue = [], idx = 0, current = null;
+
+async function loadStats() {
+  const s = await (await fetch('/stats')).json();
+  const tiers = (s.by_tier || []).map(t =>
+    `<div class="stat-card"><b>Tier ${t.tier}</b>: ${t.verified}/${t.total} verified · ${t.has_plate} plates · ${t.missing_plate} missing · ${t.has_audio} audio</div>`
+  ).join('');
+  document.getElementById('stats').innerHTML =
+    `<div class="stat-card"><b>Total</b>: ${s.total_species} species (${s.harvested} harvested, ${s.verified} verified)</div>` + tiers;
+}
+
+async function loadQueue() {
+  const tier = document.getElementById('tier').value;
+  const f = document.getElementById('filter').value;
+  const q = document.getElementById('search').value.trim();
+  const params = new URLSearchParams({ limit: '200' });
+  if (tier) params.set('tier', tier);
+  if (q) params.set('q', q);
+  if (f === 'missing') params.set('plate_status', 'missing');
+  else if (f !== 'all') params.set('status', f);
+  const res = await (await fetch('/api/species?' + params)).json();
+  queue = res.items || [];
+  idx = 0;
+  await showCurrent();
+}
+
+async function showCurrent() {
+  const card = document.getElementById('card');
+  const empty = document.getElementById('empty');
+  if (!queue.length) { card.style.display = 'none'; empty.style.display = 'block'; return; }
+  idx = Math.max(0, Math.min(idx, queue.length - 1));
+  const sci = queue[idx].sci;
+  current = await (await fetch('/api/species/' + encodeURIComponent(sci))).json();
+  const sp = current.species;
+  empty.style.display = 'none'; card.style.display = 'grid';
+
+  document.getElementById('sp-common').textContent = sp.common_override || sp.common;
+  document.getElementById('sp-sci').textContent = `${sp.sci} · Tier ${sp.tier} · ${sp.taxon_class}`;
+  document.getElementById('queue-pos').textContent = `${idx + 1} / ${queue.length}`;
+  const st = document.getElementById('sp-status');
+  st.textContent = `${sp.status} · ${sp.plate_status}`;
+  st.className = 'badge' + (sp.status === 'flagged' || sp.plate_status === 'missing' ? ' madder' : '');
+
+  document.getElementById('f-common').value = sp.common_override || '';
+  document.getElementById('f-common').placeholder = sp.common;
+  document.getElementById('f-family').value = sp.family_override || '';
+  document.getElementById('f-family').placeholder = sp.family || '';
+  document.getElementById('f-region').value = sp.region_override || '';
+  document.getElementById('f-region').placeholder = sp.region || '';
+  document.getElementById('f-wingspan').value = sp.wingspan_override ?? '';
+  document.getElementById('f-wingspan').placeholder = sp.wingspan_cm ?? '';
+  document.getElementById('f-mass').value = sp.mass_override ?? '';
+  document.getElementById('f-mass').placeholder = sp.mass_g ?? '';
+  document.getElementById('f-blurb').value = sp.blurb_override || '';
+  document.getElementById('f-blurb').placeholder = sp.blurb || 'No blurb yet';
+  document.getElementById('f-notes').value = sp.notes || '';
+  document.getElementById('f-custom-url').value = '';
+
+  const primary = current.plates.find(p => p.is_primary) || current.plates[0];
+  const img = document.getElementById('plate-img');
+  const pe = document.getElementById('plate-empty');
+  if (primary) {
+    img.src = primary.local_path ? `/plates/${encodeURIComponent(sp.sci)}?v=${primary.id}` : primary.url;
+    img.style.display = 'block'; pe.style.display = 'none';
+    document.getElementById('plate-meta').textContent = `${primary.source} (${primary.kind}) · ${primary.artist || ''}`;
+  } else {
+    img.style.display = 'none'; pe.style.display = 'block';
+    document.getElementById('plate-meta').textContent = '';
+  }
+
+  document.getElementById('alts').innerHTML = current.plates.map(p =>
+    `<div class="alt ${p.is_primary ? 'primary' : ''} ${p.human_verdict === 'wrong' ? 'wrong' : ''}"
+          title="${p.source}: ${p.artist || ''}" onclick="pickPlate(${p.id})">
+       <img src="${p.url}" loading="lazy" />
+     </div>`
+  ).join('');
+
+  document.getElementById('audio-box').innerHTML = current.audio.length
+    ? '<div class="caps" style="color:var(--sepia);margin-bottom:4px">Reference calls</div>' + current.audio.map(a =>
+        `<div class="audio-row">
+           <audio controls preload="none" src="${a.local_path ? `/audio/${a.id}.m4a` : a.url}" style="height:28px;max-width:210px"></audio>
+           <span style="flex:1">${a.label} · ${a.source} ${a.recordist ? '— ' + a.recordist : ''}</span>
+           <button class="pill" onclick="rateAudio(${a.id},'correct')">✓</button>
+           <button class="pill danger" onclick="rateAudio(${a.id},'wrong')">✕</button>
+         </div>`
+      ).join('')
+    : '<div style="font-style:italic;font-size:13px;color:var(--sepia)">No reference audio harvested yet.</div>';
+
+  document.getElementById('sp-logs').innerHTML = current.logs.length
+    ? '<b>Harvest log:</b> ' + current.logs.slice(0, 4).map(l => `${l.stage}=${l.outcome}${l.detail ? ' (' + l.detail + ')' : ''}`).join(' · ')
+    : '';
+}
+
+async function pickPlate(id) {
+  await fetch(`/api/plates/${id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:'correct'}) });
+  await showCurrent(); loadStats();
+}
+async function ratePlate(v) {
+  const p = current?.plates.find(x => x.is_primary) || current?.plates[0];
+  if (!p) return;
+  await fetch(`/api/plates/${p.id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:v}) });
+  await showCurrent(); loadStats();
+}
+async function rateAudio(id, v) {
+  await fetch(`/api/audio/${id}/verdict`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({verdict:v}) });
+  await showCurrent();
+}
+async function saveAndNext(status) {
+  if (!current) return;
+  const num = id => { const v = document.getElementById(id).value.trim(); return v ? parseFloat(v) : null; };
+  await fetch('/api/species/' + encodeURIComponent(current.species.sci), {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      common_override: document.getElementById('f-common').value,
+      family_override: document.getElementById('f-family').value,
+      region_override: document.getElementById('f-region').value,
+      wingspan_override: num('f-wingspan'),
+      mass_override: num('f-mass'),
+      blurb_override: document.getElementById('f-blurb').value,
+      notes: document.getElementById('f-notes').value,
+      custom_image_url: document.getElementById('f-custom-url').value,
+      status,
+    }),
+  });
+  loadStats();
+  step(1);
+}
+function step(d) { idx += d; showCurrent(); }
+function toggleLogs() {
+  const lp = document.getElementById('logs-pane'), rp = document.getElementById('review-pane');
+  const show = lp.style.display === 'none';
+  lp.style.display = show ? 'block' : 'none';
+  rp.style.display = show ? 'none' : 'block';
+  if (show) loadLogs();
+}
+async function loadLogs(outcome) {
+  const q = outcome ? '?outcome=' + outcome : '';
+  const rows = await (await fetch('/api/logs' + q)).json();
+  document.getElementById('log-rows').innerHTML = rows.map(r =>
+    `<tr><td>${r.at.slice(5,19)}</td><td><i>${r.sci}</i></td><td>${r.stage}</td><td>${r.outcome}${r.http_status ? ' ('+r.http_status+')' : ''}</td><td>${r.detail || ''}</td></tr>`
+  ).join('');
+}
+
+document.getElementById('tier').onchange = loadQueue;
+document.getElementById('filter').onchange = loadQueue;
+document.getElementById('search').oninput = () => { clearTimeout(window._st); window._st = setTimeout(loadQueue, 250); };
+document.addEventListener('keydown', e => {
+  if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (e.key === 'Enter') { e.preventDefault(); saveAndNext('verified'); }
+  else if (e.key.toLowerCase() === 'x') { e.preventDefault(); ratePlate('wrong'); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+});
+
+loadStats(); loadQueue();
+</script>
+</body>
+</html>
