@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:birdsong_app/server/local_api.dart' as api;
 import 'package:birdsong_app/store/detection_store.dart';
 import 'package:birdsong_app/ui/format.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -184,11 +183,5 @@ void main() {
     expect(store.walkOf(a), [a, b]);
     expect(store.walkOf(b), [a, b]);
     expect(store.walkOf(c), [c]);
-
-    final w = api.walk(store.walkOf(b), b, [for (final x in store.walkOf(b)) ...store.forPlate('all', session: x)]);
-    expect(w['sessions'], [a.id, b.id]);
-    expect((w['detections'] as List).single['scientificName'], 'A a');
-    expect(w['unplaced'], 1, reason: 'B was heard without a position');
-    expect(w['trail'], hasLength(1));
   });
 }

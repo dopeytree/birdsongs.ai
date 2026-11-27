@@ -19,8 +19,8 @@ fi
 
 echo "Flutter: $(flutter --version 2>/dev/null | head -1)"
 
-# ONNX Runtime, the microphone plugin and the web view all ship Swift
-# packages, so no CocoaPods is needed. (This is a Flutter-wide setting.)
+# ONNX Runtime and the microphone plugin ship Swift packages, so no
+# CocoaPods is needed. (This is a Flutter-wide setting.)
 flutter config --enable-swift-package-manager >/dev/null
 
 if [ ! -d ios ] || [ ! -d macos ] || [ ! -d android ]; then

@@ -208,16 +208,6 @@ class Settings extends ChangeNotifier {
   /// The fields are written by ModelUpdates.accept.
   Map<String, Map<String, dynamic>> modelOverrides = {};
 
-  /// The plate as the old web page draws it (assets/web/index.html in a web
-  /// view, lib/ui/plate_view.dart) instead of Flutter's own
-  /// (lib/native/native_plate.dart, the default since 22 Nov 2026). Saved
-  /// as 'webPlate': the old 'nativePlate' key, off in every saved file, is
-  /// no longer read, so every install opens on the Flutter plate once.
-  bool webPlate = false;
-
-  /// Whether the plate is Flutter's own ([webPlate] off).
-  bool get nativePlate => !webPlate;
-
   /// Sort order saved for "No pecking order":
   /// defaults to 'family' (Species), ascending, labels off.
   String equalSort = 'family';
@@ -445,7 +435,6 @@ class Settings extends ChangeNotifier {
       }
       modelOverrides = next;
     }
-    webPlate = (j['webPlate'] as bool?) ?? webPlate;
     var rawSort = j['equalSort'] as String?;
     if (rawSort == 'size') rawSort = 'weight';
     if (rawSort == 'sci') rawSort = 'family';
@@ -567,7 +556,6 @@ class Settings extends ChangeNotifier {
         'modelSnoozed': modelSnoozed,
         'modelSkipped': modelSkipped.toList(),
         'modelOverrides': modelOverrides,
-        'webPlate': webPlate,
         'equalSort': equalSort,
         'equalSortAsc': equalSortAsc,
         'equalLabels': equalLabels,
@@ -820,33 +808,23 @@ class Settings extends ChangeNotifier {
   String get stationDigits => birdweatherStation.replaceAll(RegExp(r'\D'), '');
 }
 
-/// The plate's modes, lettered a to g ([plateLetter]) in the order the view
-/// button (Icons.dashboard_outlined) steps through them. Those
-/// with a [PlateMode.sizeBy] set the collage's Size by; the others use the
-/// page's own Home Assistant card views (?view=, ?hide=).
+/// The plate's modes, lettered a to c ([plateLetter]) in the order the view
+/// button steps through them (with the walk map inserted after a in Listen here).
 class PlateMode {
-  const PlateMode(this.key, this.name, {this.sizeBy, this.query = '', this.currentOnly = false});
+  const PlateMode(this.key, this.name, {this.sizeBy});
 
   /// Saved in settings.json as plateView; never changes.
   final String key;
 
   final String name;
 
-  /// For a, f and g: the page's Size by (calls, time, equal).
+  /// Collage sizing mode ('calls', 'time', 'equal'), or null for spotlight.
   final String? sizeBy;
-
-  /// Extra address parameters for the page.
-  final String query;
-
-  /// A panel of the session being viewed, with no session arrows (d and e):
-  /// pick the session in another mode, then come here.
-  final bool currentOnly;
 }
 
 const plateModes = <PlateMode>[
   PlateMode('time', 'Recent ramblings', sizeBy: 'time'),                           // a (default): Most recent -> Map
-  PlateMode('spotlight', 'Latest & most heard',                                    // b: Combined Latest + Most heard (after Map)
-      query: 'view=latest&show=time,title,date', currentOnly: true),
+  PlateMode('spotlight', 'Latest & most heard'),                                   // b: Combined Latest + Most heard (after Map)
   PlateMode('equal', 'No pecking order', sizeBy: 'equal'),                         // c: Equal size -> back to Most recent
 ];
 

@@ -7,8 +7,6 @@ import 'engine/geo_advisor.dart';
 import 'engine/listen_engine.dart';
 import 'engine/model_manager.dart';
 import 'engine/model_updates.dart';
-import 'server/local_server.dart';
-import 'server/page_control.dart';
 import 'settings.dart';
 import 'store/codex_curation.dart';
 import 'store/detection_store.dart';
@@ -28,7 +26,6 @@ class AppState {
     this.icloud,
     this.geo,
     this.engine,
-    this.server,
   );
 
   final Directory dataDir;
@@ -41,10 +38,6 @@ class AppState {
   final ICloudSync icloud;
   final GeoAdvisor geo;
   final ListenEngine engine;
-  final LocalServer server;
-
-  /// The plate page, once it is showing, for Settings' Display section.
-  PageControl? page;
 
   static Future<AppState> create() async {
     final dir = await getApplicationSupportDirectory();
@@ -66,8 +59,6 @@ class AppState {
     if (settings.icloudSync) unawaited(icloud.syncNow(manual: false));
     final geo = GeoAdvisor(settings, models, store);
     final engine = ListenEngine(settings, models, store);
-    final server = LocalServer(settings, store, plateModel: () => settings.plateModel);
-    await server.start();
-    return AppState._(dir, settings, models, updates, store, pins, curation, icloud, geo, engine, server);
+    return AppState._(dir, settings, models, updates, store, pins, curation, icloud, geo, engine);
   }
 }

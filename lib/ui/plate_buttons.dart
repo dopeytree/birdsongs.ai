@@ -6,8 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../main.dart' show caps, ink, madder, paper, sepia, serif;
 import 'paper_surface.dart';
 
-// The plate's own controls, shared by the web plate (plate_view.dart) and
-// the Flutter plate (native/native_plate.dart) so both carry the same ones.
+// Controls and menus for the plate (native/native_plate.dart).
 
 /// One action inside [showModernMenu], styled identically to [SpeciesSortBar].
 class ModernMenuItem<T> {

@@ -1,52 +1,52 @@
 # Where things are
 
-Updated 22 Nov 2026. Line counts are rough: the big files should be read in
-parts (use the `scout` agent to find the lines).
+Updated 27 Nov 2026. Line counts are approximate: read large files in ranges
+rather than whole.
 
-## The plate: `lib/native/`
+## The plate & Codex: `lib/native/`
 
 | File | Lines | Holds |
 |---|---|---|
-| `walk_map.dart` | 2,080 | The map: layers, marks, labels, taps, search, full screen, layers panel, all the painters |
-| `native_plate.dart` | 1,510 | The plate itself: heading, collage, index, buttons, views, full-screen map route |
-| `station_feed.dart` | 960 | Remote stations (BirdNET-Go, BirdWeather): fetching, periods, day/night |
-| `landmarks.dart` | 950 | Lookups (Historic England, Natural England, NatureScot, NRW, Wikipedia), `Landmarks`, "Passed on the way", reserves from tiles, geometry |
-| `bird_card.dart` | 820 | A bird's card: facts, trend bars, recordings |
-| `collage_view.dart` | 720 | The collage layout and drawing |
-| `plate_library.dart` | 560 | Bird plates from Wikimedia Commons, scored |
-| `map_style.dart` | | Vector tile styles (paper, woods, water), sprites |
-| `walk_names.dart` | | Where a walk went: reserve from tiles, else OS wood or heath |
-| `antiquities.dart` | | Sorts scheduled monuments into prehistoric kinds by name |
-| `day_picker.dart` | | The calendar dialog |
-| `station_archive.dart` | | A station's past days kept as session folders |
-| `mvt.dart`, `contours.dart`, `place_search.dart`, `bird_records.dart`, `passed_view.dart`, `index_view.dart` | | Tile decoder; contours from elevation; Photon search; GBIF density; the Passed list; the index |
-| `wildlife.dart`, `engravings.dart`, `cutout.dart` | | Wildlife pictures (switched off) |
+| `walk_map.dart` | 3,550 | The map: vector tiles, layers modal, marks, custom draggable pins, labels, taps, search, full screen, painters |
+| `native_plate.dart` | 2,840 | The plate: heading, collage, index, 4-view cycle, filter/sort bar, buttons, share/save, full-screen map route |
+| `bird_card.dart` | 1,860 | Bird card: traits, clickable Bird Tags, reference audio, seasonal range map, nearby sightings, trend bars, clips |
+| `codex_screen.dart` | 1,360 | 10,048-species zoomable museum Codex canvas, multi-select filters, plate/data curation |
+| `station_feed.dart` | 990 | Remote stations (BirdNET-Go, BirdWeather): fetching, periods, day/night |
+| `collage_view.dart`, `collage_layout.dart` | 1,110 | Collage packing, virtual-focus drag to centre, deep optical zoom, drawing |
+| `landmarks.dart` | 955 | Lookups (Historic England, Natural England, NatureScot, NRW, Wikipedia), `Landmarks`, "Passed on the way", reserves from tiles |
+| `plate_library.dart` | 930 | Bird plates from Fugleramme, Codex server, and Wikimedia Commons, scored & cut out |
+| `species_sort.dart` | 860 | Biological/taxonomic/colour/artist/likelihood sorting & 2-line dismissible filter/search bar |
+| `day_picker.dart` | 740 | Responsive calendar dialog with species counts and session delete |
+| `index_view.dart` | 530 | Index of species columns, folding, calendar & sort controls |
+| `song_scribble.dart` | 490 | Live sound pencil scribble and lighter black waveform visualisers |
+| `place_search.dart` | 425 | Nature-first Photon map search |
+| `station_archive.dart` | 420 | Past station days kept on disk as session folders |
+| `reference_audio.dart` | 415 | Reference bird calls (Xeno-canto / Commons), disk-cached and Apple-playable |
+| `species_traits.dart` | 395 | Species traits (family, size, wingspan, mass, habitat, region, rarity) |
+| `passed_view.dart` | 350 | "Passed on the way" list and links |
+| `map_style.dart` | 340 | Vector tile styles (paper, woods, water) and sprites |
+| `bird_tags.dart` | 330 | Clickable trait/habitat/region Bird Tags |
+| `range_map_preview.dart`, `nearby_birds.dart` | 595 | World seasonal range maps; nearby sightings & Birdingplaces.eu |
+| `mvt.dart`, `contours.dart`, `cutout.dart` | 735 | Vector tile decoder; terrarium elevation contours; paper background cut-out |
+| `walk_names.dart`, `antiquities.dart`, `codex_catalog.dart`, `bird_records.dart` | 520 | Reserve/OS wood walk naming; standing stones & Stonehenge/Calanais; Codex label/count merge; GBIF density |
+| `wildlife.dart`, `engravings.dart` | 525 | Map wildlife engravings (switched off: `wildlifePicturesOn = false`) |
 
 ## The rest of `lib/`
 
-- `settings.dart` (515): every setting, `fromJson` / `toJson`. Plate:
-  `native*`, `webPlate`. Map: `mapExtras` (master switch), `mapShow*`,
-  `mapRecordsSci`, `mapPassedAbout`, `mapDebugReadout`, `mapWildlife`.
-- `ui/settings_screen.dart` (770): the Settings screen.
-- `ui/home_shell.dart`: chooses the Flutter plate or the web plate.
-- `ui/plate_view.dart`, `server/`: the old web plate and the local server
-  that feeds it (the fallback).
-- `ui/plate_buttons.dart`: shared buttons. `ui/format.dart`: dates, places.
-- `engine/`: listening (classifier, models, resampler), `place_names.dart`
-  (Nominatim), `weather.dart`.
-- `store/detection_store.dart`: sessions, detections, tracks on disk.
-- `main.dart`: the colours (`paper`, `ink`, `sepia`, `madder`, `rule`) and
-  fonts (`serif`, `caps`).
+- `settings.dart` (890): all settings (`fromJson` / `toJson`, iCloud `toSyncJson` / `mergeFromSyncJson`), `plateModes` (the 3 plate views + map), `Station`.
+- `ui/settings_screen.dart` (1,340): icon-tabbed Settings screen and quick-launch bar.
+- `ui/onboarding_screen.dart` (740): first-launch welcome and setup screens.
+- `ui/home_shell.dart`, `ui/splash.dart`, `ui/paper_surface.dart`, `ui/plate_buttons.dart`, `ui/bird_chime.dart`, `ui/settings_button.dart`, `ui/station_editor.dart`, `ui/station_history.dart`, `ui/format.dart`: app shell, model update strip, cardinal splash, frosted paper surfaces, popover menus, buttons, station dialogs, formatting.
+- `engine/`: listening (`listen_engine.dart`, `classifier.dart`, `resampler.dart`, `ring_buffer.dart`, `labels.dart`), model catalogue & daily update checks (`model_catalog.dart`, `model_manager.dart`, `model_updates.dart`), on-device location likelihood (`geo_advisor.dart`), live sound trace (`scribble_trace.dart`), `place_names.dart` (Nominatim), `weather.dart`.
+- `store/`: `detection_store.dart` (1,010; sessions, detections, tracks), `codex_curation.dart` (625; plate/trait overrides & server sync), `icloud_sync.dart` (525; iCloud Drive sync), `map_pins.dart` (205; custom map pins), `media.dart` (WAV, spectrogram BMP).
+- `lab/plate_lab.dart`: standalone blend/cut-out test target (`Run plate lab.command`).
+- `main.dart`, `app_state.dart`: palette (`paper`, `paperDeep`, `ink`, `sepia`, `madder`, `rule`), fonts (`serif`, `caps`), theme, shared startup state.
 
 ## Elsewhere
 
-- `test/`: one file per area, plain-sentence test names.
-- `assets/web/`: the old web page. `assets/places/os_woods.tsv.gz`: OS
-  woods and heaths. `tool/os_woods.py` rebuilds it.
-- `site/`: Astro splash page (`site/src/pages/index.astro`), shots in
-  `site/public/shots/`, fonts in `site/public/fonts/`. `Preview splash
-  page.command` opens it at http://localhost:4321/.
-- `site.yml`: GitHub Pages workflow (https://birdsongs.ai, custom domain).
-- Scripts: `Build on Mac.command`, `Run plate lab.command`,
-  `Update web page.command`, `Publish to GitHub.command`.
-- `tool/sync_web.py`, `tool/web_contract.json`: checks on the web page copy.
+- `packages/plate_share/`: iOS/macOS Swift plugin (`PlateSharePlugin.swift`) for PNG share/save to Photos, plain-text sharing, AVFoundation AAC 128 kbps `.m4a` encoding, and iCloud Drive container access.
+- `server/codex/`: self-hosted Docker/Unraid Codex stack (`harvester.py`, `server.py`, `review.html`, `db.py`, `qa_plates.py`, `embeddings.py`, `pack.py`, `test_codex.py`; see `server/codex/README.md`).
+- `assets/fonts/`: `IM Fell English` and `IM Fell English SC` (`OFL.txt`). `assets/app/`: `cardinal.png`, `cardinal.webp`, `startup_bird.mp3`. `assets/places/os_woods.tsv.gz`: OS woods and heaths (`tool/os_woods.py`).
+- `test/`: Dart test suite (one file per area, plain-sentence names).
+- `site/`: Astro splash page (`site/src/pages/index.astro`), published to https://birdsongs.ai via `.github/workflows/site.yml`.
+- Scripts: `Build on Mac.command`, `Run on iPhone.command`, `Run on iPhone Simulator.command`, `Run plate lab.command`, `Preview splash page.command`, `Publish to GitHub.command`.

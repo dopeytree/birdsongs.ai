@@ -1,9 +1,8 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, rootBundle;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:plate_share/plate_share.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -12,7 +11,6 @@ import '../app_state.dart';
 import '../engine/listen_engine.dart';
 import '../engine/model_catalog.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
-import '../server/page_control.dart';
 import '../settings.dart';
 import '../store/detection_store.dart';
 import 'format.dart';
@@ -65,22 +63,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _lat;
   late final TextEditingController _lon;
   late final TextEditingController _codexUrl;
-  final _limit = TextEditingController();
   final _ignoreAdd = TextEditingController();
   late _SettingsTab _tab = widget.app.engine.running ? _SettingsTab.listening : _SettingsTab.display;
   bool _converting = false;
   String? _convertNote;
   bool _syncingCodex = false;
   String? _codexSyncNote;
-
-  /// The page's version, from assets/web/UPSTREAM.json (tool/sync_web.py).
-  late final Future<String?> _webVersion = rootBundle
-      .loadString('assets/web/UPSTREAM.json')
-      .then((t) => (jsonDecode(t) as Map)['version'] as String?)
-      .catchError((Object _) => null);
-
-  /// The plate's Display options as the page has them; null until read.
-  Map<String, Object?>? _display;
 
   AppState get app => widget.app;
   Settings get s => app.settings;
@@ -91,12 +79,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _lat = TextEditingController(text: s.latitude?.toString() ?? '');
     _lon = TextEditingController(text: s.longitude?.toString() ?? '');
     _codexUrl = TextEditingController(text: s.codexServerUrl);
-    app.page?.read().then((d) {
-      if (!mounted || d == null) return;
-      final n = (d['limit'] as num?)?.toInt() ?? 0;
-      _limit.text = n > 0 ? '$n' : '';
-      setState(() => _display = d);
-    });
   }
 
   @override
@@ -104,7 +86,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _lat.dispose();
     _lon.dispose();
     _codexUrl.dispose();
-    _limit.dispose();
     _ignoreAdd.dispose();
     super.dispose();
   }
@@ -426,7 +407,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _tabBody(BuildContext context, bool listen) => switch (_tab) {
         _SettingsTab.display => [
-            s.webPlate ? _displaySection(context, listen, open: true) : _flutterDisplaySection(context, open: true),
+            _flutterDisplaySection(context, open: true),
           ],
         _SettingsTab.map => [
             _mapSection(context, open: true),
@@ -1138,17 +1119,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _setDisplay(String key, Object value) {
-    setState(() => _display = {...?_display, key: value});
-    // Size by is also the plate button's modes a, f and g.
-    if (key == 'sizeBy') {
-      final n = plateModes.indexWhere((m) => m.sizeBy == value) + 1;
-      if (n > 0) s.update((x) => x.plateMode = n);
-    }
-    app.page?.set(key, value);
-  }
+  static const _sizeBy = {
+    'calls': 'Noisiest species',
+    'time': 'Recent ramblings',
+    'equal': 'No pecking order',
+  };
 
-  /// The Flutter plate's Display options: core everyday controls upfront,
+  static const _markAt = {
+    'centre': 'A dot over its centre',
+    'below': 'A dot below it',
+    'fade': 'The rest faded',
+    'none': 'Nothing',
+  };
+
+  /// The plate's Display options: core everyday controls upfront,
   /// fine-grained tweaks tucked cleanly under "More display options".
   Widget _flutterDisplaySection(BuildContext context, {bool open = false}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1185,7 +1169,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _section(
             context,
             'More display options',
-            summary: 'Heading, plates, markers and legacy view',
+            summary: 'Heading, plates and markers',
             [
               _switch('Title', s.nativeShowTitle, (v) => s.update((x) => x.nativeShowTitle = v)),
               _switch('Date', s.nativeShowDate, (v) => s.update((x) => x.nativeShowDate = v)),
@@ -1194,71 +1178,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _dropdown('Heading lines', s.nativeHeadingInk ? 'ink' : 'sepia',
                   const {'ink': 'Black, as the title (default)', 'sepia': 'Sepia'},
                   (v) => s.update((x) => x.nativeHeadingInk = v == 'ink')),
-              _dropdown('Latest marked by', s.nativeMarkAt, const {...PageControl.markAt, 'none': 'Nothing'},
+              _dropdown('Latest marked by', s.nativeMarkAt, _markAt,
                   (v) => s.update((x) => x.nativeMarkAt = v)),
-              _dropdown('Size by', s.nativeSizeBy, PageControl.sizeBy, (v) => s.update((x) => x.nativeSizeBy = v)),
+              _dropdown('Size by', s.nativeSizeBy, _sizeBy, (v) => s.update((x) => x.nativeSizeBy = v)),
               _dropdown(
                   'Plates on paper',
                   s.nativePlateStyle,
                   const {
-                    'cutout': 'Cut out, as the web plate does',
+                    'cutout': 'Cut out off the paper',
                     'tint': 'Tinted into the page',
                     'plain': 'As they come',
                   },
                   (v) => s.update((x) => x.nativePlateStyle = v)),
               _switch('Skulls, wings and eggs', s.nativeParts, (v) => s.update((x) => x.nativeParts = v)),
-              _switch('Use the old web plate', s.webPlate, (v) => s.update((x) => x.webPlate = v)),
             ],
           ),
         ],
       );
-
-  /// The web plate's Display options, read from and set through the page.
-  Widget _displaySection(BuildContext context, bool listen, {bool open = false}) {
-    final d = _display;
-    if (d == null) {
-      return _section(context, 'Display', open: open, summary: 'Open the plate first', const []);
-    }
-    bool on(String k) => d[k] == true;
-    String pick(String k, Map<String, String> from, String fallback) {
-      final v = d[k];
-      return v is String && from.containsKey(v) ? v : fallback;
-    }
-
-    return _section(
-      context,
-      'Display',
-      open: open,
-      summary: PageControl.sizeBy[pick('sizeBy', PageControl.sizeBy, 'calls')],
-      [
-        _switch('Fit on one screen', on('fit'), (v) => _setDisplay('fit', v)),
-        for (final e in PageControl.parts.entries)
-          // Listen here steps through sessions instead of periods.
-          if (!(listen && e.key == 'periods'))
-            _switch(e.value, on(e.key), (v) => _setDisplay(e.key, v)),
-        _switch('Mark the latest', on('mark'), (v) => _setDisplay('mark', v)),
-        if (on('mark'))
-          _dropdown('Marked by', pick('markAt', PageControl.markAt, 'centre'), PageControl.markAt,
-              (v) => _setDisplay('markAt', v)),
-        _dropdown('Size by', pick('sizeBy', PageControl.sizeBy, 'calls'), PageControl.sizeBy,
-            (v) => _setDisplay('sizeBy', v)),
-        _switch('Skulls, wings and eggs', on('parts'), (v) => _setDisplay('parts', v)),
-        Row(
-          children: [
-            const SizedBox(width: 130, child: Text('Limit species')),
-            Expanded(
-              child: TextField(
-                controller: _limit,
-                decoration: const InputDecoration(hintText: 'all', isDense: true),
-                keyboardType: TextInputType.number,
-                onSubmitted: (v) => _setDisplay('limit', '${int.tryParse(v.trim()) ?? 0}'),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
 
   /// Which microphone listens (Settings.micSource).
   static const microphones = {
@@ -1330,20 +1266,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ? 'BirdWeather'
             : 'BirdNET-Go';
     return _section(context, 'Credits', open: open, [
-      FutureBuilder<String?>(
-        future: _webVersion,
-        builder: (context, snap) => Text(
-          'birdsongs.ai${snap.data == null ? '' : ' v${snap.data}'}. Created by Ed Stone. '
-          'Detections by $detections. Bird cut-outs from the Fugleramme project by '
-          'Arne Giacomo, after Gould, the von Wright brothers, Audubon and others, used under '
-          'CC BY-SA 4.0. Descriptions from Wikipedia, CC BY-SA. Weather from MET Norway, CC BY 4.0. '
-          'Maps from OpenFreeMap and OpenStreetMap contributors (ODbL), drawn with MapLibre; '
-          'heights from the Mapzen Terrain Tiles. Names of woods and heaths from OS Open Names: '
-          'contains OS data \u00a9 Crown copyright and database right 2026 (OGL). Further plates from '
-          'Nederlandsche Vogelen (Nozeman & Sepp, Amsterdam, 1770\u20131829), digitised by the '
-          'Koninklijke Bibliotheek, with others from public-domain works held on Wikimedia Commons.',
-          style: theme.textTheme.bodyMedium,
-        ),
+      Text(
+        'birdsongs.ai. Created by Ed Stone. '
+        'Detections by $detections. Bird cut-outs from the Fugleramme project by '
+        'Arne Giacomo, after Gould, the von Wright brothers, Audubon and others, used under '
+        'CC BY-SA 4.0. Descriptions from Wikipedia, CC BY-SA. Weather from MET Norway, CC BY 4.0. '
+        'Maps from OpenFreeMap and OpenStreetMap contributors (ODbL); '
+        'heights from the Mapzen Terrain Tiles. Names of woods and heaths from OS Open Names: '
+        'contains OS data \u00a9 Crown copyright and database right 2026 (OGL). Further plates from '
+        'Nederlandsche Vogelen (Nozeman & Sepp, Amsterdam, 1770\u20131829), digitised by the '
+        'Koninklijke Bibliotheek, with others from public-domain works held on Wikimedia Commons.',
+        style: theme.textTheme.bodyMedium,
       ),
       const SizedBox(height: 4),
       Wrap(
@@ -1356,7 +1289,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ]);
   }
 
-  /// As the page's own Support.
+  /// Support section in About.
   Widget _support(BuildContext context, {bool open = false}) {
     final theme = Theme.of(context);
     return _section(context, 'Support', open: open, [
@@ -1369,7 +1302,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'what you want of it, say so on GitHub.',
         style: theme.textTheme.bodyMedium,
       ),
-      _link('GitHub', 'https://github.com/dopeytree/birdsong/issues'),
+      _link('GitHub', 'https://github.com/dopeytree/birdsongs.ai/issues'),
     ]);
   }
 

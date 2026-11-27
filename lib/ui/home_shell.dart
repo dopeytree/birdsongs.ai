@@ -7,7 +7,6 @@ import '../main.dart' show caps, ink, madder, sepia, serif;
 import '../native/native_plate.dart';
 import 'onboarding_screen.dart';
 import 'paper_surface.dart';
-import 'plate_view.dart';
 import 'settings_screen.dart';
 
 /// The plate fills the app; everything else is under its menu button.
@@ -73,28 +72,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         if (!app.settings.onboarded) {
           return OnboardingScreen(app: app, onDone: (_) {});
         }
-        final plate = app.settings.nativePlate
-            ? NativePlate(
-                app: app,
-                openSettings: _openSettings,
-                onLoaded: widget.onPlateLoaded)
-            : PlateView(
-                app: app,
-                openSettings: _openSettings,
-                onLoaded: widget.onPlateLoaded);
         return Scaffold(
-          // Edge to edge: the page's own paper runs under the status bar, the
-          // Dynamic Island and the home indicator; the page pads its content
-          // clear of them instead (PlateView passes it the insets).
-          // The plate drawn by Flutter itself (the default), for Listen here
-          // and for remote stations, or the old web page (Settings >
-          // Experimental > Use the old web plate).
+          // Edge to edge: the plate's paper runs under the status bar, the
+          // Dynamic Island and the home indicator; NativePlate pads its
+          // content clear of them instead.
           // The update notice sits here, outside the plate's RepaintBoundary,
           // so a download's progress does not redraw the plate.
           body: Stack(
             fit: StackFit.expand,
             children: [
-              plate,
+              NativePlate(
+                app: app,
+                openSettings: _openSettings,
+                onLoaded: widget.onPlateLoaded,
+              ),
               Positioned(
                 top: 0,
                 left: 0,

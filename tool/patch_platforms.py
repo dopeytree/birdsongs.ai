@@ -5,12 +5,12 @@ Safe to run again: every change checks before it writes.
 
 iOS and macOS: microphone and local-network wording, background audio and
 location (iOS, for the map's trail),
-App Transport Security for the page served on 127.0.0.1 and plain-HTTP
-BirdNET-Go stations, sandbox entitlements (macOS), and the minimum OS
+App Transport Security for plain-HTTP LAN BirdNET-Go / Codex servers,
+sandbox entitlements (macOS), and the minimum OS
 (iOS 18, so iOS 18, 26 and 27; macOS 14, which ONNX Runtime needs).
 
-Android: microphone and internet permissions, plain HTTP to the local page
-and LAN stations, the ONNX Runtime ProGuard rule, minSdk 24.
+Android: microphone and internet permissions, plain HTTP to LAN stations,
+the ONNX Runtime ProGuard rule, minSdk 24.
 
 TEST BUILD: NSAllowsArbitraryLoads and cleartext everywhere are for testing
 against LAN stations; tighten both before a store release.
