@@ -259,11 +259,13 @@ class NearbyBirds {
   static List<NearbySighting> deduplicateAndSort(List<NearbySighting> raw, {int limit = 25}) {
     final sorted = List<NearbySighting>.from(raw)
       ..sort((a, b) {
-        final da = a.observedOn ?? DateTime(1970);
-        final db = b.observedOn ?? DateTime(1970);
-        // Bucket recency by 7-day windows so very close sightings win within the same week.
-        final weekDiff = db.difference(da).inDays ~/ 7;
-        if (weekDiff != 0) return weekDiff.sign;
+        // Bucket recency by fixed 7-day windows relative to epoch so the
+        // comparator is strictly transitive and very close sightings win within
+        // the same week.
+        final epoch = DateTime(1970);
+        final wa = (a.observedOn ?? epoch).difference(epoch).inDays ~/ 7;
+        final wb = (b.observedOn ?? epoch).difference(epoch).inDays ~/ 7;
+        if (wa != wb) return wb.compareTo(wa);
         return a.distanceKm.compareTo(b.distanceKm);
       });
     final kept = <NearbySighting>[];

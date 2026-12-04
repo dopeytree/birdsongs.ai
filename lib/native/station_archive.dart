@@ -96,6 +96,17 @@ class StationArchive extends ChangeNotifier {
     return speciesFromCalls(await f.readAsString());
   }
 
+  /// The kept calls on [d], oldest first, or null when that day hasn't been
+  /// kept yet (or is incomplete and has no saved calls).
+  Future<List<StationCall>?> callsOn(DateTime d) async {
+    await _ready;
+    final info = days[ymd(d)];
+    if (info == null || !info.saved) return null;
+    final f = File('${dir.path}/${ymd(d)}/detections.jsonl');
+    if (!await f.exists()) return null;
+    return callsFromJsonl(await f.readAsString());
+  }
+
   Future<void> _open() async {
     try {
       await dir.create(recursive: true);
@@ -351,11 +362,8 @@ Map<String, dynamic> stationCallJson(Station st, StationCall c) => {
       if (c.clip != null) 'clipEnd': c.clip!.$2,
     };
 
-/// A day's species from its raw detections, one line of detections.jsonl
-/// each, most heard first. The plate shows this for a station day:
-/// BirdNET-Go's own daily summary drops bat species the raw list has, so
-/// the calls are counted here instead. A line that won't parse is skipped.
-List<StationSpecies> speciesFromCalls(String jsonl) {
+/// Parses every valid [StationCall] from a day's detections.jsonl, oldest first.
+List<StationCall> callsFromJsonl(String jsonl) {
   final calls = <StationCall>[];
   for (final line in jsonl.split('\n')) {
     if (line.trim().isEmpty) continue;
@@ -367,8 +375,15 @@ List<StationSpecies> speciesFromCalls(String jsonl) {
       }
     } catch (_) {}
   }
-  return speciesOfCalls(calls);
+  calls.sort((a, b) => a.at.compareTo(b.at));
+  return calls;
 }
+
+/// A day's species from its raw detections, one line of detections.jsonl
+/// each, most heard first. The plate shows this for a station day:
+/// BirdNET-Go's own daily summary drops bat species the raw list has, so
+/// the calls are counted here instead. A line that won't parse is skipped.
+List<StationSpecies> speciesFromCalls(String jsonl) => speciesOfCalls(callsFromJsonl(jsonl));
 
 /// A kept call read back from its detections.jsonl line; null when the line
 /// has no species or no time.
@@ -376,12 +391,22 @@ StationCall? stationCallFromJson(Map<dynamic, dynamic> j) {
   final sci = '${j['scientificName'] ?? ''}';
   final at = DateTime.tryParse('${j['timestamp'] ?? ''}');
   if (sci.isEmpty || at == null) return null;
+  final cs = (j['clipStart'] as num?)?.toDouble();
+  final ce = (j['clipEnd'] as num?)?.toDouble();
   return StationCall(
     id: (j['id'] as num?)?.toInt() ?? 0,
     at: at,
     sci: sci,
     common: '${j['commonName'] ?? sci}',
     confidence: (j['confidence'] as num?)?.toDouble() ?? 0,
+    verified: switch (j['verified'] ?? j['reviewStatus']) {
+      'correct' => 'correct',
+      'false_positive' || 'wrong' => 'false_positive',
+      _ => null,
+    },
+    audioUrl: j['audioUrl'] as String?,
+    spectrogramUrl: j['spectrogramUrl'] as String?,
+    clip: cs != null && ce != null && ce > cs ? (cs, ce) : null,
     daysKnown: ((j['daysSinceFirstSeen'] ?? 0) as num).toInt(),
   );
 }

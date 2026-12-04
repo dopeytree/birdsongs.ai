@@ -670,40 +670,6 @@ class _NativePlateState extends State<NativePlate> {
     ];
   }
 
-  void _openCodex({String? initialTagId, Set<String> initialTagIds = const {}}) {
-    final lib = _lib;
-    final traits = _traits;
-    if (lib == null || traits == null) return;
-    final f = _feed;
-    final extra = [
-      if (f != null)
-        for (final s in f.species ?? const <StationSpecies>[])
-          (sci: s.sci, common: s.common, count: s.count, last: s.last),
-    ];
-    CodexScreen.open(
-      context,
-      app: app,
-      lib: lib,
-      traits: traits,
-      initialTagId: initialTagId,
-      initialTagIds: initialTagIds,
-      extraSpecies: extra,
-      stationPlace: f?.place,
-      stationName: f?.station.name,
-      onOpenSpeciesMap: (sci, common, {required bool nearby, required RangeSeason season, required List<({String sci, String common})> catalog}) {
-        final rows = _rows(f == null ? app.store.selected : null);
-        _openSpeciesOnMap(
-          sci: sci,
-          common: common,
-          rows: rows,
-          nearby: nearby,
-          season: season,
-          catalogSpecies: catalog,
-        );
-      },
-    );
-  }
-
   void _openJournal() {
     final lib = _lib;
     final traits = _traits;
@@ -731,8 +697,7 @@ class _NativePlateState extends State<NativePlate> {
   }
 
   /// Tapping a Bird Tag on a BirdCard loads matching species into No pecking
-  /// order when present in the active view, or opens the full Codex filtered
-  /// to that tag otherwise.
+  /// order when present in the active view.
   void _handleTagTap(BirdTag tag, List<_Row> currentRows, Set<String> heardSet) {
     final matches = _filterByQuery(currentRows, '', tagIds: {tag.id}, heardSet: heardSet);
     if (matches.isNotEmpty) {
@@ -753,9 +718,7 @@ class _NativePlateState extends State<NativePlate> {
           x.nativeSizeBy = 'equal';
         });
       }
-      return;
     }
-    _openCodex(initialTagId: tag.id);
   }
 
   void _ensureColours(List<_Row> rows) {
@@ -999,9 +962,11 @@ class _NativePlateState extends State<NativePlate> {
     });
   }
 
-  /// Opens the live sonograph in full-screen mode (landscape on phones) while
-  /// continuing to display incoming bird detections live.
+  /// Opens the full-screen sonograph (landscape on phones). For local sessions
+  /// this opens in Live (when recording) or Replay mode; for remote stations it
+  /// opens in Replay mode over the station's calls for the active day.
   Future<void> _openSonograph() {
+    final activeFeed = _feed;
     return Navigator.of(context).push(PageRouteBuilder<void>(
       fullscreenDialog: true,
       transitionDuration: const Duration(milliseconds: 180),
@@ -1009,11 +974,14 @@ class _NativePlateState extends State<NativePlate> {
       transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
       pageBuilder: (context, _, __) => FullScreenSonograph(
         app: app,
-        initialMode: app.engine.running ? SonographViewMode.live : SonographViewMode.replay,
+        feed: activeFeed,
+        initialMode: activeFeed != null
+            ? SonographViewMode.replay
+            : (app.engine.running ? SonographViewMode.live : SonographViewMode.replay),
         artOf: (sci) => _art[sci],
         onOpenCalendar: _pickDay,
         onOpenSpecies: (sci) {
-          final row = _rows(app.store.selected).where((r) => r.sci == sci).firstOrNull;
+          final row = _rows(_feed == null ? app.store.selected : null).where((r) => r.sci == sci).firstOrNull;
           if (row != null) _openCard(row);
         },
       ),
@@ -1291,10 +1259,6 @@ class _NativePlateState extends State<NativePlate> {
                                   _pickedFromCalendar = true;
                                   Navigator.of(context).maybePop();
                                 }
-                              },
-                              onOpenCodex: () {
-                                Navigator.of(context).maybePop();
-                                _openCodex();
                               },
                               onOpenJournal: () {
                                 Navigator.of(context).maybePop();
@@ -1727,7 +1691,7 @@ class _NativePlateState extends State<NativePlate> {
               onStep: feed?.stepDay ?? store.step,
               onOpen: (e) => _openCard(rows.firstWhere((r) => r.sci == e.sci)),
               onOpenCalendar: _pickDay,
-              onOpenSonograph: feed == null ? _openSonograph : null,
+              onOpenSonograph: _openSonograph,
               filterOpen: _indexSortOpen,
               filterTapGroupId: _indexFilterTapGroup,
               onToggleFilter: () => setState(() => _indexSortOpen = !_indexSortOpen),
@@ -2101,9 +2065,8 @@ class _NativePlateState extends State<NativePlate> {
                         onGoHome: _goHome,
                         onOpenMap: () => _openMap(feed, rows),
                         onOpenCalendar: _pickDay,
-                        onOpenSonograph: feed == null ? _openSonograph : null,
+                        onOpenSonograph: _openSonograph,
                         onOpenJournal: _openJournal,
-                        onOpenCodex: _openCodex,
                         onOpenBestSession: _openBestSession,
                       ),
                     ],
@@ -2245,42 +2208,6 @@ class _NativePlateState extends State<NativePlate> {
                               if (row != null) _openCard(row);
                             },
                       onTapScope: feed == null ? _openSonograph : null,
-                    ),
-                  ),
-                // Active Bird Tag pill at the bottom of No pecking order (quick clear or jump to Codex).
-                if (equal && _equalTags.isNotEmpty)
-                  Positioned(
-                    left: cornerLeft + 48,
-                    right: (PlateShare.supported ? cornerRight + 48 : cornerRight),
-                    bottom: cornerBottom,
-                    child: Center(
-                      child: PaperSurface(
-                        borderRadius: 14,
-                        opacity: 0.90,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        child: GestureDetector(
-                          onTap: () {
-                            hapticTap();
-                            _openCodex(initialTagIds: Set<String>.from(_equalTags));
-                          },
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Symbols.menu_book, size: 15, color: madder),
-                              SizedBox(width: 5),
-                              Text(
-                                'See all in Codex',
-                                style: TextStyle(
-                                  fontFamily: caps,
-                                  fontSize: 11.5,
-                                  letterSpacing: 0.4,
-                                  color: madder,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
                     ),
                   ),
                 // Share or save, out of the way at the bottom right (auto-inverts on No pecking order).

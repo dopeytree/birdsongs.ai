@@ -371,7 +371,9 @@ class _IndexHeadingState extends State<_IndexHeading> {
         ),
       ),
     );
-    if (widget.onOpenCalendar == null && widget.onToggleFilter == null) return headingButton;
+    if (widget.onOpenCalendar == null && widget.onOpenSonograph == null && widget.onToggleFilter == null) {
+      return headingButton;
+    }
     final btnSize = widget.compact ? 32.0 : 34.0;
     final filterBtn = widget.onToggleFilter == null
         ? null

@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:collection' show LinkedHashMap;
-import 'dart:io' show File, Platform;
+import 'dart:collection' show LinkedHashMap, Queue;
+import 'dart:io' show Directory, File, HttpClient, Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -18,6 +18,7 @@ import 'package:plate_share/plate_share.dart';
 import '../app_state.dart';
 import '../engine/scribble_trace.dart';
 import '../main.dart' show caps, ink, madder, paper, rule, sepia, serif;
+import '../settings.dart' show AppMode;
 import '../store/detection_store.dart';
 import '../ui/format.dart' show clock, dayMonth;
 import '../ui/paper_surface.dart';
@@ -25,6 +26,7 @@ import '../ui/plate_buttons.dart' show ModernMenuItem, PlateNote, RecordButton, 
 import 'collage_view.dart' show PlateImage;
 import 'plate_library.dart' show PlateArt;
 import 'song_scribble.dart';
+import 'station_feed.dart' show StationCall, StationFeed, dayWords, ymd;
 
 /// Full-screen sonograph modes:
 /// - [live]: 60 s scrollable live HD sonograph with a `Now` button to jump back to live.
@@ -55,15 +57,110 @@ class _DecodedClip {
   final Duration duration;
 }
 
+/// Unified replay item representing either a local saved [Detection] or a
+/// remote [StationCall] from a BirdNET-Go / BirdWeather station.
+class _ReplayClip {
+  const _ReplayClip({
+    required this.key,
+    required this.sci,
+    required this.common,
+    required this.at,
+    required this.confidence,
+    this.localDetection,
+    this.remoteCall,
+  });
+
+  final String key;
+  final String sci;
+  final String common;
+  final DateTime at;
+  final double confidence;
+  final Detection? localDetection;
+  final StationCall? remoteCall;
+
+  /// Optional sub-clip window in seconds (BirdWeather soundscapes, ±1s padding).
+  (double, double)? get clipWindow {
+    final c = remoteCall?.clip;
+    if (c == null) return null;
+    final start = math.max(0.0, c.$1 - 1.0);
+    final end = math.max(start + 1.0, c.$2 + 1.0);
+    return (start, end);
+  }
+}
+
+/// Selects chronological remote [StationCall]s with audio for the sonograph.
+///
+/// When [maxPerSpecies] is set (default `2`), picks up to that many calls per
+/// species — favouring the highest-confidence calls spaced at least 5 minutes
+/// apart when available — so a busy remote station day showcases all species
+/// cleanly before the user optionally turns the filter off.
+List<StationCall> selectRemoteSonographCalls(
+  List<StationCall> calls, {
+  int? maxPerSpecies = 2,
+  bool Function(String common, String sci)? isIgnored,
+}) {
+  final eligible = <StationCall>[
+    for (final c in calls)
+      if (c.audioUrl != null &&
+          c.audioUrl!.isNotEmpty &&
+          c.verified != 'false_positive' &&
+          !(isIgnored?.call(c.common, c.sci) ?? false))
+        c,
+  ];
+  if (maxPerSpecies == null || maxPerSpecies <= 0) {
+    eligible.sort((a, b) => a.at.compareTo(b.at));
+    return eligible;
+  }
+
+  final bySpecies = <String, List<StationCall>>{};
+  for (final c in eligible) {
+    (bySpecies[c.sci] ??= []).add(c);
+  }
+
+  final picked = <StationCall>[];
+  for (final list in bySpecies.values) {
+    if (list.length <= maxPerSpecies) {
+      picked.addAll(list);
+      continue;
+    }
+    // Sort by confidence descending (tie-break by earlier timestamp).
+    final ranked = List<StationCall>.of(list)
+      ..sort((a, b) {
+        final cmp = b.confidence.compareTo(a.confidence);
+        return cmp != 0 ? cmp : a.at.compareTo(b.at);
+      });
+    final chosen = <StationCall>[ranked.first];
+    // Prefer calls spaced at least 5 minutes from already-chosen calls.
+    for (final c in ranked.skip(1)) {
+      if (chosen.length >= maxPerSpecies) break;
+      final farEnough = chosen.every((prev) => c.at.difference(prev.at).abs() >= const Duration(minutes: 5));
+      if (farEnough) chosen.add(c);
+    }
+    // Fill any remaining slots with the next highest-confidence calls.
+    if (chosen.length < maxPerSpecies) {
+      for (final c in ranked.skip(1)) {
+        if (chosen.length >= maxPerSpecies) break;
+        if (!chosen.contains(c)) chosen.add(c);
+      }
+    }
+    picked.addAll(chosen);
+  }
+
+  picked.sort((a, b) => a.at.compareTo(b.at));
+  return picked;
+}
+
 /// Full-screen sonograph view opened by tapping the bottom sonograph.
 /// Rotates into landscape on mobile devices, supports scrolling back up to 60 s
 /// in Live mode (with a `Now` button), and provides a Replay mode showing the
-/// session's recorded detections as a continuous scrollable visual history
-/// (mouse, trackpad, keyboard, and touch) with empty gaps collapsed.
+/// session's (or remote station's) recorded detections as a continuous
+/// scrollable visual history (mouse, trackpad, keyboard, and touch) with empty
+/// gaps collapsed.
 class FullScreenSonograph extends StatefulWidget {
   const FullScreenSonograph({
     super.key,
     required this.app,
+    this.feed,
     this.onOpenSpecies,
     this.onOpenCalendar,
     this.artOf,
@@ -72,10 +169,16 @@ class FullScreenSonograph extends StatefulWidget {
 
   final AppState app;
 
+  /// Optional remote station feed. When non-null, opens in Replay mode over
+  /// the station's day calls (defaulting to 2 calls/species) with no remote
+  /// Live mode, while keeping the Record / Live controls so the user can
+  /// immediately switch to recording a local session.
+  final StationFeed? feed;
+
   /// Optional callback when the user taps a detected bird's ticket.
   final void Function(String sci)? onOpenSpecies;
 
-  /// Optional callback to open the session calendar picker while staying in sonograph view.
+  /// Optional callback to open the session/station calendar picker while staying in sonograph view.
   final VoidCallback? onOpenCalendar;
 
   /// Optional lookup for a species' cut-out plate art to display bird
@@ -101,7 +204,26 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   double _scrollBackCols = 0;
   double _lastViewportWidth = 800;
 
-  late SonographViewMode _mode = widget.initialMode;
+  late SonographViewMode _mode = widget.feed != null ? SonographViewMode.replay : widget.initialMode;
+
+  // Remote station state (when opened from a remote BirdNET-Go / BirdWeather station).
+  bool _switchedToLocal = false;
+  bool _limitPerSpecies = true;
+  bool _remoteLoading = false;
+  String? _remoteError;
+  DateTime? _seenRemoteDay;
+  int _remoteLoadRun = 0;
+  List<StationCall> _remoteCalls = const [];
+  final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  final LinkedHashMap<String, File> _remoteFileCache = LinkedHashMap<String, File>();
+  final Map<String, Future<File?>> _remoteDownloads = {};
+  int _activeDownloads = 0;
+  final Queue<Completer<void>> _downloadWaiters = Queue<Completer<void>>();
+  static const int _maxConcurrentDownloads = 3;
+  static const int _maxRemoteDiskFiles = 32;
+
+  StationFeed? get _activeFeed => _switchedToLocal ? null : widget.feed;
+  bool get _isRemote => _activeFeed != null;
 
   // Live detection markers.
   final List<_SonographMarker> _markers = [];
@@ -112,6 +234,11 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   bool _disposed = false;
   bool _capturing = false;
   String? _seenSessionUuid;
+
+  // Cached derived detection lists (invalidated only when store/settings change,
+  // avoiding O(N log N) work on every 60 fps live animation frame).
+  List<_ReplayClip>? _cachedReplayClips;
+  List<({String sci, String common, int count, DateTime last})>? _cachedRecentSpecies;
 
   // Temporary live-tuning size for the bird images in both Live & Replay modes.
   double _birdArtSize = 150.0;
@@ -143,6 +270,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   bool _clipPlaying = false;
   Duration _clipPos = Duration.zero;
   Duration _clipDur = Duration.zero;
+  Duration _clipStartOffset = Duration.zero;
 
   AppState get app => widget.app;
   ScribbleTrace get _trace => app.engine.scribble;
@@ -164,6 +292,10 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     app.engine.addListener(_onChanged);
     app.store.addListener(_onStoreChanged);
     app.settings.addListener(_onChanged);
+    widget.feed?.addListener(_onFeedChanged);
+    if (_isRemote) {
+      unawaited(_loadRemoteDay());
+    }
     _syncTicker();
   }
 
@@ -173,6 +305,8 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     app.engine.removeListener(_onChanged);
     app.store.removeListener(_onStoreChanged);
     app.settings.removeListener(_onChanged);
+    widget.feed?.removeListener(_onFeedChanged);
+    _http.close(force: true);
     _ticker.dispose();
     _texture.dispose();
     _replayScroll.dispose();
@@ -203,17 +337,141 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     return app.store.forPlate(app.settings.plateModel, session: ses);
   }
 
-  /// Detections in the current session with saved audio clips, chronological (oldest -> newest).
-  List<Detection> _clipDetectionsChrono() {
-    final list = [
-      for (final d in _currentDetections())
-        if (d.hasClip && !app.settings.isIgnoredSpecies(d.common, d.sci)) d,
-    ];
-    list.sort((a, b) => a.at.compareTo(b.at));
+  void _invalidateDerivedLists() {
+    _cachedReplayClips = null;
+    _cachedRecentSpecies = null;
+  }
+
+  DateTime _remoteDayOf(StationFeed feed) {
+    final d = feed.day ?? DateTime.now();
+    return DateTime(d.year, d.month, d.day);
+  }
+
+  void _resetReplayPlayback() {
+    _handoffTimer?.cancel();
+    _fadeTimer?.cancel();
+    unawaited(_players[_activeSlot]?.stop());
+    unawaited(_players[1 - _activeSlot]?.stop());
+    _playingClipKey = null;
+    _preloadedKey = null;
+    _clipPlaying = false;
+    _clipPos = Duration.zero;
+    _clipDur = Duration.zero;
+    _clipStartOffset = Duration.zero;
+    if (_replayScroll.hasClients) _replayScroll.jumpTo(0);
+  }
+
+  void _onFeedChanged() {
+    final feed = _activeFeed;
+    if (feed == null || _disposed) return;
+    final day = _remoteDayOf(feed);
+    if (_seenRemoteDay != day) {
+      _resetReplayPlayback();
+      unawaited(_loadRemoteDay());
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _loadRemoteDay() async {
+    final feed = _activeFeed;
+    if (feed == null) return;
+    final day = _remoteDayOf(feed);
+    _seenRemoteDay = day;
+    final run = ++_remoteLoadRun;
+    if (mounted) {
+      setState(() {
+        _remoteLoading = true;
+        _remoteError = null;
+      });
+    }
+    try {
+      final now = DateTime.now();
+      final isToday = day.year == now.year && day.month == now.month && day.day == now.day;
+      List<StationCall>? calls;
+      if (!isToday && feed.archive != null) {
+        calls = await feed.archive!.callsOn(day);
+      }
+      calls ??= await feed.callsOn(day);
+      if (_disposed || !mounted || run != _remoteLoadRun || !_isRemote) return;
+      _remoteCalls = calls;
+      _invalidateDerivedLists();
+      setState(() {
+        _remoteLoading = false;
+        _remoteError = null;
+      });
+    } catch (e) {
+      if (_disposed || !mounted || run != _remoteLoadRun || !_isRemote) return;
+      debugPrint('remote sonograph load: $e');
+      _remoteCalls = const [];
+      _invalidateDerivedLists();
+      setState(() {
+        _remoteLoading = false;
+        _remoteError = "Couldn't load calls from ${feed.station.name}.";
+      });
+    }
+  }
+
+  int get _totalEligibleRemoteCalls {
+    var n = 0;
+    for (final c in _remoteCalls) {
+      if (c.audioUrl != null &&
+          c.audioUrl!.isNotEmpty &&
+          c.verified != 'false_positive' &&
+          !app.settings.isIgnoredSpecies(c.common, c.sci)) {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  /// Clips shown in Replay mode, chronological (oldest -> newest).
+  List<_ReplayClip> _replayClips() {
+    final cached = _cachedReplayClips;
+    if (cached != null) return cached;
+    final List<_ReplayClip> list;
+    if (_isRemote) {
+      final picked = selectRemoteSonographCalls(
+        _remoteCalls,
+        maxPerSpecies: _limitPerSpecies ? 2 : null,
+        isIgnored: app.settings.isIgnoredSpecies,
+      );
+      final dayKey = _seenRemoteDay != null ? ymd(_seenRemoteDay!) : '';
+      final stationId = _activeFeed?.station.id ?? 'remote';
+      list = [
+        for (final c in picked)
+          _ReplayClip(
+            key: 'remote:$stationId:$dayKey:${c.id}:${c.at.millisecondsSinceEpoch}',
+            sci: c.sci,
+            common: c.common,
+            at: c.at,
+            confidence: c.confidence,
+            remoteCall: c,
+          ),
+      ];
+    } else {
+      final dets = [
+        for (final d in _currentDetections())
+          if (d.hasClip && !app.settings.isIgnoredSpecies(d.common, d.sci)) d,
+      ]..sort((a, b) => a.at.compareTo(b.at));
+      list = [
+        for (final d in dets)
+          _ReplayClip(
+            key: d.uuid,
+            sci: d.sci,
+            common: d.common,
+            at: d.at,
+            confidence: d.confidence,
+            localDetection: d,
+          ),
+      ];
+    }
+    _cachedReplayClips = list;
     return list;
   }
 
   void _onStoreChanged() {
+    _invalidateDerivedLists();
     final curSesUuid = app.store.selected?.uuid;
     if (curSesUuid != _seenSessionUuid) {
       _seenSessionUuid = curSesUuid;
@@ -250,6 +508,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   }
 
   void _onChanged() {
+    _invalidateDerivedLists();
     _syncTicker();
     if (mounted) setState(() {});
   }
@@ -311,7 +570,34 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     });
   }
 
+  void _switchToLocalLive({bool startRecording = false}) {
+    _resetReplayPlayback();
+    if (_isRemote) {
+      _switchedToLocal = true;
+      _invalidateDerivedLists();
+      if (app.settings.mode != AppMode.listen || (app.settings.stationId?.isNotEmpty ?? false)) {
+        app.settings.update((x) {
+          x.mode = AppMode.listen;
+          x.stationId = null;
+        });
+      }
+    }
+    setState(() {
+      _mode = SonographViewMode.live;
+      _scrollBackCols = 0;
+    });
+    _syncTicker();
+    if (startRecording && !app.engine.running && !app.engine.starting) {
+      unawaited(app.engine.start());
+    }
+  }
+
   void _setMode(SonographViewMode next) {
+    if (next == SonographViewMode.live && _isRemote) {
+      hapticTap();
+      _switchToLocalLive(startRecording: false);
+      return;
+    }
     if (_mode == next) return;
     hapticTap();
     if (_mode == SonographViewMode.replay && _clipPlaying) {
@@ -324,14 +610,14 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     _syncTicker();
   }
 
-  double _segWidthFor(Detection det) {
-    final decoded = _clipCache[det.uuid];
+  double _segWidthFor(_ReplayClip clip) {
+    final decoded = _clipCache[clip.key];
     return decoded != null
         ? (decoded.duration.inMilliseconds / 1000.0 * _pxPerSec).clamp(240.0, 900.0).toDouble()
         : 300.0;
   }
 
-  double _offsetOfClip(List<Detection> clips, int index) {
+  double _offsetOfClip(List<_ReplayClip> clips, int index) {
     var x = 52.0; // matches left padding
     for (var i = 0; i < index && i < clips.length; i++) {
       if (i > 0) {
@@ -347,7 +633,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     return x;
   }
 
-  void _scrollToClip(List<Detection> clips, int index) {
+  void _scrollToClip(List<_ReplayClip> clips, int index) {
     if (!_replayScroll.hasClients || index < 0 || index >= clips.length) return;
     final pos = _replayScroll.position;
     final x = _offsetOfClip(clips, index);
@@ -376,24 +662,18 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     if (app.engine.running || app.engine.starting) {
       unawaited(app.engine.stop());
     } else {
-      if (_mode != SonographViewMode.live) {
-        _handoffTimer?.cancel();
-        _fadeTimer?.cancel();
-        unawaited(_players[_activeSlot]?.pause());
-        unawaited(_players[1 - _activeSlot]?.stop());
-        setState(() {
-          _mode = SonographViewMode.live;
-          _clipPlaying = false;
-          _scrollBackCols = 0;
-        });
-        _syncTicker();
+      if (_isRemote || _mode != SonographViewMode.live) {
+        _switchToLocalLive(startRecording: true);
+      } else {
+        unawaited(app.engine.start());
       }
-      unawaited(app.engine.start());
     }
   }
 
   /// Recent distinct species heard in the current session, newest first.
   List<({String sci, String common, int count, DateTime last})> _recentSpecies() {
+    final cached = _cachedRecentSpecies;
+    if (cached != null) return cached;
     final dets = _currentDetections();
     final map = <String, ({String sci, String common, int count, DateTime last})>{};
     for (final d in dets) {
@@ -411,30 +691,131 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       }
     }
     final list = map.values.toList()..sort((a, b) => b.last.compareTo(a.last));
+    _cachedRecentSpecies = list;
     return list;
   }
 
   // ---- Replay mode: lazy HD decoding & LRU cache ----------------------------
 
-  Future<File?> _resolveClipFile(Detection det) async {
-    final primary = app.store.clipFileOf(det);
-    if (await primary.exists()) return primary;
-    // Fallback: check the alternate extension (.m4a <-> .wav) in the same folder.
-    final p = primary.path;
-    final altPath = p.endsWith('.m4a')
-        ? '${p.substring(0, p.length - 4)}.wav'
-        : p.endsWith('.wav')
-            ? '${p.substring(0, p.length - 4)}.m4a'
-            : null;
-    if (altPath != null) {
-      final alt = File(altPath);
-      if (await alt.exists()) return alt;
+  static String _detectAudioExt(String url, String? contentType, Uint8List bytes) {
+    final ct = (contentType ?? '').toLowerCase();
+    if (ct.contains('wav')) return '.wav';
+    if (ct.contains('flac')) return '.flac';
+    if (ct.contains('mpeg') || ct.contains('mp3')) return '.mp3';
+    if (ct.contains('mp4') || ct.contains('m4a') || ct.contains('aac')) return '.m4a';
+    if (bytes.length >= 4) {
+      if (bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46) return '.wav'; // RIFF
+      if (bytes[0] == 0x66 && bytes[1] == 0x4C && bytes[2] == 0x61 && bytes[3] == 0x43) return '.flac'; // fLaC
+      if (bytes[0] == 0x49 && bytes[1] == 0x44 && bytes[2] == 0x33) return '.mp3'; // ID3
+      if (bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0) return '.mp3';
+      if (bytes.length >= 8 &&
+          bytes[4] == 0x66 &&
+          bytes[5] == 0x74 &&
+          bytes[6] == 0x79 &&
+          bytes[7] == 0x70) {
+        return '.m4a'; // ftyp
+      }
     }
-    return null;
+    final lower = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
+    for (final ext in const ['.wav', '.mp3', '.flac', '.m4a', '.aac']) {
+      if (lower.endsWith(ext)) return ext;
+    }
+    return '.mp3';
   }
 
-  void _ensureClipDecoded(Detection det) {
-    final key = det.uuid;
+  Future<File?> _downloadRemoteAudio(String url) {
+    final cached = _remoteFileCache.remove(url);
+    if (cached != null) {
+      if (cached.existsSync()) {
+        _remoteFileCache[url] = cached;
+        return Future.value(cached);
+      }
+    }
+    final existing = _remoteDownloads[url];
+    if (existing != null) return existing;
+    final fut = _downloadRemoteAudioImpl(url);
+    _remoteDownloads[url] = fut;
+    fut.whenComplete(() => _remoteDownloads.remove(url));
+    return fut;
+  }
+
+  Future<File?> _downloadRemoteAudioImpl(String url) async {
+    while (_activeDownloads >= _maxConcurrentDownloads) {
+      final waiter = Completer<void>();
+      _downloadWaiters.add(waiter);
+      await waiter.future;
+      if (_disposed) return null;
+    }
+    _activeDownloads++;
+    try {
+      final uri = Uri.tryParse(url);
+      if (uri == null || !uri.hasScheme) return null;
+      final req = await _http.getUrl(uri).timeout(const Duration(seconds: 6));
+      final res = await req.close().timeout(const Duration(seconds: 6));
+      if (res.statusCode != 200) {
+        await res.drain<void>().catchError((_) {});
+        return null;
+      }
+      final bb = BytesBuilder(copy: false);
+      const maxBytes = 20 * 1024 * 1024; // 20 MB cap
+      await for (final chunk in res.timeout(const Duration(seconds: 8))) {
+        if (_disposed) return null;
+        bb.add(chunk);
+        if (bb.length > maxBytes) return null;
+      }
+      final bytes = bb.takeBytes();
+      if (bytes.length < 64) return null;
+      final ext = _detectAudioExt(url, res.headers.contentType?.mimeType, bytes);
+      final dir = Directory('${Directory.systemTemp.path}/birdsongs_remote_clips');
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final name = '${url.hashCode.toUnsigned(32).toRadixString(16)}$ext';
+      final file = File('${dir.path}/$name');
+      await file.writeAsBytes(bytes, flush: true);
+      while (_remoteFileCache.length >= _maxRemoteDiskFiles) {
+        final oldKey = _remoteFileCache.keys.first;
+        final oldFile = _remoteFileCache.remove(oldKey);
+        if (oldFile != null && oldFile.path != file.path) {
+          unawaited(oldFile.delete().catchError((_) => oldFile));
+        }
+      }
+      _remoteFileCache[url] = file;
+      return file;
+    } catch (e) {
+      debugPrint('remote clip download ($url): $e');
+      return null;
+    } finally {
+      _activeDownloads--;
+      if (_downloadWaiters.isNotEmpty) {
+        _downloadWaiters.removeFirst().complete();
+      }
+    }
+  }
+
+  Future<File?> _resolveClipFile(_ReplayClip clip) async {
+    final det = clip.localDetection;
+    if (det != null) {
+      final primary = app.store.clipFileOf(det);
+      if (await primary.exists()) return primary;
+      // Fallback: check the alternate extension (.m4a <-> .wav) in the same folder.
+      final p = primary.path;
+      final altPath = p.endsWith('.m4a')
+          ? '${p.substring(0, p.length - 4)}.wav'
+          : p.endsWith('.wav')
+              ? '${p.substring(0, p.length - 4)}.m4a'
+              : null;
+      if (altPath != null) {
+        final alt = File(altPath);
+        if (await alt.exists()) return alt;
+      }
+      return null;
+    }
+    final url = clip.remoteCall?.audioUrl;
+    if (url == null || url.isEmpty) return null;
+    return _downloadRemoteAudio(url);
+  }
+
+  void _ensureClipDecoded(_ReplayClip clip) {
+    final key = clip.key;
     if (_clipCache.containsKey(key)) {
       final existing = _clipCache.remove(key)!;
       _clipCache[key] = existing;
@@ -442,20 +823,20 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     }
     if (_decodingKeys.contains(key) || _failedKeys.contains(key) || _disposed) return;
     _decodingKeys.add(key);
-    unawaited(_decodeClip(det));
+    unawaited(_decodeClip(clip));
   }
 
-  Future<void> _decodeClip(Detection det) async {
-    final key = det.uuid;
+  Future<void> _decodeClip(_ReplayClip clip) async {
+    final key = clip.key;
     try {
-      final file = await _resolveClipFile(det);
+      final file = await _resolveClipFile(clip);
       if (_disposed || !mounted) return;
       if (file == null) {
         _failedKeys.add(key);
         setState(() {});
         return;
       }
-      final samples = await _decodeFileToFloat(file);
+      var samples = await _decodeFileToFloat(file);
       if (_disposed || !mounted) return;
       if (samples == null || samples.isEmpty) {
         _failedKeys.add(key);
@@ -464,6 +845,16 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       }
 
       const rate = 48000;
+      // Trim BirdWeather soundscape recordings down to the call's sub-clip window.
+      final win = clip.clipWindow;
+      if (win != null) {
+        final startIdx = (win.$1 * rate).round().clamp(0, samples.length);
+        final endIdx = (win.$2 * rate).round().clamp(startIdx, samples.length);
+        if (endIdx > startIdx + 256) {
+          samples = Float32List.sublistView(samples, startIdx, endIdx);
+        }
+      }
+
       final estCols = math.max(16, (samples.length / (rate * ScribbleTrace.sonographSliceMs / 1000)).ceil());
       final tmp = ScribbleTrace(capacity: 64, sonographCapacity: estCols + 32, sampleRate: rate);
       final startCol = tmp.sonographCount;
@@ -512,7 +903,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       );
       if (mounted) setState(() {});
     } catch (e) {
-      debugPrint('replay decode clip ${det.id}: $e');
+      debugPrint('replay decode clip ${clip.key}: $e');
       _failedKeys.add(key);
       if (mounted) setState(() {});
     } finally {
@@ -546,13 +937,17 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     _players[slot] = p;
     _playerSubs.add(p.onPositionChanged.listen((pos) {
       if (!mounted || slot != _activeSlot) return;
-      setState(() => _clipPos = pos);
+      final rel = pos > _clipStartOffset ? pos - _clipStartOffset : Duration.zero;
+      setState(() => _clipPos = rel);
     }));
     _playerSubs.add(p.onDurationChanged.listen((dur) {
       if (!mounted || slot != _activeSlot || dur <= Duration.zero) return;
-      setState(() => _clipDur = dur);
-      if (_clipPlaying && !_advancing) {
-        _scheduleHandoff(slot: slot, totalDur: dur, currentPos: _clipPos);
+      // Preserve sub-clip window duration for BirdWeather soundscapes.
+      if (_clipStartOffset == Duration.zero && _clipDur == Duration.zero) {
+        setState(() => _clipDur = dur);
+        if (_clipPlaying && !_advancing) {
+          _scheduleHandoff(slot: slot, totalDur: dur, currentPos: _clipPos);
+        }
       }
     }));
     _playerSubs.add(p.onPlayerStateChanged.listen((st) {
@@ -588,15 +983,15 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   /// Pre-buffers the next chronological clip in the standby player at volume 0
   /// so it can fade in seamlessly over the last [_overlap] of the current clip.
   Future<void> _preloadNextAfter(String currentKey) async {
-    final clips = _clipDetectionsChrono();
-    final idx = clips.indexWhere((d) => d.uuid == currentKey);
+    final clips = _replayClips();
+    final idx = clips.indexWhere((c) => c.key == currentKey);
     if (idx < 0 || idx + 1 >= clips.length) {
       _preloadedKey = null;
       return;
     }
     final next = clips[idx + 1];
     _ensureClipDecoded(next);
-    if (_preloadedKey == next.uuid) return;
+    if (_preloadedKey == next.key) return;
     final file = await _resolveClipFile(next);
     if (_disposed || !mounted || file == null) {
       _preloadedKey = null;
@@ -607,8 +1002,12 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       await standby.stop();
       await standby.setVolume(0.0);
       await standby.setSource(DeviceFileSource(file.path));
+      final win = next.clipWindow;
+      if (win != null && win.$1 > 0) {
+        await standby.seek(Duration(milliseconds: (win.$1 * 1000).round()));
+      }
       if (!_disposed && mounted && _playingClipKey == currentKey) {
-        _preloadedKey = next.uuid;
+        _preloadedKey = next.key;
       }
     } catch (e) {
       debugPrint('preload next clip: $e');
@@ -622,8 +1021,8 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     if (_advancing || _disposed || !mounted || _mode != SonographViewMode.replay) return;
     if (fromSlot != _activeSlot) return;
     _handoffTimer?.cancel();
-    final clips = _clipDetectionsChrono();
-    final idx = _playingClipKey == null ? -1 : clips.indexWhere((d) => d.uuid == _playingClipKey);
+    final clips = _replayClips();
+    final idx = _playingClipKey == null ? -1 : clips.indexWhere((c) => c.key == _playingClipKey);
     if (idx < 0 || idx + 1 >= clips.length) {
       setState(() {
         _clipPlaying = false;
@@ -635,18 +1034,22 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     _advancing = true;
     final next = clips[idx + 1];
     final nextSlot = 1 - _activeSlot;
-    final preloadedReady = _preloadedKey == next.uuid && _players[nextSlot] != null;
+    final preloadedReady = _preloadedKey == next.key && _players[nextSlot] != null;
 
     _scrollToClip(clips, idx + 1);
     if (preloadedReady) {
       final oldPlayer = _players[_activeSlot];
       final nextPlayer = _players[nextSlot]!;
-      final cached = _clipCache[next.uuid];
-      final nextDur = cached?.duration ?? Duration.zero;
+      final cached = _clipCache[next.key];
+      final win = next.clipWindow;
+      final nextStart = win != null ? Duration(milliseconds: (win.$1 * 1000).round()) : Duration.zero;
+      final nextDur = cached?.duration ??
+          (win != null ? Duration(milliseconds: ((win.$2 - win.$1) * 1000).round()) : Duration.zero);
       _activeSlot = nextSlot;
       _preloadedKey = null;
+      _clipStartOffset = nextStart;
       setState(() {
-        _playingClipKey = next.uuid;
+        _playingClipKey = next.key;
         _clipPlaying = true;
         _clipPos = Duration.zero;
         _clipDur = nextDur;
@@ -657,7 +1060,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       // Start incoming clip while outgoing clip is still playing, then crossfade.
       unawaited(nextPlayer.resume().whenComplete(() {
         _advancing = false;
-        _crossfade(outgoing: oldPlayer, incoming: nextPlayer, nextKey: next.uuid);
+        _crossfade(outgoing: oldPlayer, incoming: nextPlayer, nextKey: next.key);
       }));
     } else {
       unawaited(_playOrSeekClip(next).whenComplete(() => _advancing = false));
@@ -689,13 +1092,16 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     });
   }
 
-  Future<void> _playOrSeekClip(Detection det, {double? seekFraction}) async {
+  Future<void> _playOrSeekClip(_ReplayClip clip, {double? seekFraction}) async {
     final p = _ensureSlot(_activeSlot);
-    final file = await _resolveClipFile(det);
+    final file = await _resolveClipFile(clip);
     if (file == null) return;
-    final key = det.uuid;
+    final key = clip.key;
     final cached = _clipCache[key];
-    final knownDur = cached?.duration ?? _clipDur;
+    final win = clip.clipWindow;
+    final startOff = win != null ? Duration(milliseconds: (win.$1 * 1000).round()) : Duration.zero;
+    final winDur = win != null ? Duration(milliseconds: ((win.$2 - win.$1) * 1000).round()) : Duration.zero;
+    final knownDur = cached?.duration ?? (winDur > Duration.zero ? winDur : _clipDur);
 
     if (_playingClipKey == key && _clipPlaying && seekFraction == null) {
       _handoffTimer?.cancel();
@@ -705,15 +1111,15 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       return;
     }
 
-    Duration? startAt;
+    Duration? relStart;
     if (seekFraction != null && knownDur > Duration.zero) {
-      startAt = Duration(milliseconds: (knownDur.inMilliseconds * seekFraction.clamp(0.0, 1.0)).round());
+      relStart = Duration(milliseconds: (knownDur.inMilliseconds * seekFraction.clamp(0.0, 1.0)).round());
     }
 
-    if (_playingClipKey == key && _clipPlaying && startAt != null) {
-      await p.seek(startAt);
+    if (_playingClipKey == key && _clipPlaying && relStart != null) {
+      await p.seek(startOff + relStart);
       if (knownDur > Duration.zero) {
-        _scheduleHandoff(slot: _activeSlot, totalDur: knownDur, currentPos: startAt);
+        _scheduleHandoff(slot: _activeSlot, totalDur: knownDur, currentPos: relStart);
       }
       return;
     }
@@ -722,17 +1128,20 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     _fadeTimer?.cancel();
     _toastTimer?.cancel();
     _preloadedKey = null;
+    _clipStartOffset = startOff;
+    final targetDur = cached?.duration ?? winDur;
     setState(() {
       _playingClipKey = key;
-      _clipPos = startAt ?? Duration.zero;
-      if (cached != null) _clipDur = cached.duration;
+      _clipPos = relStart ?? Duration.zero;
+      _clipDur = targetDur;
     });
     await _players[1 - _activeSlot]?.stop();
     await p.stop();
     await p.setVolume(1.0);
-    await p.play(DeviceFileSource(file.path), position: startAt);
-    if (cached != null) {
-      _scheduleHandoff(slot: _activeSlot, totalDur: cached.duration, currentPos: startAt ?? Duration.zero);
+    final absStart = startOff + (relStart ?? Duration.zero);
+    await p.play(DeviceFileSource(file.path), position: absStart > Duration.zero ? absStart : null);
+    if (targetDur > Duration.zero) {
+      _scheduleHandoff(slot: _activeSlot, totalDur: targetDur, currentPos: relStart ?? Duration.zero);
     }
     unawaited(_preloadNextAfter(key));
   }
@@ -746,11 +1155,11 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     if (mounted) setState(() => _clipPlaying = false);
   }
 
-  Future<void> _resumeOrPlayReplay(List<Detection> clips) async {
+  Future<void> _resumeOrPlayReplay(List<_ReplayClip> clips) async {
     if (clips.isEmpty) return;
     if (_clipPlaying) return;
     if (_playingClipKey != null) {
-      final current = clips.where((d) => d.uuid == _playingClipKey).firstOrNull;
+      final current = clips.where((c) => c.key == _playingClipKey).firstOrNull;
       if (current != null && _players[_activeSlot] != null && _clipPos > Duration.zero) {
         final p = _players[_activeSlot]!;
         await p.setVolume(1.0);
@@ -758,19 +1167,19 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
         if (_clipDur > Duration.zero) {
           _scheduleHandoff(slot: _activeSlot, totalDur: _clipDur, currentPos: _clipPos);
         }
-        unawaited(_preloadNextAfter(current.uuid));
+        unawaited(_preloadNextAfter(current.key));
         return;
       }
     }
     final target = _playingClipKey != null
-        ? (clips.where((d) => d.uuid == _playingClipKey).firstOrNull ?? clips.first)
+        ? (clips.where((c) => c.key == _playingClipKey).firstOrNull ?? clips.first)
         : clips.first;
     final idx = clips.indexOf(target);
     if (idx >= 0) _scrollToClip(clips, idx);
     await _playOrSeekClip(target);
   }
 
-  Future<void> _restartReplay(List<Detection> clips) async {
+  Future<void> _restartReplay(List<_ReplayClip> clips) async {
     if (clips.isEmpty) return;
     _handoffTimer?.cancel();
     _fadeTimer?.cancel();
@@ -785,9 +1194,9 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     await _playOrSeekClip(clips.first, seekFraction: 0.0);
   }
 
-  Future<void> _skipReplay(List<Detection> clips, int delta) async {
+  Future<void> _skipReplay(List<_ReplayClip> clips, int delta) async {
     if (clips.isEmpty) return;
-    final curIdx = _playingClipKey == null ? -1 : clips.indexWhere((d) => d.uuid == _playingClipKey);
+    final curIdx = _playingClipKey == null ? -1 : clips.indexWhere((c) => c.key == _playingClipKey);
     final nextIdx = curIdx < 0
         ? (delta > 0 ? 0 : clips.length - 1)
         : (curIdx + delta).clamp(0, clips.length - 1);
@@ -795,7 +1204,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     await _playOrSeekClip(clips[nextIdx], seekFraction: 0.0);
   }
 
-  Future<void> _toggleSpacePlay(List<Detection> clips) async {
+  Future<void> _toggleSpacePlay(List<_ReplayClip> clips) async {
     if (clips.isEmpty) return;
     if (_clipPlaying) {
       await _pauseReplay();
@@ -882,15 +1291,22 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     final running = app.engine.running;
     final starting = app.engine.starting;
     final liveSpecies = app.engine.liveSpecies;
-    final recent = _recentSpecies();
-    final clips = _clipDetectionsChrono();
+    final recent = _mode == SonographViewMode.live ? _recentSpecies() : const <({String sci, String common, int count, DateTime last})>[];
+    final clips = _mode == SonographViewMode.replay ? _replayClips() : const <_ReplayClip>[];
     final screenW = MediaQuery.sizeOf(context).width;
 
-    // Session header label adapted to available width (shown bottom-left).
+    // Session or remote station header label adapted to available width (shown bottom-left).
+    final feed = _activeFeed;
     final ses = app.store.selected;
     final sesIdx = app.store.selectedIndex;
     final String? sessionLabel;
-    if (ses != null) {
+    if (feed != null) {
+      final d = _remoteDayOf(feed);
+      final now = DateTime.now();
+      final isToday = d.year == now.year && d.month == now.month && d.day == now.day;
+      final dayPart = isToday ? 'Today' : dayWords(d);
+      sessionLabel = screenW >= 540 ? '${feed.station.name} · $dayPart' : dayPart;
+    } else if (ses != null) {
       final numPart = sesIdx >= 0 ? '#${sesIdx + 1}' : '';
       if (screenW >= 620) {
         sessionLabel = numPart.isNotEmpty
@@ -904,6 +1320,9 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     } else {
       sessionLabel = null;
     }
+    final showStepNav = feed != null || app.store.sessions.length > 1;
+    final canStepBack = feed != null ? feed.canStepBack : sesIdx > 0;
+    final canStepForward = feed != null ? feed.canStepOn : (sesIdx >= 0 && sesIdx < app.store.sessions.length - 1);
 
     return CallbackShortcuts(
       bindings: {
@@ -1009,20 +1428,24 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                                       color: ink,
                                     ),
                                   ),
-                                if (!_capturing && (app.store.sessions.length > 1 || widget.onOpenCalendar != null)) ...[
+                                if (!_capturing && (showStepNav || widget.onOpenCalendar != null)) ...[
                                   const SizedBox(width: 6),
-                                  if (app.store.sessions.length > 1)
+                                  if (showStepNav)
                                     IconButton(
                                       constraints: const BoxConstraints.tightFor(width: 28, height: 32),
                                       padding: EdgeInsets.zero,
                                       iconSize: 18,
-                                      tooltip: 'Earlier session',
+                                      tooltip: feed != null ? 'Previous day' : 'Earlier session',
                                       color: ink,
                                       icon: const Icon(Symbols.chevron_left),
-                                      onPressed: sesIdx > 0
+                                      onPressed: canStepBack
                                           ? () {
                                               hapticTap();
-                                              app.store.step(-1);
+                                              if (feed != null) {
+                                                feed.stepDay(-1);
+                                              } else {
+                                                app.store.step(-1);
+                                              }
                                             }
                                           : null,
                                     ),
@@ -1039,18 +1462,22 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                                         widget.onOpenCalendar!();
                                       },
                                     ),
-                                  if (app.store.sessions.length > 1)
+                                  if (showStepNav)
                                     IconButton(
                                       constraints: const BoxConstraints.tightFor(width: 28, height: 32),
                                       padding: EdgeInsets.zero,
                                       iconSize: 18,
-                                      tooltip: 'Later session',
+                                      tooltip: feed != null ? 'Next day' : 'Later session',
                                       color: ink,
                                       icon: const Icon(Symbols.chevron_right),
-                                      onPressed: (sesIdx >= 0 && sesIdx < app.store.sessions.length - 1)
+                                      onPressed: canStepForward
                                           ? () {
                                               hapticTap();
-                                              app.store.step(1);
+                                              if (feed != null) {
+                                                feed.stepDay(1);
+                                              } else {
+                                                app.store.step(1);
+                                              }
                                             }
                                           : null,
                                     ),
@@ -1092,7 +1519,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                               _modeChip(
                                 SonographViewMode.live,
                                 Symbols.mic,
-                                'Live',
+                                _isRemote ? 'Switch to local Live' : 'Live',
                                 const BorderRadius.horizontal(left: Radius.circular(SourcePill.height / 2)),
                               ),
                               _modeChip(
@@ -1369,14 +1796,55 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
 
   // ---- Replay Mode: continuous gap-collapsed session visual history ---------
 
-  Widget _buildReplayHistory(List<Detection> clips) {
+  Widget _buildReplayHistory(List<_ReplayClip> clips) {
     const minHz = ScribbleTrace.minHz;
     const maxHz = ScribbleTrace.maxHz;
+    if (_isRemote && _remoteLoading) {
+      return Center(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox.square(
+              dimension: 16,
+              child: CircularProgressIndicator(strokeWidth: 1.8, color: sepia),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              'Loading ${_activeFeed!.station.name} calls…',
+              style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: sepia),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_isRemote && _remoteError != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _remoteError!,
+              style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: sepia),
+            ),
+            const SizedBox(height: 10),
+            TextButton(
+              onPressed: () {
+                hapticTap();
+                unawaited(_loadRemoteDay());
+              },
+              child: const Text('Try again', style: TextStyle(fontFamily: caps, color: madder)),
+            ),
+          ],
+        ),
+      );
+    }
     if (clips.isEmpty) {
       return Center(
         child: Text(
-          'No recorded detection clips in this session yet.',
-          style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: sepia),
+          _isRemote
+              ? 'No recorded audio clips from ${_activeFeed!.station.name} for this day.'
+              : 'No recorded detection clips in this session yet.',
+          style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: sepia),
         ),
       );
     }
@@ -1424,9 +1892,9 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                   final prev = i > 0 ? clips[i - 1] : null;
                   final gap = prev == null ? Duration.zero : det.at.difference(prev.at);
                   _ensureClipDecoded(det);
-                  final decoded = _clipCache[det.uuid];
+                  final decoded = _clipCache[det.key];
                   final segWidth = _segWidthFor(det);
-                  final isCurrent = _playingClipKey == det.uuid;
+                  final isCurrent = _playingClipKey == det.key;
                   final isPlayingThis = isCurrent && _clipPlaying;
                   final totalDurMs = isCurrent && _clipDur.inMilliseconds > 0
                       ? _clipDur.inMilliseconds
@@ -1464,7 +1932,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                                       painter: _ClipSonographPainter(image: decoded.image),
                                     ),
                                   )
-                                else if (_failedKeys.contains(det.uuid))
+                                else if (_failedKeys.contains(det.key))
                                   Center(
                                     child: Text(
                                       'Clip unavailable',
@@ -1679,12 +2147,13 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
         ),
       );
 
-  Widget _buildReplayBottomBar(List<Detection> clips) {
+  Widget _buildReplayBottomBar(List<_ReplayClip> clips) {
     if (clips.isEmpty) return const SizedBox.shrink();
-    final curIdx = _playingClipKey == null ? -1 : clips.indexWhere((d) => d.uuid == _playingClipKey);
+    final curIdx = _playingClipKey == null ? -1 : clips.indexWhere((c) => c.key == _playingClipKey);
     final activeDet = curIdx >= 0 ? clips[curIdx] : null;
     final hasPrev = curIdx > 0;
     final hasNext = curIdx < clips.length - 1;
+    final totalRemote = _isRemote ? _totalEligibleRemoteCalls : 0;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1731,6 +2200,60 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
             ],
           ),
         ),
+        if (_isRemote && totalRemote > 0) ...[
+          const SizedBox(width: 8),
+          Tooltip(
+            message: _limitPerSpecies
+                ? '2 calls per species (${clips.length} of $totalRemote) — tap to show all'
+                : 'Showing all $totalRemote calls — tap to filter to 2 per species',
+            child: Material(
+              color: _limitPerSpecies ? ink : paper.withValues(alpha: 0.85),
+              shape: StadiumBorder(side: BorderSide(color: ink.withValues(alpha: 0.45))),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  hapticTap();
+                  final nextFilter = !_limitPerSpecies;
+                  setState(() {
+                    _limitPerSpecies = nextFilter;
+                    _invalidateDerivedLists();
+                  });
+                  final nextClips = _replayClips();
+                  if (_playingClipKey != null && !nextClips.any((c) => c.key == _playingClipKey)) {
+                    _resetReplayPlayback();
+                    setState(() {});
+                  }
+                },
+                child: SizedBox(
+                  height: SourcePill.height,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Symbols.filter_list,
+                          size: 15,
+                          color: _limitPerSpecies ? paper : ink.withValues(alpha: 0.8),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _limitPerSpecies ? '2 / sp' : 'All',
+                          style: TextStyle(
+                            fontFamily: caps,
+                            fontSize: 11.5,
+                            letterSpacing: 0.4,
+                            color: _limitPerSpecies ? paper : ink.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
         if (activeDet != null) ...[
           const SizedBox(width: 8),
           Text(

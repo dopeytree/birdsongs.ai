@@ -149,11 +149,14 @@ class JournalStore extends ChangeNotifier {
   /// Never triggers new-species notifications.
   void syncFromDetections(DetectionStore store, Settings settings) {
     final grouped = <String, _DetectionSummary>{};
+    final sessionsByUuid = <String, Session>{
+      for (final s in store.sessions) s.uuid: s,
+    };
     for (final d in store.all) {
       final sci = d.sci.trim();
       if (sci.isEmpty || settings.isIgnoredSpecies(d.common, sci)) continue;
       final common = d.common.trim();
-      final ses = store.sessionOf(d);
+      final ses = (d.sessionUuid != null ? sessionsByUuid[d.sessionUuid] : null) ?? store.sessionOf(d);
       final place = ses?.placeName?.trim();
       final existing = grouped[sci];
       if (existing == null) {

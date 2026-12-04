@@ -343,6 +343,39 @@ class PlateLibrary {
     return out;
   }
 
+  /// Returns true when [bytes] decode as a valid raster image header.
+  static Future<bool> _isValidImageBytes(Uint8List bytes) async {
+    if (bytes.isEmpty) return false;
+    ui.ImmutableBuffer? buf;
+    ui.ImageDescriptor? desc;
+    try {
+      buf = await ui.ImmutableBuffer.fromUint8List(bytes);
+      desc = await ui.ImageDescriptor.encoded(buf);
+      return desc.width > 0 && desc.height > 0;
+    } catch (_) {
+      return false;
+    } finally {
+      desc?.dispose();
+      buf?.dispose();
+    }
+  }
+
+  /// Returns true when [file] decodes as a valid raster image header.
+  static Future<bool> _isValidImageFile(File file) async {
+    ui.ImmutableBuffer? buf;
+    ui.ImageDescriptor? desc;
+    try {
+      buf = await ui.ImmutableBuffer.fromFilePath(file.path);
+      desc = await ui.ImageDescriptor.encoded(buf);
+      return desc.width > 0 && desc.height > 0;
+    } catch (_) {
+      return false;
+    } finally {
+      desc?.dispose();
+      buf?.dispose();
+    }
+  }
+
   Future<PlateArt?> _tryCodexServer(String sci, PlateStyle style) async {
     final base = _codexServerUrl;
     if (base.isEmpty) return null;
@@ -355,24 +388,31 @@ class PlateLibrary {
     final file = File('${dir.path}/${_name(url)}');
     final metaFile = File('${file.path}.meta.json');
     if (await file.exists() && await file.length() > 0) {
-      var ready = true;
-      var credit = 'Cached on Codex server.';
-      try {
-        if (await metaFile.exists()) {
-          final meta = jsonDecode(await metaFile.readAsString()) as Map<String, dynamic>;
-          ready = meta['ready'] != false;
-          if (meta['credit'] is String && (meta['credit'] as String).isNotEmpty) {
-            credit = meta['credit'] as String;
+      if (await _isValidImageFile(file)) {
+        var ready = true;
+        var credit = 'Cached on Codex server.';
+        try {
+          if (await metaFile.exists()) {
+            final meta = jsonDecode(await metaFile.readAsString()) as Map<String, dynamic>;
+            ready = meta['ready'] != false;
+            if (meta['credit'] is String && (meta['credit'] as String).isNotEmpty) {
+              credit = meta['credit'] as String;
+            }
           }
-        }
+        } catch (_) {}
+        final cand = PlateCandidate(url, ready: ready, credit: credit);
+        _logDiag(sci, 'codex_server', 'cache');
+        return load(cand, style);
+      }
+      // Evict invalid cached response (e.g. proxy HTML) and re-fetch/fallback.
+      try {
+        await file.delete();
+        if (await metaFile.exists()) await metaFile.delete();
       } catch (_) {}
-      final cand = PlateCandidate(url, ready: ready, credit: credit);
-      _logDiag(sci, 'codex_server', 'cache');
-      return load(cand, style);
     }
 
     try {
-      final req = await _client.getUrl(Uri.parse(url));
+      final req = await _client.getUrl(Uri.parse(url)).timeout(const Duration(seconds: 4));
       final res = await req.close().timeout(const Duration(seconds: 4));
       if (res.statusCode == 404) {
         await res.drain<void>();
@@ -385,12 +425,18 @@ class PlateLibrary {
       }
       final kind = (res.headers.value('x-plate-kind') ?? 'illustration').toLowerCase();
       final artist = (res.headers.value('x-plate-artist') ?? '').trim();
-      final all = BytesBuilder(copy: false);
-      await for (final chunk in res) {
-        all.add(chunk);
+      final bytes = await () async {
+        final all = BytesBuilder(copy: false);
+        await for (final chunk in res.timeout(const Duration(seconds: 6))) {
+          all.add(chunk);
+        }
+        return all.takeBytes();
+      }()
+          .timeout(const Duration(seconds: 10));
+      if (!await _isValidImageBytes(bytes)) {
+        _logDiag(sci, 'error', 'Codex server returned invalid image bytes');
+        return null;
       }
-      final bytes = all.takeBytes();
-      if (bytes.isEmpty) return null;
       final part = File('${file.path}.part');
       await part.writeAsBytes(bytes, flush: true);
       await part.rename(file.path);
@@ -425,20 +471,35 @@ class PlateLibrary {
         }
       }
     }
+    // 0. Honor synced curated preferred image URL before server defaults.
+    final prefUrl = curation?.of(sci)?.preferredImageUrl;
+    if (prefUrl != null && prefUrl.isNotEmpty && !(curation?.isImageRejected(sci, prefUrl) ?? false)) {
+      try {
+        final art = await load(PlateCandidate(prefUrl, ready: false, credit: 'Curated plate.'), style);
+        _logDiag(sci, 'preferred', prefUrl);
+        return art;
+      } catch (e) {
+        debugPrint('preferred plate $sci ($prefUrl): $e');
+      }
+    }
     // 1. Optional self-hosted Unraid / LAN Codex server first (instant local cache).
     if (_codexServerUrl.isNotEmpty) {
       final fromServer = await _tryCodexServer(sci, style);
       if (fromServer != null) return fromServer;
     }
     // 2. Fast path: use curated custom URLs or ready-made Fugleramme cut-outs
-    // immediately without hitting Wikimedia Commons API at all.
+    // immediately without hitting Wikimedia Commons API at all. Try each
+    // candidate in order so a failing custom URL falls back to Fugleramme.
     await (_manifestLoad ??= _loadManifest());
     final instant = _instantCandidates(sci);
-    if (instant.isNotEmpty) {
-      final first = instant.first;
-      final art = await load(first, style);
-      _logDiag(sci, first.ready ? 'fugleramme' : 'custom', first.url);
-      return art;
+    for (final cand in instant) {
+      try {
+        final art = await load(cand, style);
+        _logDiag(sci, cand.ready ? 'fugleramme' : 'custom', cand.url);
+        return art;
+      } catch (e) {
+        debugPrint('instant plate $sci (${cand.url}): $e');
+      }
     }
     // 3. Fallback: look up Wikimedia Commons plates only when no cut-out exists.
     try {
