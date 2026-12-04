@@ -35,6 +35,7 @@ class Detection {
     required this.confidence,
     required this.at,
     String? uuid,
+    this.sessionUuid,
     this.windowSeconds,
     this.scores = const [],
     this.hasClip = false,
@@ -47,6 +48,7 @@ class Detection {
   /// Short local id, used in the plate's URLs (`/api/v2/audio/<id>`).
   final int id;
   final String uuid;
+  String? sessionUuid;
   final String model;
   final String sci;
   final String common;
@@ -80,6 +82,7 @@ class Detection {
   Map<String, dynamic> toJson() => {
         'id': id,
         'uuid': uuid,
+        if (sessionUuid != null) 'sessionUuid': sessionUuid,
         'timestamp': _utc(at),
         if (windowSeconds != null) 'windowSeconds': windowSeconds,
         'scientificName': sci,
@@ -98,9 +101,10 @@ class Detection {
         if (hasClip) 'spectrogram': spectrogramPath,
       };
 
-  static Detection fromJson(Map<String, dynamic> j) => Detection(
+  static Detection fromJson(Map<String, dynamic> j, {String? fallbackSessionUuid}) => Detection(
         id: j['id'] as int,
         uuid: j['uuid'] as String?,
+        sessionUuid: (j['sessionUuid'] as String?) ?? fallbackSessionUuid,
         model: j['model'] as String,
         sci: j['scientificName'] as String,
         common: j['commonName'] as String,
@@ -375,7 +379,7 @@ class DetectionStore extends ChangeNotifier {
   /// Oldest first.
   final List<Session> sessions = [];
   int _nextSessionId = 1;
-  int? _selectedId;
+  String? _selectedUuid;
 
   final Set<Session> _dirty = {};
   Timer? _flushTimer;
@@ -385,6 +389,8 @@ class DetectionStore extends ChangeNotifier {
     await s.sessionsDir.create(recursive: true);
     await s._load();
     await s._migrateLegacy();
+    s.sessions.sort((a, b) => a.start.compareTo(b.start));
+    s.all.sort((a, b) => a.at.compareTo(b.at));
     await s._closeInterrupted();
     s.sessions.sort((a, b) => a.start.compareTo(b.start));
     s.all.sort((a, b) => a.at.compareTo(b.at));
@@ -469,10 +475,15 @@ class DetectionStore extends ChangeNotifier {
           for (final line in await lines.readAsLines()) {
             if (line.trim().isEmpty) continue;
             try {
-              final d = Detection.fromJson(jsonDecode(line) as Map<String, dynamic>);
+              final d = Detection.fromJson(
+                jsonDecode(line) as Map<String, dynamic>,
+                fallbackSessionUuid: x.uuid,
+              );
               all.add(d);
               _nextId = max(_nextId, d.id + 1);
-            } catch (_) {}
+            } catch (err) {
+              debugPrint('session ${e.path} detection: $err');
+            }
           }
         }
         final track = File('${e.path}/track.jsonl');
@@ -481,7 +492,9 @@ class DetectionStore extends ChangeNotifier {
             if (line.trim().isEmpty) continue;
             try {
               x.track.add(TrackPoint.fromJson(jsonDecode(line) as Map<String, dynamic>));
-            } catch (_) {}
+            } catch (err) {
+              debugPrint('session ${e.path} track: $err');
+            }
           }
           x.track.sort((a, b) => a.at.compareTo(b.at));
         }
@@ -508,6 +521,7 @@ class DetectionStore extends ChangeNotifier {
         if (await dir.exists()) await dir.delete(recursive: true);
         continue;
       }
+      inside.sort((a, b) => a.at.compareTo(b.at));
       x.end = inside.last.at;
       x.stopReason = 'interrupted';
       await _write(x);
@@ -579,7 +593,13 @@ class DetectionStore extends ChangeNotifier {
       for (final d in old.where((d) => moved.contains(d.at))) {
         final n = idMap[d.id] ??= _nextId++;
         final nd = Detection(
-            id: n, model: d.model, sci: d.sci, common: d.common, confidence: d.confidence, at: d.at);
+            id: n,
+            sessionUuid: moved.uuid,
+            model: d.model,
+            sci: d.sci,
+            common: d.common,
+            confidence: d.confidence,
+            at: d.at);
         for (final (from, to) in [
           (File('${_legacyDir.path}/clips/${d.id}.wav'), File('${dir.path}/${nd.clipPath}')),
           (File('${_legacyDir.path}/clips/${d.id}.bmp'), File('${dir.path}/${nd.spectrogramPath}')),
@@ -638,7 +658,7 @@ class DetectionStore extends ChangeNotifier {
   Session? get selected {
     if (sessions.isEmpty) return null;
     for (final x in sessions) {
-      if (x.id == _selectedId) return x;
+      if (x.uuid == _selectedUuid) return x;
     }
     final now = DateTime.now();
     return liveSession ??
@@ -664,14 +684,14 @@ class DetectionStore extends ChangeNotifier {
     if (i < 0) return;
     final j = (i + delta).clamp(0, sessions.length - 1).toInt();
     if (j == i) return;
-    _selectedId = sessions[j].id;
+    _selectedUuid = sessions[j].uuid;
     notifyListeners();
   }
 
   /// Show [x] on the plate (the calendar's choice).
   void select(Session x) {
-    if (x.id == _selectedId || !sessions.contains(x)) return;
-    _selectedId = x.id;
+    if (x.uuid == _selectedUuid || !sessions.contains(x)) return;
+    _selectedUuid = x.uuid;
     notifyListeners();
   }
 
@@ -692,7 +712,7 @@ class DetectionStore extends ChangeNotifier {
     sessions
       ..add(x)
       ..sort((a, b) => a.start.compareTo(b.start)); // same order as after a relaunch
-    _selectedId = x.id;
+    _selectedUuid = x.uuid;
     await _write(x);
     notifyListeners();
     return x;
@@ -701,13 +721,17 @@ class DetectionStore extends ChangeNotifier {
   /// Close a session. One that heard nothing is dropped, folder and all, so
   /// empty recordings never clutter the calendar.
   Future<void> endSession(Session x, {DateTime? at, String reason = 'manual'}) async {
-    x.end = at ?? DateTime.now();
+    final inside = inSession(x);
+    var endAt = at ?? DateTime.now();
+    for (final d in inside) {
+      if (d.at.isAfter(endAt)) endAt = d.at;
+    }
+    x.end = endAt;
     x.stopReason = reason;
-    final heard = all.any((d) => x.contains(d.at));
-    if (!heard) {
+    if (inside.isEmpty) {
       sessions.remove(x);
       _dirty.remove(x);
-      if (_selectedId == x.id) _selectedId = null;
+      if (_selectedUuid == x.uuid) _selectedUuid = null;
       final dir = dirOf(x);
       if (await dir.exists()) await dir.delete(recursive: true);
     } else {
@@ -722,9 +746,9 @@ class DetectionStore extends ChangeNotifier {
     if (x.live) return;
     sessions.remove(x);
     _dirty.remove(x);
-    all.removeWhere((d) => x.contains(d.at));
-    if (_selectedId == x.id) {
-      _selectedId = sessions.isEmpty ? null : sessions.last.id;
+    all.removeWhere((d) => _belongsTo(d, x));
+    if (_selectedUuid == x.uuid) {
+      _selectedUuid = sessions.isEmpty ? null : sessions.last.uuid;
     }
     final folder = x.folder;
     if (folder != null && folder.isNotEmpty) {
@@ -782,7 +806,10 @@ class DetectionStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<Detection> inSession(Session x) => all.where((d) => x.contains(d.at)).toList();
+  bool _belongsTo(Detection d, Session x) =>
+      d.sessionUuid != null ? d.sessionUuid == x.uuid : x.contains(d.at);
+
+  List<Detection> inSession(Session x) => all.where((d) => _belongsTo(d, x)).toList();
 
   /// Add a position fix to a session's trail.
   void addTrackPoint(Session x, TrackPoint p) {
@@ -812,6 +839,13 @@ class DetectionStore extends ChangeNotifier {
   }
 
   Session? sessionOf(Detection d) {
+    final sUuid = d.sessionUuid;
+    if (sUuid != null) {
+      for (final x in sessions) {
+        if (x.uuid == sUuid) return x;
+      }
+      return null;
+    }
     for (var i = sessions.length - 1; i >= 0; i--) {
       if (sessions[i].contains(d.at)) return sessions[i];
     }
@@ -826,13 +860,24 @@ class DetectionStore extends ChangeNotifier {
     required String common,
     required double confidence,
     required DateTime at,
+    Session? session,
     double? windowSeconds,
     List<RankedScore> scores = const [],
     double? lat,
     double? lon,
   }) async {
+    var x = session;
+    if (x == null) {
+      for (var i = sessions.length - 1; i >= 0; i--) {
+        if (sessions[i].contains(at)) {
+          x = sessions[i];
+          break;
+        }
+      }
+    }
     final d = Detection(
         id: _nextId++,
+        sessionUuid: x?.uuid,
         model: model,
         sci: sci,
         common: common,
@@ -844,12 +889,13 @@ class DetectionStore extends ChangeNotifier {
         lon: lon);
     all.add(d);
     // Heard with no session open (shouldn't happen): give it one.
-    var x = sessionOf(d);
     if (x == null) {
       x = await startSession(at: at);
+      d.sessionUuid = x.uuid;
       await endSession(x, at: at, reason: 'manual');
+    } else {
+      _touch(x);
     }
-    _touch(x);
     notifyListeners();
     return d;
   }
@@ -863,14 +909,25 @@ class DetectionStore extends ChangeNotifier {
   }
 
   /// Where a detection's clip and spectrogram go, inside its session folder.
-  File clipFile(int id) => _fileFor(id, (d) => d.clipPath);
-  File spectrogramFile(int id) => _fileFor(id, (d) => d.spectrogramPath);
+  File clipFileOf(Detection d) => _fileOfDetection(d, d.clipPath);
+  File spectrogramFileOf(Detection d) => _fileOfDetection(d, d.spectrogramPath);
 
-  File _fileFor(int id, String Function(Detection) path) {
+  File clipFile(int id) {
     final d = byId(id);
-    final x = d == null ? null : sessionOf(d);
-    if (d == null || x == null) return File('${sessionsDir.path}/missing/$id');
-    final f = File('${dirOf(x).path}/${path(d)}');
+    if (d == null) return File('${sessionsDir.path}/missing/$id');
+    return clipFileOf(d);
+  }
+
+  File spectrogramFile(int id) {
+    final d = byId(id);
+    if (d == null) return File('${sessionsDir.path}/missing/$id');
+    return spectrogramFileOf(d);
+  }
+
+  File _fileOfDetection(Detection d, String relPath) {
+    final x = sessionOf(d);
+    if (x == null) return File('${sessionsDir.path}/missing/${d.uuid}');
+    final f = File('${dirOf(x).path}/$relPath');
     f.parent.createSync(recursive: true);
     return f;
   }
@@ -884,11 +941,48 @@ class DetectionStore extends ChangeNotifier {
 
   /// What the plate draws: one model's detections, or every model's, from
   /// one session when given.
-  List<Detection> forPlate(String plateModel, {Session? session}) => all
-      .where((d) =>
-          (plateModel == 'all' || d.model == plateModel) &&
-          (session == null || session.contains(d.at)))
-      .toList();
+  List<Detection> forPlate(String plateModel, {Session? session}) {
+    if (session != null) {
+      final inSes = inSession(session);
+      if (plateModel == 'all') return inSes;
+      final matched = inSes.where((d) => d.model == plateModel).toList();
+      // If the active plateModel was not running in this session (e.g. a walk
+      // synced from another device that used different models), fall back to
+      // the session's detections so the walk isn't hidden from the calendar or
+      // rendered empty on the plate.
+      if (matched.isNotEmpty || session.models.any((m) => m['id'] == plateModel)) {
+        return matched;
+      }
+      return inSes;
+    }
+    if (plateModel == 'all') return List<Detection>.of(all);
+    if (sessions.isEmpty) {
+      return all.where((d) => d.model == plateModel).toList();
+    }
+    final byUuid = {for (final s in sessions) s.uuid: s};
+    final sesHasModel = <String, bool>{
+      for (final s in sessions) s.uuid: s.models.any((m) => m['id'] == plateModel),
+    };
+    for (final d in all) {
+      if (d.model == plateModel && d.sessionUuid != null) {
+        sesHasModel[d.sessionUuid!] = true;
+      }
+    }
+    return all.where((d) {
+      if (d.model == plateModel) return true;
+      Session? ses = d.sessionUuid != null ? byUuid[d.sessionUuid!] : null;
+      if (ses == null) {
+        for (final s in sessions) {
+          if (s.contains(d.at)) {
+            ses = s;
+            break;
+          }
+        }
+      }
+      if (ses != null) return !(sesHasModel[ses.uuid] ?? false);
+      return false;
+    }).toList();
+  }
 
   /// Disk used by recordings and spectrograms.
   Future<int> clipBytes() async {
@@ -906,7 +1000,7 @@ class DetectionStore extends ChangeNotifier {
   Future<int> wavClipCount() async {
     var n = 0;
     for (final d in all) {
-      if (d.hasClip && d.clipExt == 'wav' && await clipFile(d.id).exists()) {
+      if (d.hasClip && d.clipExt == 'wav' && await clipFileOf(d).exists()) {
         n++;
       }
     }
@@ -923,14 +1017,14 @@ class DetectionStore extends ChangeNotifier {
   }) async {
     final targets = <Detection>[];
     for (final d in all) {
-      if (d.hasClip && d.clipExt == 'wav' && await clipFile(d.id).exists()) {
+      if (d.hasClip && d.clipExt == 'wav' && await clipFileOf(d).exists()) {
         targets.add(d);
       }
     }
     var converted = 0, failed = 0, savedBytes = 0;
     for (var i = 0; i < targets.length; i++) {
       final d = targets[i];
-      final wavFile = clipFile(d.id);
+      final wavFile = clipFileOf(d);
       if (!await wavFile.exists()) continue;
       final wavSize = await wavFile.length();
       final m4aPath = wavFile.path.replaceFirst(RegExp(r'\.wav$'), '.m4a');
@@ -962,7 +1056,7 @@ class DetectionStore extends ChangeNotifier {
   /// sessions recorded on another device).
   Future<void> reload() async {
     await flush();
-    final keepSelected = _selectedId;
+    final keepSelected = _selectedUuid;
     sessions.clear();
     all.clear();
     _nextId = 1;
@@ -970,10 +1064,10 @@ class DetectionStore extends ChangeNotifier {
     await _load();
     sessions.sort((a, b) => a.start.compareTo(b.start));
     all.sort((a, b) => a.at.compareTo(b.at));
-    if (keepSelected != null && sessions.any((x) => x.id == keepSelected)) {
-      _selectedId = keepSelected;
+    if (keepSelected != null && sessions.any((x) => x.uuid == keepSelected)) {
+      _selectedUuid = keepSelected;
     } else {
-      _selectedId = null;
+      _selectedUuid = null;
     }
     notifyListeners();
   }
@@ -992,7 +1086,7 @@ class DetectionStore extends ChangeNotifier {
     }
     if (deletedFolders.isNotEmpty) await _saveTombstones();
     all.clear();
-    _selectedId = null;
+    _selectedUuid = null;
     for (final x in sessions) {
       final dir = dirOf(x);
       for (final sub in ['audio', 'spectrograms']) {

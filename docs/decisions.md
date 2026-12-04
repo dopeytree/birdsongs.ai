@@ -9,6 +9,88 @@ Vintage natural history: paper, sepia ink, serif (IM Fell English),
 engraved plates. "Vintage illustrations, not modern cartoon." Show an idea
 or a small test before building it.
 
+## 3 Dec 2026
+
+- **Species Journal, lifetime heart counter & new-species notifications:**
+  - **No points for now:** skip scoring/points in the app, keeping just the
+    celebratory message when a brand-new lifetime species is heard.
+  - **New-species notification copy:** title `Birdsongs.ai`, body
+    `Aye lovely a [species]! ❤️‍🔥` (local notification on iOS/macOS, controlled
+    by *New species notifications* in Settings → Listening).
+  - **Species Journal (`journal_store.dart`, `codex_screen.dart`):** a
+    Codex-style zoomable plate gallery showing only the species the user has
+    discovered, backed by `journal.json` (synced via iCloud Drive) and
+    accessible from the Menu quick-launch bar with a heart icon (`Journal`),
+    as well as by tapping the heart counter on the plate.
+  - **Heart counter placement:** moved from the left heading (under weather)
+    to the right edge directly under the Menu (`☰`) icon, always showing the
+    true lifetime unique species count (not a per-session or station count)
+    while keeping its 2-second red lub-dub heartbeat animation on detections.
+  - **Optional vertical source pill swap (`verticalSourcePill`):** Display
+    setting (off by default) that moves the `SourcePill` vertically under the
+    Menu (`☰`) icon (upright `sensors` over `mic`, with the Record dot /
+    Stations button beneath it) and swaps the lifetime heart counter to the
+    left of the Menu icon.
+  - **Field Notes & Codex titles (`codex_screen.dart`):** centred top
+    small-caps title (`Field Notes` for the lifetime journal, `Codex` for the
+    full species gallery), hiding cleanly while the filter bar or narrow mobile
+    filter chips are open.
+  - **Opening splash (`splash.dart`):** multi-bird plate image tried and
+    dropped; back to the Northern Cardinal (scaled ~15% larger when space
+    allows) above the right-aligned quote (`I add my love to / beautiful
+    things / singing out brilliantly / from the wreck of time`) with the user's
+    lifetime heart species count below it and a tap icon (`Symbols.touch_app`,
+    no text). (`useImageSplash = false`, keeping `_buildImageSplash` for easy
+    swap if needed.)
+
+## 27 Nov 2026
+
+- **Old web plate retired:** removed `assets/web/index.html`, `PlateView`,
+  `LocalServer`, `local_api.dart`, `page_control.dart`, `webview_flutter`,
+  `Update web page.command`, `tool/sync_web.py`, and `tool/web_contract.json`.
+  `IM Fell English` moved to `assets/fonts/`, and `PlateShare` dropped its
+  WebKit snapshot fallback. `NativePlate` is now the sole plate.
+
+## 26 Nov 2026
+
+- **4-view cycle:** replaced the 7 lettered views (`a`–`g`) with a single
+  bottom-left preview button cycling *Recent ramblings* → *Map* (in Listen
+  here) → *Latest & most heard* → *No pecking order* (uncapped even grid
+  with deep full-res optical zoom). Resets to *Recent ramblings* in Listen
+  here on cold app launch.
+- **Collage interaction & tickets:** split tap vs drag — tapping a bird
+  opens its card directly; dragging promotes a bird to the centre with a
+  10 s idle reset. Optional paper name tickets on the centre bird or all
+  birds (`nativeAllNameTickets`), plus a bottom paper ticket for the latest
+  detection (`nativeBottomTicket`).
+- **Modernised vintage shell:** edge-to-edge mobile/iOS layout, frosted
+  `PaperSurface` blur on popovers/bars, unified all-black Material Symbols
+  icons with ink hover fills, glowing red record dot, startup/detection bird
+  chime (`bird_chime.dart`), heart species counter with pulse, welcome
+  onboarding (`onboarding_screen.dart`), responsive calendar with session
+  delete, and icon-tabbed Settings with a quick-launch bar.
+- **Per-view filters, Bird Tags & richer cards:** dismissible 2-line
+  filter/sort/search bar (`species_sort.dart`) covering taxonomy, colour,
+  artist, region, active time, wingspan, weight, rarity, and on-device
+  `GeoAdvisor` likelihood. BirdCards add clickable Bird Tags, 2× cached
+  reference calls (`reference_audio.dart`), world seasonal range maps
+  (`range_map_preview.dart`), and nearby sightings / Birdingplaces.eu
+  (`nearby_birds.dart`).
+- **Map pins & controls:** custom user map pins (`map_pins.dart`) that can
+  be dropped, named, dragged, shared, and synced; configurable map button
+  style (`ink` default, `paper`, `madder`), centred layers modal, small-caps
+  search, and smart label placement.
+- **AAC clips & iCloud Drive sync:** saved clips default to AAC 128 kbps
+  `.m4a` via `PlateShare.encodeAac` (`wav` optional), and `ICloudSync`
+  mirrors sessions, recordings, tombstones, plate choices, map pins,
+  settings, and stations across iOS and macOS.
+- **Codex & Unraid stack:** 10,048-species zoomable museum Codex
+  (`codex_screen.dart`) matching *No pecking order* gestures, backed by a
+  local curation ledger (`codex_curation.dart`) and the self-hosted Unraid
+  harvester, `/review` UI, BioCLIP/heuristic QA, `int8` semantic search
+  (including `/v1/embeddings` Matryoshka support), and offline pack builder
+  in `server/codex/`.
+
 ## 25 Nov 2026
 
 - **Ancient woods:** 60% (`#3F5A2A`) looked too dark against the rest of

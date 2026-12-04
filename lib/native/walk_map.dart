@@ -23,6 +23,7 @@ import '../ui/format.dart' show place;
 import '../ui/paper_surface.dart';
 import 'bird_records.dart';
 import 'engravings.dart';
+import 'nearby_birds.dart';
 import 'wildlife.dart';
 import '../store/detection_store.dart';
 import 'contours.dart';
@@ -247,6 +248,11 @@ class WalkMap extends StatefulWidget {
     this.settings,
     this.pins,
     this.species = const [],
+    this.catalogSpecies = const [],
+    this.initialFocusSpecies,
+    this.initialSeason = RangeSeason.seasonal,
+    this.initialShowNearby = false,
+    this.initialWorldZoom = false,
   });
 
   final Walk? walk;
@@ -273,9 +279,19 @@ class WalkMap extends StatefulWidget {
   /// Persistent auto-saved store of user-dropped pins on the map.
   final MapPinStore? pins;
 
-  /// The birds heard, most first, for "Bird records": which one's records
-  /// (GBIF) to show.
+  /// The birds heard on this walk/station, most first.
   final List<({String sci, String common})> species;
+
+  /// Optional full Codex species list so the user can inspect any bird's
+  /// seasonal range or nearby sightings directly on the map.
+  final List<({String sci, String common})> catalogSpecies;
+
+  /// Optional species to highlight immediately on open (from BirdCard's
+  /// Nearby / Open on map actions).
+  final ({String sci, String common})? initialFocusSpecies;
+  final RangeSeason initialSeason;
+  final bool initialShowNearby;
+  final bool initialWorldZoom;
 
   @override
   State<WalkMap> createState() => _WalkMapState();
@@ -296,7 +312,15 @@ class _WalkMapState extends State<WalkMap> {
   List<Critter> _critters = const [];
   int _critterRun = 0;
   String _recordsFor = '';
+  String _recordsCommon = '';
   int? _recordsKey;
+  late RangeSeason _season = widget.initialSeason;
+  bool _nearbyOpen = false;
+  bool _nearbyLoading = false;
+  List<NearbySighting> _nearbySightings = const [];
+  bool _speciesPickerOpen = false;
+  final TextEditingController _speciesSearchCtrl = TextEditingController();
+  String _speciesSearch = '';
   _Kit? _kit;
   String? _failed;
   bool _ready = false;
@@ -364,6 +388,11 @@ class _WalkMapState extends State<WalkMap> {
     _focusSeen = widget.landmarks?.focusAsked ?? 0;
     widget.landmarks?.addListener(_landmarksChanged);
     widget.pins?.addListener(_pinsChanged);
+    if (widget.initialFocusSpecies != null) {
+      _recordsCommon = widget.initialFocusSpecies!.common;
+      widget.settings?.update((x) => x.mapRecordsSci = widget.initialFocusSpecies!.sci);
+      _nearbyOpen = widget.initialShowNearby;
+    }
     _askLandmarks();
     _Kit.load().then((k) {
       if (!mounted) return;
@@ -405,6 +434,7 @@ class _WalkMapState extends State<WalkMap> {
     widget.landmarks?.removeListener(_landmarksChanged);
     widget.pins?.removeListener(_pinsChanged);
     _pinLabelController.dispose();
+    _speciesSearchCtrl.dispose();
     _lookTimer?.cancel();
     _contourTimer?.cancel();
     _tipTimer?.cancel();
@@ -1471,10 +1501,129 @@ class _WalkMapState extends State<WalkMap> {
     if (sci == _recordsFor) return;
     _recordsFor = sci;
     _recordsKey = null;
-    if (sci.isEmpty) return;
+    _nearbySightings = const [];
+    if (sci.isEmpty) {
+      _recordsCommon = '';
+      return;
+    }
+    _recordsCommon = _commonForSci(sci);
     BirdRecords.keyFor(sci).then((k) {
       if (mounted && _recordsFor == sci) setState(() => _recordsKey = k);
     });
+    if (_nearbyOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadNearby());
+    }
+  }
+
+  String _commonForSci(String sci) {
+    if (widget.initialFocusSpecies?.sci == sci) return widget.initialFocusSpecies!.common;
+    for (final s in widget.species) {
+      if (s.sci == sci) return s.common;
+    }
+    for (final s in widget.catalogSpecies) {
+      if (s.sci == sci) return s.common;
+    }
+    return sci;
+  }
+
+  void _selectSpeciesOnMap(String sci, String common, {bool openNearby = false}) {
+    hapticTap();
+    setState(() {
+      _recordsCommon = common;
+      _speciesPickerOpen = false;
+      _speciesSearch = '';
+      _speciesSearchCtrl.clear();
+      if (openNearby) _nearbyOpen = true;
+    });
+    widget.settings?.update((x) => x.mapRecordsSci = sci);
+    if (openNearby || _nearbyOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadNearby());
+    }
+  }
+
+  Future<void> _loadNearby() async {
+    final sci = _recordsFor;
+    if (sci.isEmpty || !mounted) return;
+    final c = _ready ? _map.camera.center : (_points.isNotEmpty ? _points.first : (widget.walk?.place ?? const LatLng(52.5, -1.5)));
+    setState(() => _nearbyLoading = true);
+    final found = await NearbyBirds.sightingsNear(
+      sci: sci,
+      common: _recordsCommon.isEmpty ? sci : _recordsCommon,
+      center: c,
+      radiusKm: 45,
+    );
+    if (!mounted || _recordsFor != sci) return;
+    setState(() {
+      _nearbyLoading = false;
+      _nearbySightings = found;
+    });
+  }
+
+  List<NearbyHotspot> _localHotspots(LatLng center) {
+    final out = <NearbyHotspot>[];
+    final seen = <String>{};
+    final found = widget.landmarks?.current;
+    if (found != null) {
+      for (final a in found.nature) {
+        if (a.shape.isEmpty || a.shape.first.isEmpty || a.shape.first.first.isEmpty) continue;
+        final pt = a.shape.first.first.first;
+        if (seen.add(a.name.toLowerCase())) {
+          out.add(NearbyHotspot(
+            name: a.name,
+            kind: a.kind.isNotEmpty ? a.kind : 'Nature site',
+            at: pt,
+            distanceKm: NearbyBirds.distanceKm(center, pt),
+            link: a.link,
+          ));
+        }
+      }
+    }
+    out.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
+    return out.take(12).toList();
+  }
+
+  List<Marker> _nearbyMarkers() {
+    if (!_nearbyOpen || _nearbySightings.isEmpty) return const [];
+    return [
+      for (final s in _nearbySightings)
+        Marker(
+          point: s.at,
+          width: 30,
+          height: 30,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (!_ready) return;
+              hapticTap();
+              final pt = _map.camera.latLngToScreenOffset(s.at);
+              final subParts = [
+                if (s.placeName.isNotEmpty) s.placeName,
+                if (s.whenLabel.isNotEmpty) s.whenLabel,
+                s.distanceLabel,
+                s.source,
+              ];
+              _say(
+                pt,
+                s.common,
+                subParts.join(' · '),
+                page: s.pageUrl != null ? Uri.tryParse(s.pageUrl!) : null,
+              );
+            },
+            child: Center(
+              child: Container(
+                width: 15,
+                height: 15,
+                decoration: BoxDecoration(
+                  color: madder,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: paper, width: 2),
+                  boxShadow: const [BoxShadow(color: Color(0x442A241C), blurRadius: 4, offset: Offset(0, 1))],
+                ),
+              ),
+            ),
+          ),
+        ),
+    ];
   }
 
   @override
@@ -1515,8 +1664,13 @@ class _WalkMapState extends State<WalkMap> {
                   mapController: _map,
                   options: MapOptions(
                     initialCenter: center,
-                    initialZoom: pts.isNotEmpty && !hasSpan ? 17.5 : (w?.place != null ? 15 : 5),
-                    initialCameraFit: initial,
+                    initialZoom: widget.initialWorldZoom
+                        ? 3.2
+                        : widget.initialShowNearby
+                            ? 10.5
+                            : (pts.isNotEmpty && !hasSpan ? 17.5 : (w?.place != null ? 15 : 5)),
+                    initialCameraFit: (widget.initialWorldZoom || widget.initialShowNearby) ? null : initial,
+                    minZoom: 1.5,
                     maxZoom: 18,
                     backgroundColor: paper,
                     interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
@@ -1525,7 +1679,7 @@ class _WalkMapState extends State<WalkMap> {
                       // which bird names overlap (Ed, 23 Nov)
                       if (!mounted) return;
                       _ready = true;
-                      if (!_dragged) _fit();
+                      if (!widget.initialWorldZoom && !widget.initialShowNearby && !_dragged) _fit();
                       setState(() {
                         _fittedTo = w?.key;
                         _zoom = _map.camera.zoom;
@@ -1533,6 +1687,7 @@ class _WalkMapState extends State<WalkMap> {
                       _traceContours();
                       _lookAround();
                       _findCritters();
+                      if (_nearbyOpen && _recordsFor.isNotEmpty) _loadNearby();
                     },
                     onPositionChanged: _moved,
                     onTap: _tapped,
@@ -1563,16 +1718,26 @@ class _WalkMapState extends State<WalkMap> {
                         glyphs: kit.glyphs,
                         controller: _reserves,
                       ),
-                    // where the chosen bird has been recorded (GBIF), faintly
+                    // Seasonal / migration GBIF occurrence density layers for the active bird
                     if (_recordsKey != null)
-                      Opacity(
-                        opacity: .55,
-                        child: TileLayer(
-                          urlTemplate: BirdRecords.tiles(_recordsKey!),
-                          userAgentPackageName: 'uk.co.edstone.birdsongApp',
-                          maxNativeZoom: 14,
+                      for (final layer in BirdRecords.seasonalLayers(_recordsKey!, _season))
+                        Opacity(
+                          opacity: layer.opacity,
+                          child: layer.tintArgb != 0
+                              ? ColorFiltered(
+                                  colorFilter: ColorFilter.mode(Color(layer.tintArgb), BlendMode.srcATop),
+                                  child: TileLayer(
+                                    urlTemplate: layer.url,
+                                    userAgentPackageName: 'uk.co.edstone.birdsongApp',
+                                    maxNativeZoom: 14,
+                                  ),
+                                )
+                              : TileLayer(
+                                  urlTemplate: layer.url,
+                                  userAgentPackageName: 'uk.co.edstone.birdsongApp',
+                                  maxNativeZoom: 14,
+                                ),
                         ),
-                      ),
                     vt.VectorTileLayer(
                       theme: kit.labels,
                       tileProviders: kit.providers,
@@ -1629,6 +1794,7 @@ class _WalkMapState extends State<WalkMap> {
                       return MarkerLayer(markers: [
                         ..._ends(layout.obstacles),
                         ..._birds(layout.placement),
+                        ..._nearbyMarkers(),
                         ..._pinMarkers(),
                       ]);
                     }(),
@@ -1652,6 +1818,15 @@ class _WalkMapState extends State<WalkMap> {
                       home: w == null || (w.trail.isEmpty && w.birds.isEmpty && w.place == null) ? null : _home,
                       homeTip: w?.station != null ? 'Back to the station' : 'Back to the walk',
                       layers: widget.settings == null ? null : () => setState(() => _layersOpen = !_layersOpen),
+                      onSpeciesExplorer: widget.settings == null
+                          ? null
+                          : () {
+                              hapticTap();
+                              setState(() {
+                                _speciesPickerOpen = !_speciesPickerOpen;
+                                _layersOpen = false;
+                              });
+                            },
                       onDropPin: widget.pins == null
                           ? null
                           : () => _dropPinAt(_ready ? _map.camera.center : center),
@@ -1763,6 +1938,12 @@ class _WalkMapState extends State<WalkMap> {
                         )),
                   ),
                 ),
+              // Floating Species Range & Nearby pill when a bird overlay is active
+              if (kit != null && _recordsFor.isNotEmpty) _speciesOverlayBar(center),
+              // Nearby Sightings & Birding Hotspots sheet (+ Birdingplaces.eu deep-link)
+              if (kit != null && _nearbyOpen && _selectedPinId == null) _nearbySheet(center),
+              // Quick searchable bird picker across walk birds + Codex
+              if (kit != null && _speciesPickerOpen) _speciesPickerModal(center),
               if (_tip != null) _tipBox(_tip!),
               if (_selectedPinId != null)
                 () {
@@ -1771,6 +1952,514 @@ class _WalkMapState extends State<WalkMap> {
                   return _pinBox(pin);
                 }(),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Floating frosted-paper Species Range & Nearby bar when a species overlay
+  /// is active on the map (replaces digging into the Layers modal).
+  Widget _speciesOverlayBar(LatLng fallbackCenter) {
+    final pad = MediaQuery.paddingOf(context);
+    final topEdge = widget.fullScreen
+        ? (pad.top > 24 ? math.max(16.0, pad.top - 14.0) : 10.0)
+        : 10.0;
+    final topOffset = topEdge + (widget.fullScreen ? 52.0 : 48.0);
+    const seasons = [RangeSeason.seasonal, RangeSeason.thisMonth, RangeSeason.allYear];
+    return Positioned(
+      left: 12,
+      right: 54,
+      top: topOffset,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: PaperSurface(
+          borderRadius: 14,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 5,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  hapticTap();
+                  setState(() => _speciesPickerOpen = true);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Symbols.travel_explore, size: 15.5, color: madder),
+                      const SizedBox(width: 5),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 160),
+                        child: Text(
+                          _recordsCommon.isNotEmpty ? _recordsCommon : _recordsFor,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontFamily: caps, fontSize: 12, letterSpacing: 0.4, color: ink),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      const Icon(Symbols.expand_more, size: 15, color: sepia),
+                    ],
+                  ),
+                ),
+              ),
+              for (final s in seasons)
+                Material(
+                  color: _season == s ? ink : paperDeep.withValues(alpha: 0.50),
+                  borderRadius: BorderRadius.circular(9),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      hapticTap();
+                      setState(() => _season = s);
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      child: Text(
+                        s == RangeSeason.thisMonth ? 'Now' : s.label,
+                        style: TextStyle(
+                          fontFamily: caps,
+                          fontSize: 10,
+                          letterSpacing: 0.35,
+                          color: _season == s ? paper : ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Material(
+                color: _nearbyOpen ? madder : paperDeep.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(9),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    hapticTap();
+                    final next = !_nearbyOpen;
+                    setState(() => _nearbyOpen = next);
+                    if (next) _loadNearby();
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Symbols.near_me, size: 12.5, color: _nearbyOpen ? paper : madder),
+                        const SizedBox(width: 3),
+                        Text(
+                          'Nearby',
+                          style: TextStyle(
+                            fontFamily: caps,
+                            fontSize: 10,
+                            letterSpacing: 0.35,
+                            color: _nearbyOpen ? paper : ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  hapticTap();
+                  setState(() {
+                    _nearbyOpen = false;
+                    _nearbySightings = const [];
+                  });
+                  widget.settings?.update((x) => x.mapRecordsSci = '');
+                },
+                child: const Padding(
+                  padding: EdgeInsets.all(2),
+                  child: Icon(Symbols.close, size: 16, color: ink),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Scrollable frosted-paper bottom card listing recent nearby sightings
+  /// (GBIF + iNaturalist), local nature reserves/hides, and a direct
+  /// coordinate-centered link to Birdingplaces.eu.
+  Widget _nearbySheet(LatLng fallbackCenter) {
+    final pad = MediaQuery.paddingOf(context);
+    final bottomOffset = (widget.fullScreen ? (pad.bottom > 0 ? 18.0 : 12.0) : 12.0) + 52.0;
+    final center = _ready ? _map.camera.center : fallbackCenter;
+    final hotspots = _localHotspots(center);
+    return Positioned(
+      left: 14,
+      right: 14,
+      bottom: bottomOffset,
+      child: Center(
+        child: PaperSurface(
+          borderRadius: 16,
+          constraints: const BoxConstraints(maxWidth: 420, maxHeight: 240),
+          padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Symbols.near_me, size: 16, color: madder),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _recordsCommon.isNotEmpty ? 'Nearby · $_recordsCommon' : 'Nearby birding',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontFamily: caps, fontSize: 13, letterSpacing: 0.5, color: ink),
+                    ),
+                  ),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      foregroundColor: madder,
+                    ),
+                    onPressed: () {
+                      hapticTap();
+                      launchUrl(
+                        NearbyBirds.birdingplacesUrl(center, zoom: _zoom.round().clamp(6, 15)),
+                        mode: LaunchMode.externalApplication,
+                      );
+                    },
+                    icon: const Icon(Symbols.open_in_new, size: 13.5),
+                    label: const Text('Birdingplaces.eu', style: TextStyle(fontFamily: caps, fontSize: 10.5)),
+                  ),
+                  IconButton(
+                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                    padding: EdgeInsets.zero,
+                    iconSize: 17,
+                    tooltip: 'Refresh nearby',
+                    icon: const Icon(Symbols.refresh, color: ink),
+                    onPressed: _loadNearby,
+                  ),
+                  IconButton(
+                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                    padding: EdgeInsets.zero,
+                    iconSize: 17,
+                    tooltip: 'Close',
+                    icon: const Icon(Symbols.close, color: ink),
+                    onPressed: () => setState(() => _nearbyOpen = false),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Flexible(
+                child: _nearbyLoading
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 16),
+                        child: Center(
+                          child: SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(strokeWidth: 1.8, color: ink),
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        shrinkWrap: true,
+                        padding: EdgeInsets.zero,
+                        children: [
+                          if (_nearbySightings.isEmpty && _recordsFor.isNotEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 8),
+                              child: Text(
+                                'No recent GBIF or iNaturalist sightings found within 45 km of this map view. Pan or tap Birdingplaces.eu to explore local hotspots.',
+                                style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13, color: sepia),
+                              ),
+                            ),
+                          for (final s in _nearbySightings.take(12))
+                            InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: () {
+                                hapticTap();
+                                _dragged = true;
+                                _map.move(s.at, math.max(_zoom, 13.0));
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: const BoxDecoration(color: madder, shape: BoxShape.circle),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        s.placeName.isNotEmpty ? s.placeName : '${s.source} sighting',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontFamily: serif, fontSize: 13.5, color: ink),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      [s.distanceLabel, if (s.whenLabel.isNotEmpty) s.whenLabel].join(' · '),
+                                      style: const TextStyle(
+                                        fontFamily: serif,
+                                        fontStyle: FontStyle.italic,
+                                        fontSize: 12,
+                                        color: sepia,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          if (hotspots.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6, bottom: 3),
+                              child: Text(
+                                'Local reserves & birding sites',
+                                style: TextStyle(fontFamily: caps, fontSize: 10.5, letterSpacing: 0.5, color: sepia),
+                              ),
+                            ),
+                            for (final h in hotspots.take(6))
+                              InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () {
+                                  hapticTap();
+                                  _dragged = true;
+                                  _map.move(h.at, math.max(_zoom, 13.5));
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Symbols.park, size: 13.5, color: sepia),
+                                      const SizedBox(width: 7),
+                                      Expanded(
+                                        child: Text(
+                                          h.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontFamily: serif, fontSize: 13, color: ink),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '${h.kind} · ${h.distanceLabel}',
+                                        style: const TextStyle(
+                                          fontFamily: serif,
+                                          fontStyle: FontStyle.italic,
+                                          fontSize: 11.5,
+                                          color: sepia,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Searchable species picker overlay for choosing any walk bird or Codex
+  /// species to display its world seasonal range & nearby sightings on the map.
+  Widget _speciesPickerModal(LatLng fallbackCenter) {
+    final center = _ready ? _map.camera.center : fallbackCenter;
+    final q = _speciesSearch.trim().toLowerCase();
+    final seen = <String>{};
+    final combined = <({String sci, String common, bool onWalk})>[];
+    for (final s in widget.species) {
+      if (seen.add(s.sci)) combined.add((sci: s.sci, common: s.common, onWalk: true));
+    }
+    for (final s in widget.catalogSpecies) {
+      if (seen.add(s.sci)) combined.add((sci: s.sci, common: s.common, onWalk: false));
+    }
+    final filtered = q.isEmpty
+        ? combined.take(60).toList()
+        : combined
+            .where((s) => s.common.toLowerCase().contains(q) || s.sci.toLowerCase().contains(q))
+            .take(60)
+            .toList();
+
+    return Positioned.fill(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _speciesPickerOpen = false),
+        child: Container(
+          color: const Color(0x402A241C),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.fromLTRB(20, 56, 20, 56),
+          child: GestureDetector(
+            onTap: () {},
+            child: PaperSurface(
+              borderRadius: 18,
+              constraints: const BoxConstraints(maxWidth: 360, maxHeight: 460),
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Bird ranges & nearby',
+                          style: TextStyle(fontFamily: caps, fontSize: 14, letterSpacing: 0.8, color: ink),
+                        ),
+                      ),
+                      IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Symbols.close, size: 19, color: ink),
+                        onPressed: () => setState(() => _speciesPickerOpen = false),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Container(
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: paperDeep.withValues(alpha: 0.50),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Symbols.search, size: 16, color: ink),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: TextField(
+                            controller: _speciesSearchCtrl,
+                            onChanged: (v) => setState(() => _speciesSearch = v),
+                            style: const TextStyle(fontFamily: serif, fontSize: 14, color: ink),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              border: InputBorder.none,
+                              contentPadding: EdgeInsets.zero,
+                              hintText: 'Search any species…',
+                              hintStyle: TextStyle(
+                                fontFamily: serif,
+                                fontStyle: FontStyle.italic,
+                                fontSize: 13.5,
+                                color: sepia.withValues(alpha: 0.78),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          foregroundColor: madder,
+                        ),
+                        onPressed: () {
+                          hapticTap();
+                          launchUrl(
+                            NearbyBirds.birdingplacesUrl(center, zoom: _zoom.round().clamp(6, 15)),
+                            mode: LaunchMode.externalApplication,
+                          );
+                        },
+                        icon: const Icon(Symbols.open_in_new, size: 14),
+                        label: const Text('Birdingplaces.eu here', style: TextStyle(fontFamily: caps, fontSize: 11)),
+                      ),
+                      const Spacer(),
+                      if (_recordsFor.isNotEmpty)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          onPressed: () {
+                            hapticTap();
+                            setState(() {
+                              _speciesPickerOpen = false;
+                              _nearbyOpen = false;
+                            });
+                            widget.settings?.update((x) => x.mapRecordsSci = '');
+                          },
+                          child: const Text('Clear overlay', style: TextStyle(fontFamily: caps, fontSize: 11)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Flexible(
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: filtered.length,
+                      itemBuilder: (_, i) {
+                        final s = filtered[i];
+                        final on = s.sci == _recordsFor;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () => _selectSpeciesOnMap(s.sci, s.common, openNearby: true),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        s.common,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: serif,
+                                          fontSize: 14.5,
+                                          color: on ? madder : ink,
+                                        ),
+                                      ),
+                                      Text(
+                                        s.sci,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontFamily: serif,
+                                          fontStyle: FontStyle.italic,
+                                          fontSize: 11.5,
+                                          color: sepia,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (s.onWalk)
+                                  const Padding(
+                                    padding: EdgeInsets.only(left: 6),
+                                    child: Icon(Symbols.favorite, fill: 1.0, size: 13, color: madder),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -2253,6 +2942,7 @@ class _ZoomButtons extends StatelessWidget {
     this.home,
     this.homeTip = '',
     this.layers,
+    this.onSpeciesExplorer,
     this.onDropPin,
   });
 
@@ -2265,6 +2955,9 @@ class _ZoomButtons extends StatelessWidget {
 
   /// Opens the layers panel.
   final VoidCallback? layers;
+
+  /// Opens the quick bird range / nearby sightings explorer.
+  final VoidCallback? onSpeciesExplorer;
 
   /// Drops a draggable saved pin at the current map centre.
   final VoidCallback? onDropPin;
@@ -2311,6 +3004,14 @@ class _ZoomButtons extends StatelessWidget {
               tooltip: 'Layers',
               icon: Icon(Symbols.layers, size: 20, color: t.fg),
               onPressed: layers,
+            ),
+          if (onSpeciesExplorer != null)
+            IconButton(
+              constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+              padding: EdgeInsets.zero,
+              tooltip: 'Bird ranges & nearby sightings',
+              icon: Icon(Symbols.travel_explore, size: 20, color: t.fg),
+              onPressed: onSpeciesExplorer,
             ),
           if (onDropPin != null)
             IconButton(
@@ -2379,6 +3080,24 @@ class _ZoomButtons extends StatelessWidget {
                     width: 34,
                     height: 34,
                     child: Center(child: Icon(Symbols.layers, size: 18, color: t.fg)),
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (onSpeciesExplorer != null) ...[
+            sep,
+            Tooltip(
+              message: 'Bird ranges & nearby sightings',
+              child: Semantics(
+                button: true,
+                label: 'Bird ranges and nearby sightings',
+                child: InkWell(
+                  onTap: onSpeciesExplorer,
+                  child: SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: Center(child: Icon(Symbols.travel_explore, size: 18, color: t.fg)),
                   ),
                 ),
               ),

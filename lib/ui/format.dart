@@ -19,10 +19,10 @@ String dayMonth(DateTime t) => '${t.day} ${_months[t.month - 1]}';
 
 bool sameDay(DateTime a, DateTime b) => a.year == b.year && a.month == b.month && a.day == b.day;
 
-/// "13m", "1hr32", "2hr"; "under a minute".
+/// "13m", "1hr32", "2hr"; "<1m".
 String lasting(Duration d) {
   final m = d.inMinutes;
-  if (m < 1) return 'under a minute';
+  if (m < 1) return '<1m';
   if (m < 60) return '${m}m';
   final r = m % 60;
   return '${m ~/ 60}hr${r == 0 ? '' : _two(r)}';

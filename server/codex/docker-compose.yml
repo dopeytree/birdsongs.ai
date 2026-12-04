@@ -1,0 +1,32 @@
+services:
+  codex-server:
+    image: birdsongs-codex:latest
+    build: .
+    container_name: birdsongs-codex-server
+    restart: unless-stopped
+    ports:
+      - "${CODEX_PORT:-8090}:8090"
+    environment:
+      - CODEX_DATA_DIR=/data
+      - TZ=${TZ:-Europe/London}
+    volumes:
+      - ${CODEX_HOST_DATA:-./data}:/data
+    command: ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8090"]
+
+  codex-harvester:
+    image: birdsongs-codex:latest
+    build: .
+    container_name: birdsongs-codex-harvester
+    restart: unless-stopped
+    depends_on:
+      - codex-server
+    environment:
+      - CODEX_DATA_DIR=/data
+      - HARVEST_MAX_TIER=${HARVEST_MAX_TIER:-4}
+      - ALLOW_PHOTO_FALLBACK=${ALLOW_PHOTO_FALLBACK:-true}
+      - REQUEST_DELAY_SEC=${REQUEST_DELAY_SEC:-0.75}
+      - DOWNLOAD_AUDIO=${DOWNLOAD_AUDIO:-true}
+      - TZ=${TZ:-Europe/London}
+    volumes:
+      - ${CODEX_HOST_DATA:-./data}:/data
+    command: ["python", "-u", "harvester.py", "--daemon"]

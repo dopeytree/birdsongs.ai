@@ -1,6 +1,6 @@
 # Data sources: what we use, what was measured, dead ends
 
-Updated 22 Nov 2026. Every source in use is credited on the map or in
+Updated 27 Nov 2026. Every source in use is credited on the map or in
 Settings. Measure before building on a new one (`measure-data-source`
 skill).
 
@@ -15,10 +15,13 @@ skill).
 | NatureScot (ArcGIS `LM9GyVFsughzHdbO`) | Scottish sites | OGL v3 |
 | Natural Resources Wales (DataMap Wales WFS) | Welsh SSSI, NNR | OGL v3 |
 | OS Open Names | Woods and heaths, shipped as `assets/places/os_woods.tsv.gz` | OGL v3: "Contains OS data © Crown copyright and database right 2026" |
-| Wikipedia | Places and their descriptions | CC BY-SA |
+| Wikipedia & Wikidata | Place & bird descriptions, taxonomy, wingspan, mass, habitat, conservation status (`species_traits.dart`, `server/codex/`) | CC BY-SA / CC0 |
+| AVONET (Tobias et al.) | Morphological traits (body mass, wingspan) in the Codex harvester bootstrap | CC BY 4.0 |
+| Xeno-canto & Wikimedia Commons audio | Reference bird calls (`reference_audio.dart`, `server/codex/`), cached locally or normalized to 64 kbps M4A | Per-file CC licences (attributed on card) |
+| GBIF, iNaturalist, eBird & Birdingplaces.eu | Bird record density tiles, seasonal range previews (`range_map_preview.dart`), nearby sightings & birding spots (`nearby_birds.dart`) | Attribution; check per-dataset NC terms before commercial release |
+| Self-hosted Codex server (`server/codex/`, optional LAN URL) | Cached WebP plates/thumbs, BioCLIP QA scores, semantic search, curation sync & offline packs | Self-hosted; upstream media keeps its own licence |
 | Nominatim | A session's town or village | ODbL; one request a second, identifying User-Agent |
 | Photon (komoot) | Map search | Public instance, light use only |
-| GBIF | Bird record density tiles | Attribution; some records CC BY-NC (check before commercial use) |
 | MET Norway | Weather | CC BY 4.0 |
 | Wellcome Collection IIIF (Bewick) | Engravings (switched off) | Public Domain Mark |
 

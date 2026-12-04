@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:birdsong_app/server/local_api.dart' as api;
 import 'package:birdsong_app/store/detection_store.dart';
 import 'package:birdsong_app/ui/format.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -184,11 +183,56 @@ void main() {
     expect(store.walkOf(a), [a, b]);
     expect(store.walkOf(b), [a, b]);
     expect(store.walkOf(c), [c]);
+  });
 
-    final w = api.walk(store.walkOf(b), b, [for (final x in store.walkOf(b)) ...store.forPlate('all', session: x)]);
-    expect(w['sessions'], [a.id, b.id]);
-    expect((w['detections'] as List).single['scientificName'], 'A a');
-    expect(w['unplaced'], 1, reason: 'B was heard without a position');
-    expect(w['trail'], hasLength(1));
+  test('forPlate falls back to session detections when session used other models', () async {
+    final store = await DetectionStore.open(root);
+    final t0 = DateTime(2026, 12, 3, 19, 23);
+    // Walk recorded on another device (Mac) with UK models only.
+    final remoteSes = await store.startSession(
+      at: t0,
+      models: const [{'id': 'plus-v3-uk'}, {'id': 'v3-preview-uk'}],
+    );
+    await store.add(
+      model: 'plus-v3-uk',
+      sci: 'Tyto alba',
+      common: 'Western Barn Owl',
+      confidence: 0.92,
+      at: t0.add(const Duration(seconds: 30)),
+      session: remoteSes,
+    );
+    await store.add(
+      model: 'v3-preview-uk',
+      sci: 'Tyto alba',
+      common: 'Western Barn Owl',
+      confidence: 0.90,
+      at: t0.add(const Duration(seconds: 35)),
+      session: remoteSes,
+    );
+    await store.endSession(remoteSes, at: t0.add(const Duration(seconds: 49)));
+
+    // Walk where bnl-v3-10k DID run alongside plus-v3-uk, but only plus-v3-uk detected a bird.
+    final t1 = DateTime(2026, 12, 3, 20, 0);
+    final mixedSes = await store.startSession(
+      at: t1,
+      models: const [{'id': 'bnl-v3-10k'}, {'id': 'plus-v3-uk'}],
+    );
+    await store.add(
+      model: 'plus-v3-uk',
+      sci: 'Strix aluco',
+      common: 'Tawny Owl',
+      confidence: 0.88,
+      at: t1.add(const Duration(seconds: 10)),
+      session: mixedSes,
+    );
+    await store.endSession(mixedSes, at: t1.add(const Duration(seconds: 30)));
+
+    // Current device's plateModel is bnl-v3-10k: remoteSes falls back to its own detections;
+    // mixedSes strictly filters to bnl-v3-10k (returning empty).
+    expect(store.forPlate('bnl-v3-10k', session: remoteSes).length, 2);
+    expect(store.forPlate('bnl-v3-10k', session: mixedSes), isEmpty);
+    expect(store.forPlate('bnl-v3-10k').map((d) => d.sci).toList(), ['Tyto alba', 'Tyto alba']);
+    expect(store.forPlate('all', session: remoteSes).length, 2);
+    expect(store.forPlate('all', session: mixedSes).length, 1);
   });
 }

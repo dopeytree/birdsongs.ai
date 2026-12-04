@@ -1,9 +1,9 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData, rootBundle;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:plate_share/plate_share.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -12,7 +12,6 @@ import '../app_state.dart';
 import '../engine/listen_engine.dart';
 import '../engine/model_catalog.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
-import '../server/page_control.dart';
 import '../settings.dart';
 import '../store/detection_store.dart';
 import 'format.dart';
@@ -46,6 +45,9 @@ class SettingsScreen extends StatefulWidget {
     this.onGoHome,
     this.onOpenMap,
     this.onOpenCalendar,
+    this.onOpenSonograph,
+    this.onOpenJournal,
+    this.onOpenCodex,
     this.onOpenBestSession,
   });
 
@@ -53,6 +55,9 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback? onGoHome;
   final VoidCallback? onOpenMap;
   final VoidCallback? onOpenCalendar;
+  final VoidCallback? onOpenSonograph;
+  final VoidCallback? onOpenJournal;
+  final VoidCallback? onOpenCodex;
   final VoidCallback? onOpenBestSession;
 
   @override
@@ -60,22 +65,16 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  String? _testNotifyStatus;
   late final TextEditingController _lat;
   late final TextEditingController _lon;
-  final _limit = TextEditingController();
+  late final TextEditingController _codexUrl;
   final _ignoreAdd = TextEditingController();
   late _SettingsTab _tab = widget.app.engine.running ? _SettingsTab.listening : _SettingsTab.display;
   bool _converting = false;
   String? _convertNote;
-
-  /// The page's version, from assets/web/UPSTREAM.json (tool/sync_web.py).
-  late final Future<String?> _webVersion = rootBundle
-      .loadString('assets/web/UPSTREAM.json')
-      .then((t) => (jsonDecode(t) as Map)['version'] as String?)
-      .catchError((Object _) => null);
-
-  /// The plate's Display options as the page has them; null until read.
-  Map<String, Object?>? _display;
+  bool _syncingCodex = false;
+  String? _codexSyncNote;
 
   AppState get app => widget.app;
   Settings get s => app.settings;
@@ -85,21 +84,39 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.initState();
     _lat = TextEditingController(text: s.latitude?.toString() ?? '');
     _lon = TextEditingController(text: s.longitude?.toString() ?? '');
-    app.page?.read().then((d) {
-      if (!mounted || d == null) return;
-      final n = (d['limit'] as num?)?.toInt() ?? 0;
-      _limit.text = n > 0 ? '$n' : '';
-      setState(() => _display = d);
-    });
+    _codexUrl = TextEditingController(text: s.codexServerUrl);
   }
 
   @override
   void dispose() {
     _lat.dispose();
     _lon.dispose();
-    _limit.dispose();
+    _codexUrl.dispose();
     _ignoreAdd.dispose();
     super.dispose();
+  }
+
+  void _saveCodexUrl() {
+    final raw = _codexUrl.text.trim();
+    s.update((x) => x.codexServerUrl = raw);
+    setState(() {
+      _codexSyncNote = raw.isEmpty ? 'Codex server cleared (using GitHub & Commons).' : 'Saved ${s.codexServerBase}.';
+    });
+  }
+
+  Future<void> _syncCodexServer() async {
+    final url = s.codexServerBase;
+    if (_syncingCodex || url.isEmpty) return;
+    setState(() {
+      _syncingCodex = true;
+      _codexSyncNote = 'Syncing curation with $url…';
+    });
+    final res = await app.curation.syncWithCodexServer(url);
+    if (!mounted) return;
+    setState(() {
+      _syncingCodex = false;
+      _codexSyncNote = res.message;
+    });
   }
 
   void _addIgnored() {
@@ -162,7 +179,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // settings without squishing.
           final side = ((constraints.maxWidth - 680) / 2).clamp(16.0, 400.0);
           return ListenableBuilder(
-            listenable: Listenable.merge([s, app.engine, app.models, app.store, app.updates, app.icloud]),
+            listenable: Listenable.merge([s, app.engine, app.models, app.store, app.journal, app.updates, app.icloud]),
             builder: (context, _) {
               final listen = s.mode == AppMode.listen;
               final best = listen ? _bestLocalSession() : null;
@@ -204,43 +221,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
       String? detail,
       required VoidCallback onTap,
     }) {
-      return Expanded(
-        child: Material(
-          color: paperDeep.withValues(alpha: 0.38),
+      return Material(
+        color: paperDeep.withValues(alpha: 0.38),
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            hoverColor: ink.withValues(alpha: 0.08),
-            highlightColor: ink.withValues(alpha: 0.12),
-            onTap: () {
-              hapticTap();
-              onTap();
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 21, color: ink),
-                  const SizedBox(height: 5),
+          hoverColor: ink.withValues(alpha: 0.08),
+          highlightColor: ink.withValues(alpha: 0.12),
+          onTap: () {
+            hapticTap();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 21, color: ink),
+                const SizedBox(height: 5),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontFamily: caps, fontSize: 11.5, letterSpacing: 0.4, color: ink),
+                ),
+                if (detail != null) ...[
+                  const SizedBox(height: 1),
                   Text(
-                    label,
+                    detail,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontFamily: caps, fontSize: 11.5, letterSpacing: 0.4, color: ink),
+                    style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 11, color: sepia),
                   ),
-                  if (detail != null) ...[
-                    const SizedBox(height: 1),
-                    Text(
-                      detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 11, color: sepia),
-                    ),
-                  ],
                 ],
-              ),
+              ],
             ),
           ),
         ),
@@ -281,6 +296,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
             widget.onOpenCalendar!();
           },
         ),
+      if (widget.onOpenSonograph != null)
+        tile(
+          icon: Symbols.graphic_eq,
+          label: 'Sonograph',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onOpenSonograph!();
+          },
+        ),
+      if (widget.onOpenJournal != null)
+        () {
+          final journalCount = app.journal.activeCount(s);
+          return tile(
+            icon: Symbols.favorite,
+            label: 'Field Notes',
+            detail: journalCount > 0 ? '$journalCount sp.' : null,
+            onTap: () {
+              Navigator.of(context).pop();
+              widget.onOpenJournal!();
+            },
+          );
+        }(),
+      if (widget.onOpenCodex != null)
+        tile(
+          icon: Symbols.menu_book,
+          label: 'Codex',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onOpenCodex!();
+          },
+        ),
       if (best != null)
         tile(
           icon: Symbols.emoji_events,
@@ -302,17 +348,32 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
     ];
 
+    Widget rowOf(List<Widget> items) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(child: items[i]),
+            ],
+          ],
+        );
+
     return Padding(
       padding: EdgeInsets.fromLTRB(side, 6, side, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var i = 0; i < tiles.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            tiles[i],
+      child: LayoutBuilder(builder: (context, box) {
+        if (tiles.length <= 4 || box.maxWidth >= 520) {
+          return rowOf(tiles);
+        }
+        // Tidy 3 + 2 or 3 + 3 grid in the 420 px sidebar and narrow phones.
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            rowOf(tiles.sublist(0, 3)),
+            const SizedBox(height: 8),
+            rowOf(tiles.sublist(3)),
           ],
-        ],
-      ),
+        );
+      }),
     );
   }
 
@@ -374,7 +435,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _tabBody(BuildContext context, bool listen) => switch (_tab) {
         _SettingsTab.display => [
-            s.webPlate ? _displaySection(context, listen, open: true) : _flutterDisplaySection(context, open: true),
+            _flutterDisplaySection(context, open: true),
           ],
         _SettingsTab.map => [
             _mapSection(context, open: true),
@@ -565,7 +626,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 8),
         _slider('Threshold ${(s.threshold * 100).round()}%', s.threshold, 0.05, 0.95, 18,
             (v) => s.update((x) => x.threshold = v)),
-        _switch('Animals only', s.animalsOnly, (v) => s.update((x) => x.animalsOnly = v)),
+        _switch('New species notifications', s.notifyNewSpecies, (v) {
+          s.update((x) => x.notifyNewSpecies = v);
+          if (v) unawaited(app.notifier.ensurePermission(force: true));
+        }),
         const Divider(height: 20, color: rule),
         _section(
           context,
@@ -956,6 +1020,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ],
             ),
+            if (icloud.syncing)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(value: icloud.progress, minHeight: 3),
+                ),
+              ),
             if (icloud.status != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -1021,6 +1093,62 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         ],
         const Divider(height: 24, color: rule),
+        Text('Codex server (Unraid / LAN)', style: theme.textTheme.titleSmall),
+        const SizedBox(height: 4),
+        Text(
+          'Optional home server caching all 10,000+ plates, thumbnails, and species curation. '
+          'Checked first on your LAN; falls back automatically when away from home.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _codexUrl,
+                decoration: const InputDecoration(
+                  hintText: 'http://192.168.1.50:8090',
+                  isDense: true,
+                ),
+                keyboardType: TextInputType.url,
+                onSubmitted: (_) => _saveCodexUrl(),
+              ),
+            ),
+            const SizedBox(width: 8),
+            TextButton(onPressed: _saveCodexUrl, child: const Text('Save')),
+          ],
+        ),
+        if (s.codexServerBase.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _syncingCodex ? null : _syncCodexServer,
+                icon: _syncingCodex
+                    ? const SizedBox.square(
+                        dimension: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Symbols.sync, size: 18),
+                label: Text(_syncingCodex ? 'Syncing…' : 'Sync curation'),
+              ),
+              TextButton.icon(
+                onPressed: () => launchUrl(
+                  Uri.parse('${s.codexServerBase}/review'),
+                  mode: LaunchMode.externalApplication,
+                ),
+                icon: const Icon(Symbols.open_in_new, size: 16),
+                label: const Text('Open Review UI'),
+              ),
+            ],
+          ),
+        ],
+        if (_codexSyncNote != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(_codexSyncNote!, style: theme.textTheme.bodySmall),
+          ),
+        const Divider(height: 24, color: rule),
         OutlinedButton.icon(
           onPressed: app.engine.running ? null : () => _confirmClear(context),
           icon: const Icon(Symbols.delete_sweep),
@@ -1030,17 +1158,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  void _setDisplay(String key, Object value) {
-    setState(() => _display = {...?_display, key: value});
-    // Size by is also the plate button's modes a, f and g.
-    if (key == 'sizeBy') {
-      final n = plateModes.indexWhere((m) => m.sizeBy == value) + 1;
-      if (n > 0) s.update((x) => x.plateMode = n);
-    }
-    app.page?.set(key, value);
-  }
+  static const _sizeBy = {
+    'calls': 'Noisiest species',
+    'time': 'Recent ramblings',
+    'equal': 'No pecking order',
+  };
 
-  /// The Flutter plate's Display options: core everyday controls upfront,
+  static const _markAt = {
+    'centre': 'A dot over its centre',
+    'below': 'A dot below it',
+    'fade': 'The rest faded',
+    'none': 'Nothing',
+  };
+
+  /// The plate's Display options: core everyday controls upfront,
   /// fine-grained tweaks tucked cleanly under "More display options".
   Widget _flutterDisplaySection(BuildContext context, {bool open = false}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1050,7 +1181,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Song scribble',
               s.songScribbleMode,
               const {
-                'scribble': 'Pencil scribble (default)',
+                'scope_unfiltered': 'Sonograph (default)',
+                'scribble': 'Pencil scribble',
                 'wave': 'Simple wave (black, lighter)',
                 'off': 'Off',
               },
@@ -1063,6 +1195,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _switch('Name tickets on all birds', s.nativeAllNameTickets,
               (v) => s.update((x) => x.nativeAllNameTickets = v)),
           _switch('Show bird info on hover', s.nativeHoverInfo, (v) => s.update((x) => x.nativeHoverInfo = v)),
+          _switch('Vertical source pill under menu', s.verticalSourcePill,
+              (v) => s.update((x) => x.verticalSourcePill = v)),
+          _switch('Notify for any species (test)', s.notifyAllSpecies, (v) {
+            s.update((x) => x.notifyAllSpecies = v);
+            if (v) unawaited(app.notifier.ensurePermission(force: true));
+          }),
+          if (PlateShare.supported)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () async {
+                  final ok = await app.notifier.sendTestNotification();
+                  if (!mounted) return;
+                  setState(() {
+                    _testNotifyStatus = ok
+                        ? 'Test notification sent.'
+                        : 'Notifications are off for birdsongs.ai — enable them in System Settings > Notifications.';
+                  });
+                },
+                icon: const Icon(Symbols.notifications_active, size: 16),
+                label: const Text('Send test notification'),
+              ),
+            ),
+          if (_testNotifyStatus != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                _testNotifyStatus!,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           _dropdown(
               'Limit species',
               '${s.nativeLimit}',
@@ -1077,7 +1240,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _section(
             context,
             'More display options',
-            summary: 'Heading, plates, markers and legacy view',
+            summary: 'Heading, plates and markers',
             [
               _switch('Title', s.nativeShowTitle, (v) => s.update((x) => x.nativeShowTitle = v)),
               _switch('Date', s.nativeShowDate, (v) => s.update((x) => x.nativeShowDate = v)),
@@ -1086,71 +1249,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _dropdown('Heading lines', s.nativeHeadingInk ? 'ink' : 'sepia',
                   const {'ink': 'Black, as the title (default)', 'sepia': 'Sepia'},
                   (v) => s.update((x) => x.nativeHeadingInk = v == 'ink')),
-              _dropdown('Latest marked by', s.nativeMarkAt, const {...PageControl.markAt, 'none': 'Nothing'},
+              _dropdown('Latest marked by', s.nativeMarkAt, _markAt,
                   (v) => s.update((x) => x.nativeMarkAt = v)),
-              _dropdown('Size by', s.nativeSizeBy, PageControl.sizeBy, (v) => s.update((x) => x.nativeSizeBy = v)),
+              _dropdown('Size by', s.nativeSizeBy, _sizeBy, (v) => s.update((x) => x.nativeSizeBy = v)),
               _dropdown(
                   'Plates on paper',
                   s.nativePlateStyle,
                   const {
-                    'cutout': 'Cut out, as the web plate does',
+                    'cutout': 'Cut out off the paper',
                     'tint': 'Tinted into the page',
                     'plain': 'As they come',
                   },
                   (v) => s.update((x) => x.nativePlateStyle = v)),
               _switch('Skulls, wings and eggs', s.nativeParts, (v) => s.update((x) => x.nativeParts = v)),
-              _switch('Use the old web plate', s.webPlate, (v) => s.update((x) => x.webPlate = v)),
             ],
           ),
         ],
       );
-
-  /// The web plate's Display options, read from and set through the page.
-  Widget _displaySection(BuildContext context, bool listen, {bool open = false}) {
-    final d = _display;
-    if (d == null) {
-      return _section(context, 'Display', open: open, summary: 'Open the plate first', const []);
-    }
-    bool on(String k) => d[k] == true;
-    String pick(String k, Map<String, String> from, String fallback) {
-      final v = d[k];
-      return v is String && from.containsKey(v) ? v : fallback;
-    }
-
-    return _section(
-      context,
-      'Display',
-      open: open,
-      summary: PageControl.sizeBy[pick('sizeBy', PageControl.sizeBy, 'calls')],
-      [
-        _switch('Fit on one screen', on('fit'), (v) => _setDisplay('fit', v)),
-        for (final e in PageControl.parts.entries)
-          // Listen here steps through sessions instead of periods.
-          if (!(listen && e.key == 'periods'))
-            _switch(e.value, on(e.key), (v) => _setDisplay(e.key, v)),
-        _switch('Mark the latest', on('mark'), (v) => _setDisplay('mark', v)),
-        if (on('mark'))
-          _dropdown('Marked by', pick('markAt', PageControl.markAt, 'centre'), PageControl.markAt,
-              (v) => _setDisplay('markAt', v)),
-        _dropdown('Size by', pick('sizeBy', PageControl.sizeBy, 'calls'), PageControl.sizeBy,
-            (v) => _setDisplay('sizeBy', v)),
-        _switch('Skulls, wings and eggs', on('parts'), (v) => _setDisplay('parts', v)),
-        Row(
-          children: [
-            const SizedBox(width: 130, child: Text('Limit species')),
-            Expanded(
-              child: TextField(
-                controller: _limit,
-                decoration: const InputDecoration(hintText: 'all', isDense: true),
-                keyboardType: TextInputType.number,
-                onSubmitted: (v) => _setDisplay('limit', '${int.tryParse(v.trim()) ?? 0}'),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
 
   /// Which microphone listens (Settings.micSource).
   static const microphones = {
@@ -1222,20 +1337,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ? 'BirdWeather'
             : 'BirdNET-Go';
     return _section(context, 'Credits', open: open, [
-      FutureBuilder<String?>(
-        future: _webVersion,
-        builder: (context, snap) => Text(
-          'birdsongs.ai${snap.data == null ? '' : ' v${snap.data}'}. Created by Ed Stone. '
-          'Detections by $detections. Bird cut-outs from the Fugleramme project by '
-          'Arne Giacomo, after Gould, the von Wright brothers, Audubon and others, used under '
-          'CC BY-SA 4.0. Descriptions from Wikipedia, CC BY-SA. Weather from MET Norway, CC BY 4.0. '
-          'Maps from OpenFreeMap and OpenStreetMap contributors (ODbL), drawn with MapLibre; '
-          'heights from the Mapzen Terrain Tiles. Names of woods and heaths from OS Open Names: '
-          'contains OS data \u00a9 Crown copyright and database right 2026 (OGL). Further plates from '
-          'Nederlandsche Vogelen (Nozeman & Sepp, Amsterdam, 1770\u20131829), digitised by the '
-          'Koninklijke Bibliotheek, with others from public-domain works held on Wikimedia Commons.',
-          style: theme.textTheme.bodyMedium,
-        ),
+      Text(
+        'birdsongs.ai. Created by Ed Stone. '
+        'Detections by $detections. Bird cut-outs from the Fugleramme project by '
+        'Arne Giacomo, after Gould, the von Wright brothers, Audubon and others, used under '
+        'CC BY-SA 4.0. Descriptions from Wikipedia, CC BY-SA. Weather from MET Norway, CC BY 4.0. '
+        'Maps from OpenFreeMap and OpenStreetMap contributors (ODbL); '
+        'heights from the Mapzen Terrain Tiles. Names of woods and heaths from OS Open Names: '
+        'contains OS data \u00a9 Crown copyright and database right 2026 (OGL). Further plates from '
+        'Nederlandsche Vogelen (Nozeman & Sepp, Amsterdam, 1770\u20131829), digitised by the '
+        'Koninklijke Bibliotheek, with others from public-domain works held on Wikimedia Commons.',
+        style: theme.textTheme.bodyMedium,
       ),
       const SizedBox(height: 4),
       Wrap(
@@ -1248,7 +1360,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ]);
   }
 
-  /// As the page's own Support.
+  /// Support section in About.
   Widget _support(BuildContext context, {bool open = false}) {
     final theme = Theme.of(context);
     return _section(context, 'Support', open: open, [
@@ -1261,7 +1373,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'what you want of it, say so on GitHub.',
         style: theme.textTheme.bodyMedium,
       ),
-      _link('GitHub', 'https://github.com/dopeytree/birdsong/issues'),
+      _link('GitHub', 'https://github.com/dopeytree/birdsongs.ai/issues'),
     ]);
   }
 

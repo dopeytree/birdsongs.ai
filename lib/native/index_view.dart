@@ -79,6 +79,7 @@ class IndexView extends StatelessWidget {
     this.onToggleFilter,
     this.filterTapGroupId,
     this.onOpenCalendar,
+    this.onOpenSonograph,
   });
 
   final List<IndexEntry> entries;
@@ -128,6 +129,9 @@ class IndexView extends StatelessWidget {
   /// Calendar trigger placed to the left of the "Index of Species" heading,
   /// always visible whether the index is folded or expanded.
   final VoidCallback? onOpenCalendar;
+
+  /// Full-screen sonograph trigger placed directly to the right of the calendar icon.
+  final VoidCallback? onOpenSonograph;
 
   @override
   Widget build(BuildContext context) {
@@ -241,6 +245,7 @@ class IndexView extends StatelessWidget {
                 onFold();
               },
               onOpenCalendar: onOpenCalendar,
+              onOpenSonograph: onOpenSonograph,
               filterOpen: filterOpen,
               onToggleFilter: (!inlineMode && !folded) ? onToggleFilter : null,
               filterTapGroupId: filterTapGroupId,
@@ -267,6 +272,7 @@ class _IndexHeading extends StatefulWidget {
     required this.foldable,
     required this.onFold,
     this.onOpenCalendar,
+    this.onOpenSonograph,
     this.filterOpen = false,
     this.onToggleFilter,
     this.filterTapGroupId,
@@ -281,6 +287,7 @@ class _IndexHeading extends StatefulWidget {
   final bool foldable;
   final VoidCallback onFold;
   final VoidCallback? onOpenCalendar;
+  final VoidCallback? onOpenSonograph;
   final bool filterOpen;
   final VoidCallback? onToggleFilter;
   final Object? filterTapGroupId;
@@ -364,7 +371,9 @@ class _IndexHeadingState extends State<_IndexHeading> {
         ),
       ),
     );
-    if (widget.onOpenCalendar == null && widget.onToggleFilter == null) return headingButton;
+    if (widget.onOpenCalendar == null && widget.onOpenSonograph == null && widget.onToggleFilter == null) {
+      return headingButton;
+    }
     final btnSize = widget.compact ? 32.0 : 34.0;
     final filterBtn = widget.onToggleFilter == null
         ? null
@@ -392,6 +401,20 @@ class _IndexHeadingState extends State<_IndexHeading> {
             onPressed: () {
               hapticTap();
               widget.onOpenCalendar!();
+            },
+          ),
+          const SizedBox(width: 2),
+        ],
+        if (widget.onOpenSonograph != null) ...[
+          IconButton(
+            constraints: BoxConstraints.tightFor(width: btnSize, height: btnSize),
+            padding: EdgeInsets.zero,
+            iconSize: widget.compact ? 19 : 20,
+            tooltip: 'Sonograph',
+            icon: const Icon(Symbols.graphic_eq, color: ink),
+            onPressed: () {
+              hapticTap();
+              widget.onOpenSonograph!();
             },
           ),
           const SizedBox(width: 2),

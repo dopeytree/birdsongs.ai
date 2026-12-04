@@ -6,8 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../main.dart' show caps, ink, madder, paper, sepia, serif;
 import 'paper_surface.dart';
 
-// The plate's own controls, shared by the web plate (plate_view.dart) and
-// the Flutter plate (native/native_plate.dart) so both carry the same ones.
+// Controls and menus for the plate (native/native_plate.dart).
 
 /// One action inside [showModernMenu], styled identically to [SpeciesSortBar].
 class ModernMenuItem<T> {
@@ -230,13 +229,14 @@ class SourcePill extends StatelessWidget {
     required this.stationName,
     required this.onListen,
     required this.onRemote,
+    this.vertical = false,
   });
 
-  /// Each half's width.
+  /// Each half's width when horizontal (or height when vertical).
   static const half = 40.0;
 
-  /// Its height: a little under the menu icon's 24 plus its own margin,
-  /// so it sits with the round buttons rather than over them.
+  /// Its height when horizontal (or width when vertical): a little under the
+  /// menu icon's 24 plus its own margin, so it sits cleanly alongside/below it.
   static const height = 30.0;
 
   /// The height of the row of round buttons along the top (record, menu):
@@ -247,9 +247,11 @@ class SourcePill extends StatelessWidget {
   final String? stationName;
   final VoidCallback onListen;
   final VoidCallback onRemote;
+  final bool vertical;
 
   @override
   Widget build(BuildContext context) {
+    final stationTip = stationName == null ? 'Add a remote station' : 'Remote station: $stationName';
     Widget part(bool on, IconData icon, String tip, VoidCallback tap, BorderRadius r) => Tooltip(
           message: tip,
           child: Semantics(
@@ -268,8 +270,8 @@ class SourcePill extends StatelessWidget {
                 hoverColor: ink.withValues(alpha: 0.08),
                 highlightColor: ink.withValues(alpha: 0.12),
                 child: SizedBox(
-                  width: half,
-                  height: height,
+                  width: vertical ? height : half,
+                  height: vertical ? half : height,
                   child: Icon(icon, size: 18, color: on ? paper : ink.withValues(alpha: 0.65)),
                 ),
               ),
@@ -282,22 +284,32 @@ class SourcePill extends StatelessWidget {
         border: Border.all(color: ink.withValues(alpha: 0.45)),
         borderRadius: BorderRadius.circular(height / 2 + 1),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          part(listen, Symbols.mic, 'Listen here & now', onListen,
-              const BorderRadius.horizontal(left: Radius.circular(height / 2))),
-          part(!listen, Symbols.sensors,
-              stationName == null ? 'Add a remote station' : 'Remote station: $stationName',
-              onRemote, const BorderRadius.horizontal(right: Radius.circular(height / 2))),
-        ],
-      ),
+      child: vertical
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                part(!listen, Symbols.sensors, stationTip, onRemote,
+                    const BorderRadius.vertical(top: Radius.circular(height / 2))),
+                part(listen, Symbols.mic, 'Listen here & now', onListen,
+                    const BorderRadius.vertical(bottom: Radius.circular(height / 2))),
+              ],
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                part(listen, Symbols.mic, 'Listen here & now', onListen,
+                    const BorderRadius.horizontal(left: Radius.circular(height / 2))),
+                part(!listen, Symbols.sensors, stationTip, onRemote,
+                    const BorderRadius.horizontal(right: Radius.circular(height / 2))),
+              ],
+            ),
     );
   }
 }
 
 /// Record a new session, or stop the one recording: a solid filled red dot
-/// when idle; while recording, smoothly shrinks and fades then grows back.
+/// when idle; while recording, swaps to a gently pulsing red stop square so
+/// stopping a recording is unmistakable.
 class RecordButton extends StatefulWidget {
   const RecordButton({super.key, required this.recording, required this.busy, required this.onTap});
 
@@ -356,16 +368,16 @@ class _RecordButtonState extends State<RecordButton> with SingleTickerProviderSt
                         animation: _pulse,
                         builder: (context, _) {
                           final t = Curves.easeInOut.transform(_pulse.value);
-                          final scale = 1.0 - 0.44 * t;
-                          final opacity = 1.0 - 0.68 * t;
+                          final scale = 1.0 - 0.14 * t;
+                          final opacity = 1.0 - 0.42 * t;
                           return Transform.scale(
                             scale: scale,
                             child: Opacity(
                               opacity: opacity,
                               child: const Icon(
-                                Symbols.fiber_manual_record,
+                                Symbols.stop,
                                 fill: 1.0,
-                                size: 17,
+                                size: 20,
                                 color: _recRed,
                               ),
                             ),

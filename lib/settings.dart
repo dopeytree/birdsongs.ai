@@ -4,6 +4,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'engine/labels.dart' show isAnimalLabel;
+
 enum AppMode { station, listen }
 
 /// Everything the user can change, saved as JSON beside the app's data.
@@ -24,6 +26,10 @@ class Settings extends ChangeNotifier {
   /// Whether each station's past days are filled in on this device (by
   /// its id): a phone asks first; elsewhere they are, unless switched off.
   Map<String, bool> stationKeepPast = {};
+
+  /// Deleted remote station ids -> epoch ms when deleted, so removed stations
+  /// never resurrect across devices synced via iCloud Drive.
+  Map<String, int> deletedStations = {};
 
   /// Whether this device fills in [st]'s past days: as answered, else yes
   /// on a computer and not yet on a phone; null on a phone not yet asked.
@@ -66,6 +72,11 @@ class Settings extends ChangeNotifier {
 
   /// Saves a new station, or [replace]s one, and switches to it.
   void putStation(Station st, {String? replace}) => update((x) {
+        if (replace != null && replace != st.id) {
+          x.deletedStations[replace] = DateTime.now().millisecondsSinceEpoch;
+          x.stationKeepPast.remove(replace);
+        }
+        x.deletedStations.remove(st.id);
         final i = x.stations.indexWhere((o) => o.id == (replace ?? st.id));
         if (i >= 0) {
           x.stations[i] = st;
@@ -85,6 +96,8 @@ class Settings extends ChangeNotifier {
         if (i < 0) return;
         final wasShown = x.station?.id == id;
         x.stations.removeAt(i);
+        x.deletedStations[id] = DateTime.now().millisecondsSinceEpoch;
+        x.stationKeepPast.remove(id);
         if (!wasShown) return;
         if (x.stations.isEmpty) {
           x.stationId = null;
@@ -113,6 +126,11 @@ class Settings extends ChangeNotifier {
   /// or 'wav' (uncompressed PCM .wav).
   String clipFormat = 'aac';
 
+  /// Optional LAN / Unraid Codex server URL (e.g. `http://192.168.1.50:8090`).
+  /// When set, the app checks this server first for cached plates & thumbnails
+  /// and can bidirectionally sync curation verdicts with its Review UI.
+  String codexServerUrl = '';
+
   /// Sync sessions, recordings, plate choices, preferences and logs via iCloud
   /// Drive on Apple devices (enabled by default on iOS and macOS).
   bool icloudSync = Platform.isIOS || Platform.isMacOS;
@@ -129,7 +147,16 @@ class Settings extends ChangeNotifier {
   /// seconds counts as the same call.
   double repeatSeconds = 10.0;
 
-  bool animalsOnly = true;
+  /// Non-animal sound classes (Music, Siren, Engine, etc.) are permanently
+  /// filtered out everywhere in the app.
+  bool get animalsOnly => true;
+
+  /// Post a local notification when a brand-new lifetime species is detected.
+  bool notifyNewSpecies = true;
+
+  /// Test mode: post a local notification for every detected species, not just
+  /// brand-new lifetime species.
+  bool notifyAllSpecies = false;
 
   /// Default species / sound names ignored from detections and the plate.
   static const defaultIgnoredSpecies = <String>[
@@ -149,8 +176,13 @@ class Settings extends ChangeNotifier {
   String? _ignoredKey;
   List<RegExp> _ignoredRes = const [];
 
-  /// Whether a species or sound label matches [ignoredSpecies].
+  /// Whether a species or sound label should be hidden — either because it is
+  /// a non-animal sound class (when [sci] is provided) or matches [ignoredSpecies].
   bool isIgnoredSpecies(String common, [String sci = '']) {
+    final trimmedSci = sci.trim();
+    if (trimmedSci.isNotEmpty && !isAnimalLabel(trimmedSci, common.trim())) {
+      return true;
+    }
     if (ignoredSpecies.isEmpty) return false;
     final key = ignoredSpecies.join('\u0000');
     if (key != _ignoredKey) {
@@ -203,16 +235,6 @@ class Settings extends ChangeNotifier {
   /// The fields are written by ModelUpdates.accept.
   Map<String, Map<String, dynamic>> modelOverrides = {};
 
-  /// The plate as the old web page draws it (assets/web/index.html in a web
-  /// view, lib/ui/plate_view.dart) instead of Flutter's own
-  /// (lib/native/native_plate.dart, the default since 22 Nov 2026). Saved
-  /// as 'webPlate': the old 'nativePlate' key, off in every saved file, is
-  /// no longer read, so every install opens on the Flutter plate once.
-  bool webPlate = false;
-
-  /// Whether the plate is Flutter's own ([webPlate] off).
-  bool get nativePlate => !webPlate;
-
   /// Sort order saved for "No pecking order":
   /// defaults to 'family' (Species), ascending, labels off.
   String equalSort = 'family';
@@ -231,9 +253,9 @@ class Settings extends ChangeNotifier {
   bool nativeShowDate = true;
 
   /// What runs along the bottom of the plate between the buttons (Listen here):
-  /// 'scribble' (sepia pencil line), 'wave' (lighter black waveform for
-  /// slower devices), or 'off'.
-  String songScribbleMode = 'scribble';
+  /// 'scope_unfiltered' (HD live sonograph, default), 'scribble' (sepia pencil
+  /// line), 'wave' (lighter black waveform for slower devices), or 'off'.
+  String songScribbleMode = 'scope_unfiltered';
 
   bool get songScribble => songScribbleMode != 'off';
 
@@ -294,6 +316,10 @@ class Settings extends ChangeNotifier {
 
   /// Render the bottom latest-detection readout inside a paper ticket box.
   bool nativeBottomTicket = true;
+
+  /// Move the source pill vertically under the Menu button and swap the
+  /// lifetime heart counter to the left of the Menu button.
+  bool verticalSourcePill = true;
 
   /// Listen here: show the walk on a map in place of the collage.
   bool showMap = false;
@@ -377,15 +403,24 @@ class Settings extends ChangeNotifier {
           if (e.value is bool) '${e.key}': e.value as bool
       };
     }
+    final delSt = j['deletedStations'];
+    if (delSt is Map) {
+      deletedStations = {
+        for (final e in delSt.entries)
+          if (e.value is num && (e.value as num).isFinite) '${e.key}': (e.value as num).toInt()
+      };
+    }
     threshold = (j['threshold'] as num?)?.toDouble() ?? threshold;
     hopSeconds = (j['hopSeconds'] as num?)?.toDouble() ?? hopSeconds;
     micSource = j['micSource'] == 'headset' ? 'headset' : 'phone';
     clipFormat = j['clipFormat'] == 'wav' ? 'wav' : 'aac';
+    codexServerUrl = ((j['codexServerUrl'] as String?) ?? codexServerUrl).trim();
     icloudSync = (j['icloudSync'] as bool?) ?? icloudSync;
     final syncedAt = j['syncUpdatedAt'];
     if (syncedAt is num && syncedAt.isFinite) syncUpdatedAt = math.max(0, syncedAt.toInt());
     repeatSeconds = (j['repeatSeconds'] as num?)?.toDouble() ?? repeatSeconds;
-    animalsOnly = (j['animalsOnly'] as bool?) ?? animalsOnly;
+    notifyNewSpecies = (j['notifyNewSpecies'] as bool?) ?? notifyNewSpecies;
+    notifyAllSpecies = (j['notifyAllSpecies'] as bool?) ?? notifyAllSpecies;
     final ignored = j['ignoredSpecies'];
     if (ignored is List) {
       ignoredSpecies = [
@@ -439,7 +474,6 @@ class Settings extends ChangeNotifier {
       }
       modelOverrides = next;
     }
-    webPlate = (j['webPlate'] as bool?) ?? webPlate;
     var rawSort = j['equalSort'] as String?;
     if (rawSort == 'size') rawSort = 'weight';
     if (rawSort == 'sci') rawSort = 'family';
@@ -455,6 +489,7 @@ class Settings extends ChangeNotifier {
       'region',
       'colour',
       'artist',
+      'likely',
     ].contains(rawSort)) {
       equalSort = rawSort!;
     }
@@ -462,11 +497,13 @@ class Settings extends ChangeNotifier {
     equalLabels = (j['equalLabels'] as bool?) ?? equalLabels;
     nativeShowTitle = (j['nativeShowTitle'] as bool?) ?? nativeShowTitle;
     nativeShowDate = (j['nativeShowDate'] as bool?) ?? nativeShowDate;
-    final scribbleMode = j['songScribbleMode'];
-    if (const ['scribble', 'wave', 'off'].contains(scribbleMode)) {
-      songScribbleMode = scribbleMode as String;
-    } else if (j['songScribble'] is bool) {
-      songScribbleMode = (j['songScribble'] as bool) ? 'scribble' : 'off';
+    final sonoMode = j['sonographMode'] ?? j['soundScopeMode'];
+    if (const ['scope_unfiltered', 'scribble', 'wave', 'off'].contains(sonoMode)) {
+      songScribbleMode = sonoMode as String;
+    } else if (sonoMode == 'scope' || sonoMode == 'scope_sharp') {
+      songScribbleMode = 'scope_unfiltered';
+    } else if (j['songScribbleMode'] == 'off' || j['songScribble'] == false) {
+      songScribbleMode = 'off';
     }
     nativePlateStyle = const ['cutout', 'tint', 'plain'].contains(j['nativePlateStyle'])
         ? j['nativePlateStyle'] as String
@@ -485,6 +522,7 @@ class Settings extends ChangeNotifier {
     nativeAllNameTickets = (j['nativeAllNameTickets'] as bool?) ?? nativeAllNameTickets;
     nativeShowLatestDetection = (j['nativeShowLatestDetection'] as bool?) ?? nativeShowLatestDetection;
     nativeBottomTicket = (j['nativeBottomTicket'] as bool?) ?? nativeBottomTicket;
+    verticalSourcePill = (j['verticalSourcePill'] as bool?) ?? verticalSourcePill;
     nativeSizeBy = const ['calls', 'time', 'equal'].contains(j['nativeSizeBy'])
         ? j['nativeSizeBy'] as String
         : nativeSizeBy;
@@ -519,6 +557,7 @@ class Settings extends ChangeNotifier {
         'hopSeconds': hopSeconds,
         'repeatSeconds': repeatSeconds,
         'animalsOnly': animalsOnly,
+        'notifyNewSpecies': notifyNewSpecies,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
         'microphone': micSource,
         'locationFilter': useGeomodel,
@@ -534,6 +573,7 @@ class Settings extends ChangeNotifier {
         'stations': [for (final st in stations) st.toJson()],
         'station': stationId,
         if (stationKeepPast.isNotEmpty) 'stationKeepPast': stationKeepPast,
+        if (deletedStations.isNotEmpty) 'deletedStations': deletedStations,
         // the station in use, as builds before saved stations read it
         'birdnetUrl': birdnetUrl,
         'birdweatherStation': birdweatherStation,
@@ -541,10 +581,13 @@ class Settings extends ChangeNotifier {
         'hopSeconds': hopSeconds,
         'micSource': micSource,
         'clipFormat': clipFormat,
+        'codexServerUrl': codexServerUrl,
         'icloudSync': icloudSync,
         'syncUpdatedAt': syncUpdatedAt,
         'repeatSeconds': repeatSeconds,
         'animalsOnly': animalsOnly,
+        'notifyNewSpecies': notifyNewSpecies,
+        'notifyAllSpecies': notifyAllSpecies,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
         'useGeomodel': useGeomodel,
         'latitude': latitude,
@@ -559,14 +602,13 @@ class Settings extends ChangeNotifier {
         'modelSnoozed': modelSnoozed,
         'modelSkipped': modelSkipped.toList(),
         'modelOverrides': modelOverrides,
-        'webPlate': webPlate,
         'equalSort': equalSort,
         'equalSortAsc': equalSortAsc,
         'equalLabels': equalLabels,
         'nativeShowTitle': nativeShowTitle,
         'nativeShowDate': nativeShowDate,
         'songScribble': songScribble,
-        'songScribbleMode': songScribbleMode,
+        'sonographMode': songScribbleMode,
         'nativeSizeBy': nativeSizeBy,
         'nativePlateStyle': nativePlateStyle,
         'nativeMarkAt': nativeMarkAt,
@@ -581,6 +623,7 @@ class Settings extends ChangeNotifier {
         'nativeAllNameTickets': nativeAllNameTickets,
         'nativeShowLatestDetection': nativeShowLatestDetection,
         'nativeBottomTicket': nativeBottomTicket,
+        'verticalSourcePill': verticalSourcePill,
         'showMap': showMap,
         'mapBirds': mapBirds,
         'mapExtras': mapExtras,
@@ -604,11 +647,14 @@ class Settings extends ChangeNotifier {
         'updatedAt': syncUpdatedAt,
         'stations': [for (final st in stations) st.toJson()],
         if (stationKeepPast.isNotEmpty) 'stationKeepPast': stationKeepPast,
+        if (deletedStations.isNotEmpty) 'deletedStations': deletedStations,
         'threshold': threshold,
         'hopSeconds': hopSeconds,
         'clipFormat': clipFormat,
+        'codexServerUrl': codexServerUrl,
         'repeatSeconds': repeatSeconds,
         'animalsOnly': animalsOnly,
+        'notifyNewSpecies': notifyNewSpecies,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
         'recordWeather': recordWeather,
         'equalSort': equalSort,
@@ -616,7 +662,7 @@ class Settings extends ChangeNotifier {
         'equalLabels': equalLabels,
         'nativeShowTitle': nativeShowTitle,
         'nativeShowDate': nativeShowDate,
-        'songScribbleMode': songScribbleMode,
+        'sonographMode': songScribbleMode,
         'nativePlateStyle': nativePlateStyle,
         'nativeMarkAt': nativeMarkAt,
         'nativeFit': nativeFit,
@@ -629,6 +675,7 @@ class Settings extends ChangeNotifier {
         'nativeAllNameTickets': nativeAllNameTickets,
         'nativeShowLatestDetection': nativeShowLatestDetection,
         'nativeBottomTicket': nativeBottomTicket,
+        'verticalSourcePill': verticalSourcePill,
         'mapBirds': mapBirds,
         'mapExtras': mapExtras,
         'mapPassedAbout': mapPassedAbout,
@@ -651,16 +698,41 @@ class Settings extends ChangeNotifier {
     final remoteUpdated = (remote['updatedAt'] as num?)?.toInt() ?? 0;
     final newer = remoteUpdated > syncUpdatedAt;
 
+    final rDeletedStations = remote['deletedStations'];
+    if (rDeletedStations is Map) {
+      for (final e in rDeletedStations.entries) {
+        if (e.value is! num || !(e.value as num).isFinite) continue;
+        final ts = (e.value as num).toInt();
+        final prev = deletedStations['${e.key}'];
+        if (prev == null || ts > prev) {
+          deletedStations['${e.key}'] = ts;
+        }
+      }
+    }
+
+    final byId = <String, Station>{
+      for (final st in stations)
+        if (!deletedStations.containsKey(st.id)) st.id: st,
+    };
     final rStations = remote['stations'];
     if (rStations is List) {
-      final byId = {for (final st in stations) st.id: st};
       for (final raw in rStations.whereType<Map>()) {
         final st = Station.fromJson(Map<String, dynamic>.from(raw));
+        if (deletedStations.containsKey(st.id)) continue;
         if (!byId.containsKey(st.id) || newer) {
           byId[st.id] = st;
         }
       }
-      stations = byId.values.toList();
+    }
+    stations = byId.values.toList();
+    for (final delId in deletedStations.keys) {
+      stationKeepPast.remove(delId);
+    }
+    if (stationId != null && deletedStations.containsKey(stationId)) {
+      stationId = stations.isEmpty ? null : stations.first.id;
+      if (stations.isEmpty && mode == AppMode.station) {
+        mode = AppMode.listen;
+      }
     }
 
     final keep = remote['stationKeepPast'];
@@ -679,8 +751,11 @@ class Settings extends ChangeNotifier {
       if (remote['clipFormat'] == 'wav' || remote['clipFormat'] == 'aac') {
         clipFormat = remote['clipFormat'] as String;
       }
+      if (remote['codexServerUrl'] is String) {
+        codexServerUrl = (remote['codexServerUrl'] as String).trim();
+      }
       repeatSeconds = (remote['repeatSeconds'] as num?)?.toDouble() ?? repeatSeconds;
-      animalsOnly = (remote['animalsOnly'] as bool?) ?? animalsOnly;
+      notifyNewSpecies = (remote['notifyNewSpecies'] as bool?) ?? notifyNewSpecies;
       final ignored = remote['ignoredSpecies'];
       if (ignored is List) {
         ignoredSpecies = [
@@ -702,6 +777,7 @@ class Settings extends ChangeNotifier {
         'region',
         'colour',
         'artist',
+        'likely',
       ].contains(rawSort)) {
         equalSort = rawSort!;
       }
@@ -709,9 +785,13 @@ class Settings extends ChangeNotifier {
       equalLabels = (remote['equalLabels'] as bool?) ?? equalLabels;
       nativeShowTitle = (remote['nativeShowTitle'] as bool?) ?? nativeShowTitle;
       nativeShowDate = (remote['nativeShowDate'] as bool?) ?? nativeShowDate;
-      final scribble = remote['songScribbleMode'];
-      if (const ['scribble', 'wave', 'off'].contains(scribble)) {
-        songScribbleMode = scribble as String;
+      final sono = remote['sonographMode'] ?? remote['soundScopeMode'];
+      if (const ['scope_unfiltered', 'scribble', 'wave', 'off'].contains(sono)) {
+        songScribbleMode = sono as String;
+      } else if (sono == 'scope' || sono == 'scope_sharp') {
+        songScribbleMode = 'scope_unfiltered';
+      } else if (remote['songScribbleMode'] == 'off') {
+        songScribbleMode = 'off';
       }
       if (const ['cutout', 'tint', 'plain'].contains(remote['nativePlateStyle'])) {
         nativePlateStyle = remote['nativePlateStyle'] as String;
@@ -729,6 +809,7 @@ class Settings extends ChangeNotifier {
       nativeAllNameTickets = (remote['nativeAllNameTickets'] as bool?) ?? nativeAllNameTickets;
       nativeShowLatestDetection = (remote['nativeShowLatestDetection'] as bool?) ?? nativeShowLatestDetection;
       nativeBottomTicket = (remote['nativeBottomTicket'] as bool?) ?? nativeBottomTicket;
+      verticalSourcePill = (remote['verticalSourcePill'] as bool?) ?? verticalSourcePill;
       if (remote['mapBirds'] == 'all' || remote['mapBirds'] == 'first') {
         mapBirds = remote['mapBirds'] as String;
       }
@@ -793,36 +874,37 @@ class Settings extends ChangeNotifier {
     return u;
   }
 
+  /// Self-hosted Codex server address without a trailing slash, with http:// if missing.
+  String get codexServerBase {
+    var u = codexServerUrl.trim();
+    if (u.isEmpty) return '';
+    if (!u.startsWith('http://') && !u.startsWith('https://')) u = 'http://$u';
+    while (u.endsWith('/')) {
+      u = u.substring(0, u.length - 1);
+    }
+    return u;
+  }
+
   String get stationDigits => birdweatherStation.replaceAll(RegExp(r'\D'), '');
 }
 
-/// The plate's modes, lettered a to g ([plateLetter]) in the order the view
-/// button (Icons.dashboard_outlined) steps through them. Those
-/// with a [PlateMode.sizeBy] set the collage's Size by; the others use the
-/// page's own Home Assistant card views (?view=, ?hide=).
+/// The plate's modes, lettered a to c ([plateLetter]) in the order the view
+/// button steps through them (with the walk map inserted after a in Listen here).
 class PlateMode {
-  const PlateMode(this.key, this.name, {this.sizeBy, this.query = '', this.currentOnly = false});
+  const PlateMode(this.key, this.name, {this.sizeBy});
 
   /// Saved in settings.json as plateView; never changes.
   final String key;
 
   final String name;
 
-  /// For a, f and g: the page's Size by (calls, time, equal).
+  /// Collage sizing mode ('calls', 'time', 'equal'), or null for spotlight.
   final String? sizeBy;
-
-  /// Extra address parameters for the page.
-  final String query;
-
-  /// A panel of the session being viewed, with no session arrows (d and e):
-  /// pick the session in another mode, then come here.
-  final bool currentOnly;
 }
 
 const plateModes = <PlateMode>[
   PlateMode('time', 'Recent ramblings', sizeBy: 'time'),                           // a (default): Most recent -> Map
-  PlateMode('spotlight', 'Latest & most heard',                                    // b: Combined Latest + Most heard (after Map)
-      query: 'view=latest&show=time,title,date', currentOnly: true),
+  PlateMode('spotlight', 'Latest & most heard'),                                   // b: Combined Latest + Most heard (after Map)
   PlateMode('equal', 'No pecking order', sizeBy: 'equal'),                         // c: Equal size -> back to Most recent
 ];
 

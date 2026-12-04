@@ -4,7 +4,6 @@ import 'dart:typed_data';
 import 'package:birdsong_app/engine/labels.dart';
 import 'package:birdsong_app/engine/resampler.dart';
 import 'package:birdsong_app/engine/ring_buffer.dart';
-import 'package:birdsong_app/server/local_api.dart';
 import 'package:birdsong_app/store/detection_store.dart';
 import 'package:birdsong_app/store/media.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,9 +23,19 @@ void main() {
 
     test('BirdNET Live CSV with header', () {
       final l = parseLabels('idx;birdnet_id;sci_name;com_name;class\n'
-          '0;BN00001;Abeillia abeillei;Emerald-chinned Hummingbird;Aves\n');
-      expect(l.single.sci, 'Abeillia abeillei');
-      expect(l.single.common, 'Emerald-chinned Hummingbird');
+          '0;BN00001;Abeillia abeillei;Emerald-chinned Hummingbird;Aves\n'
+          '1;BN00002;Music;Music;Environmental\n'
+          '2;BN00003;Siren;Siren;Environmental\n'
+          '3;BN00004;Motor vehicle;Motor vehicle;Mechanical\n'
+          '4;BN00005;Homo sapiens;Human;Mammalia\n');
+      expect(l.length, 5);
+      expect(l[0].sci, 'Abeillia abeillei');
+      expect(l[0].common, 'Emerald-chinned Hummingbird');
+      expect(l[0].animal, isTrue);
+      expect(l[1].animal, isFalse);
+      expect(l[2].animal, isFalse);
+      expect(l[3].animal, isFalse);
+      expect(l[4].animal, isFalse);
     });
 
     test('geomodel tab rows', () {
@@ -78,36 +87,6 @@ void main() {
     });
   });
 
-  group('local api', () {
-    final now = DateTime.now();
-    final all = [
-      Detection(id: 1, model: 'm', sci: 'Turdus merula', common: 'Blackbird', confidence: 0.9, at: now, hasClip: true),
-      Detection(id: 2, model: 'm', sci: 'Turdus merula', common: 'Blackbird', confidence: 0.7, at: now),
-      Detection(id: 3, model: 'm', sci: 'Strix aluco', common: 'Tawny Owl', confidence: 0.6, at: now),
-    ];
-
-    test('species daily', () {
-      final rows = speciesDaily(all, ymd(now));
-      expect(rows.first['scientific_name'], 'Turdus merula');
-      expect(rows.first['count'], 2);
-      expect((rows.first['hourly_counts'] as List).length, 24);
-      expect(rows.first['first_heard'], matches(RegExp(r'^\d\d:\d\d:\d\d$')));
-    });
-
-    test('summary carries an offset', () {
-      final rows = speciesSummary(all, null, null);
-      expect(rows.length, 2);
-      expect(rows.first['last_heard'], matches(RegExp(r'[+-]\d\d:\d\d$')));
-    });
-
-    test('detections newest first, id only with a clip', () {
-      final rows = detections(all, 'Turdus merula', 4);
-      expect(rows.length, 2);
-      expect(rows.first['id'], isNull);
-      expect(rows.last['id'], 1);
-    });
-  });
-
   group('media', () {
     test('wav header', () {
       final wav = encodeWav(Float32List(100), 48000);
@@ -155,7 +134,7 @@ void main() {
   });
 
   test('session lengths read as 13m, 1hr32, 2hr', () {
-    expect(lasting(const Duration(seconds: 40)), 'under a minute');
+    expect(lasting(const Duration(seconds: 40)), '<1m');
     expect(lasting(const Duration(minutes: 13)), '13m');
     expect(lasting(const Duration(minutes: 92)), '1hr32');
     expect(lasting(const Duration(minutes: 65)), '1hr05');

@@ -18,8 +18,6 @@ dependencies:
   # Microphone as a stream of 16-bit PCM.
   record: ^7.1.2
 
-  # The plate itself: Birdsong's own index.html in a native web view.
-  webview_flutter: ^4.13.0
   url_launcher: ^6.3.1
   plate_share:
     path: packages/plate_share
@@ -53,8 +51,7 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/web/
-    - assets/web/fonts/
+    - assets/fonts/
     - assets/app/
     - assets/places/
 
@@ -63,9 +60,9 @@ flutter:
   fonts:
     - family: IM Fell English
       fonts:
-        - asset: assets/web/fonts/IMFeENrm28P.ttf
-        - asset: assets/web/fonts/IMFeENit28P.ttf
+        - asset: assets/fonts/IMFeENrm28P.ttf
+        - asset: assets/fonts/IMFeENit28P.ttf
           style: italic
     - family: IM Fell English SC
       fonts:
-        - asset: assets/web/fonts/IMFeENsc28P.ttf
+        - asset: assets/fonts/IMFeENsc28P.ttf

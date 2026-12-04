@@ -2,37 +2,23 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-/// Takes a picture of the plate (the app's web view, without the app's own
-/// buttons over it) and opens the system share sheet with it: Messages,
-/// Mail, AirDrop, Photos, social apps.
+/// Shares or saves a PNG picture of the plate (captured without the app's own
+/// buttons over it), encodes AAC clips, and manages iCloud Drive paths on
+/// iOS and macOS.
 class PlateShare {
   static const _channel = MethodChannel('uk.co.edstone.birdsong/plate_share');
 
   /// iPhone, iPad and Mac for now.
   static bool get supported => Platform.isIOS || Platform.isMacOS;
 
-  /// Saves the picture of the plate to Photos: [png] when given (the plate
-  /// drawn by Flutter), else the web view's. Returns 'saved', 'denied' (not
+  /// Saves [png] of the plate to Photos. Returns 'saved', 'denied' (not
   /// allowed in Settings) or 'failed'.
   static Future<String> saveToPhotos({Uint8List? png}) async =>
       await _channel.invokeMethod<String>('save', {if (png != null) 'png': png}) ?? 'failed';
 
-  /// iOS: let the web view run under the status bar and the Dynamic Island
-  /// (no automatic safe-area insets), in the page's paper colour. The page
-  /// pads its own content. Elsewhere does nothing.
-  static Future<void> fullBleed() async {
-    if (!Platform.isIOS) return;
-    for (var i = 0; i < 10; i++) {
-      // The web view appears a frame or two after it is asked for.
-      if (await _channel.invokeMethod<bool>('fullBleed') == true) return;
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-    }
-  }
-
   /// [from] is where the button is, in logical pixels from the window's top
-  /// left: the sheet points at it on iPad and Mac. [png] is the picture when
-  /// given (the plate drawn by Flutter), else the web view is taken.
-  /// Returns false if there was no plate to take.
+  /// left: the sheet points at it on iPad and Mac. [png] is the PNG bytes of
+  /// the plate. Returns false if there was no plate to share.
   static Future<bool> share({String? text, Rect? from, Uint8List? png}) async {
     final ok = await _channel.invokeMethod<bool>('share', {
       'text': text,
@@ -76,6 +62,17 @@ class PlateShare {
     return ok ?? false;
   }
 
+  /// Decodes an audio file (.m4a, .wav, .mp3) at [inputPath] into mono 16-bit
+  /// little-endian PCM bytes at [sampleRate] Hz (default 48000) via AVFoundation.
+  /// Returns null on failure or unsupported platforms.
+  static Future<Uint8List?> decodePcm(String inputPath, {int sampleRate = 48000}) async {
+    if (!supported) return null;
+    return await _channel.invokeMethod<Uint8List>('decodePcm', {
+      'inputPath': inputPath,
+      'sampleRate': sampleRate,
+    });
+  }
+
   /// Returns the local filesystem path to the app's iCloud Documents folder,
   /// or null if iCloud Drive is unavailable or not signed in.
   static Future<String?> icloudContainerPath({String? containerId}) async {
@@ -89,6 +86,39 @@ class PlateShare {
   static Future<bool> icloudStartDownload(String path) async {
     if (!supported) return false;
     final ok = await _channel.invokeMethod<bool>('icloudStartDownload', {'path': path});
+    return ok ?? false;
+  }
+
+  /// Runs an iCloud metadata query on iOS/macOS to discover newly uploaded
+  /// remote files/folders and trigger downloads for any undownloaded items.
+  /// Returns the number of remote items currently pending download.
+  static Future<int> icloudRefreshContainer({String? containerId}) async {
+    if (!supported) return 0;
+    final res = await _channel.invokeMapMethod<String, dynamic>('icloudRefreshContainer', {
+      if (containerId != null) 'containerId': containerId,
+    });
+    return (res?['pending'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Requests local notification permission on iOS and macOS.
+  static Future<bool> requestNotificationPermission() async {
+    if (!supported) return false;
+    final ok = await _channel.invokeMethod<bool>('requestNotificationPermission');
+    return ok ?? false;
+  }
+
+  /// Posts a local notification on iOS and macOS (including foreground banners).
+  static Future<bool> showNotification({
+    required String title,
+    required String body,
+    String? id,
+  }) async {
+    if (!supported) return false;
+    final ok = await _channel.invokeMethod<bool>('showNotification', {
+      'title': title,
+      'body': body,
+      if (id != null) 'id': id,
+    });
     return ok ?? false;
   }
 }

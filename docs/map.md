@@ -1,35 +1,45 @@
 # The map: what is built and how
 
-Updated 22 Nov 2026. Code: `lib/native/walk_map.dart` and friends (see
-`code-map.md`). Sources and licences: `data-sources.md`.
+Updated 27 Nov 2026. Code: `lib/native/walk_map.dart`, `lib/store/map_pins.dart`,
+and friends (see `code-map.md`). Sources and licences: `data-sources.md`.
 
-## Base
+## Base & view cycle
 
-flutter_map with OpenFreeMap vector tiles, contours traced from terrarium
-elevation (≥ 10 m), the walk's trail, a cross where each bird was heard,
-the station's spot. Islands and cities labelled (Isle of Mull, not just
-Tobermory).
+`flutter_map` with OpenFreeMap vector tiles, contours traced from terrarium
+elevation (≥ 10 m), the walk's trail (`+` start, `✕` finish on paper halos,
+auto-hidden when tight), ❤️ marks where birds were heard (larger on a
+species' first sighting), custom draggable pins, and a remote station's
+ring. Islands and cities labelled (Isle of Mull, not just Tobermory).
 
-## Controls
+In Listen here, the map is step 2 of the bottom-left 4-view cycle (*Recent
+ramblings* → *Map* → *Latest & most heard* → *No pecking order*), showing a
+star preview icon on the bottom-left button to step on to *Latest & most
+heard*.
 
-- Controls are mid-grey (#8C877D, radius 4, shadow) with no extra inner
-  border line — search bar and full-screen button match the zoom column on
-  the left (Ed 25 Nov).
-- Search box top right (Photon), deduped; places first, then nature;
-  shops, amenities, streets and addresses dropped (`placesOf`). A click
-  into it clears the last search.
-- + and −, reset (↻) and layers in one column, top left.
-- Full screen (⛶), right of the search: a bird card opens over it; Escape
-  closes. "Passed on the way" sits on the bottom of the full-screen map,
-  a line either side, no background; a tap opens the list (`_PassedOnMap`
-  in `native_plate.dart`; `PassedStrip` kept, unused). With the credit
-  opened on a narrow screen the two can overlap.
-- Bird names that would overlap: only the earliest heard keeps its name,
-  chosen again on zoom; a tap on a name opens the card, as the heart does.
-- Layers button: the "On the map" panel.
-- Taps are decided in one place, most particular first (`_tapped`).
+## Controls & pins
 
-## Layers ("On the map" panel; master switch `mapExtras`)
+- **Button style (`mapButtonStyle` in Settings → Map → More map options):**
+  all-black Material Symbols icons with hover-only background (`ink`,
+  default), round warm paper with madder icons (`paper`), or solid madder
+  (`madder`). Top-right app menu stays visible on the map.
+- **Search (Photon):** small-caps search bar, deduped; places first, then
+  nature; shops, amenities, streets and addresses dropped (`placesOf`).
+  Clicking into it clears the last search.
+- **Layers ("On the map" centred modal):** master switch `mapExtras`, plus
+  individual toggles for heritage, nature sites, ancient woods, reserves,
+  hides & viewpoints, Wikipedia places, and GBIF records.
+- **Custom pins (`lib/store/map_pins.dart`):** drop, name, drag to
+  reposition, share (name, coordinates & link via `PlateShare.shareText`),
+  delete, and sync across devices via iCloud Drive.
+- **Full screen:** bird cards open over it; Escape closes. "Passed on the
+  way" sits along the bottom of the full-screen map, a line either side, no
+  background; a tap opens the list (`_PassedOnMap` in `native_plate.dart`).
+- **Labels & taps:** bird names that would overlap keep only the earliest
+  heard (re-chosen on zoom); tapping a name opens the card, as its ❤️ does.
+  Place labels position cleanly above or below their point and close on a
+  second tap. Small map credits sit along the bottom.
+
+## Layers ("On the map" modal; master switch `mapExtras`)
 
 | Layer | Setting | From |
 |---|---|---|
@@ -45,67 +55,39 @@ Landmarks follow the view (zoom ≥ 12; Grade II from 15).
 
 ## Passed on the way
 
-Above the map, only when something was passed; 3 + "and N more" on phones.
-Choose a line to see it on the map; its label then links to Wikipedia,
-Historic England or a web search. The walk knows its reserve
-(`reservesAlong` reads the z14 park layer): "RSPB Ham Wall, walked
-through" leads. Setting: "Descriptions in Passed on the way"
-(`mapPassedAbout`).
+Above the map when something was passed; 3 + "and N more" on phones. Choose
+a line to see it on the map; its label links to Wikipedia, Historic England
+or a web search. `reservesAlong` reads the z14 park layer so "RSPB Ham Wall,
+walked through" leads. Setting: `mapPassedAbout`.
 
 ## Speed (the Falmouth lesson)
 
-The cause was flutter_map computing dashed outlines along whole polygons on
-the UI thread (an 11.5 s frame). Now: edges are polylines cut to the view
+`flutter_map` computing dashed outlines along whole polygons on the UI
+thread caused 11.5 s frames. Edges are now polylines cut to the view
 (`clipLine`); label points cached; lookups on an isolate; no building
-footprints; contours ≥ 10 m; outlines no finer than z13; ≤ 150 marks. The
-timing readout (Settings → Map → Timing readout, debug builds, off by
-default) showed 20–47 ms after.
+footprints; contours ≥ 10 m; outlines no finer than z13; ≤ 150 marks. Debug
+timing readout (`mapDebugReadout`, off by default) measured 20–47 ms after.
 
-## Ancient woods (25 Nov)
+## Ancient woods & ancient sites
 
-A fill over the map's own woods (`_ancient`, `#3F5A2A` at 32%, lightened
-25 Nov from 60% which looked too dark against the rest of the map; was
-`#4F6B35` at 18%; no edge, no name). England only. Stockhill is a plantation, so not
-tinted; Buddle's Wood and Loxley Wood are. Ed may want the shade tuned.
-Heavy in dense places (the Weald: 1,430 woods, 1.3 MB a view).
+- **Ancient woods:** `#3F5A2A` at 32% over the map's woods (lightened 25 Nov
+  from 60%; England only; no edge, no label).
+- **Standing stones & drawn monuments:** sepia upright for Historic England
+  standing stones (`_StonePainter`, from z12 via `antiquities.dart`), and
+  bespoke engravings for **Stonehenge** and **Calanais** (`_SitePainter`,
+  from z9 with Heritage on). Other monuments keep dotted edges, hatching and
+  names from z13.5.
 
-## Ancient sites (22 Nov, not yet seen)
+## Walk names in the calendar
 
-- A slight sepia upright for each of Historic England's standing stones
-  (`_StonePainter`, from z12). `antiquities.dart` picks them out of the
-  scheduled monuments by the first kind word in the name.
-- Small engravings of **Stonehenge** and **Calanais**, where they stand
-  (`_drawnSites`, `_SitePainter`, from z9, with Heritage on). Stonehenge's
-  long record name is no longer printed as its label.
-- Other monuments keep their dotted edge, hatching and name from z13.5.
-- Tried and rejected: see `decisions.md`.
-
-## Walk names in the calendar (22 Nov, not yet seen)
-
-"Ashcott – RSPB Ham Wall", "Shapwick – Loxley Wood". `walk_names.dart`
-(`areaOfWalk`): the OpenStreetMap reserve the walk was most inside (z14
-park layer, tiles fetched directly, kept for the run); else the OS Open
-Names wood or heath, each point of the walk going to the box with the
-nearest middle (boxes overlap: Swayne's Jumps Plantation and King's Sedge
-Moor both cover Loxley Wood). A point only counts within 0.5 km of OS's
-point for the name (`osNear`, Ed 22 Nov): King's Sedge Moor's box reaches
-Street, so Street walks were named after it. Saved per session as
-`placeArea` ('' none, null not yet; offline leaves it null) with
-`placeAreaRule` (now 2); a name saved under an older rule is asked again.
-Asked when the calendar opens, for ended walks only. Not shown when it
-repeats the town.
+"Ashcott – RSPB Ham Wall", "Shapwick – Loxley Wood" (`walk_names.dart`,
+`areaOfWalk`): the OpenStreetMap reserve the walk spent most of its trail
+inside (z14 park layer), else the nearest OS Open Names wood or heath within
+0.5 km (`osNear`), saved per ended session as `placeArea` (`placeAreaRule` 2).
 
 ## Wildlife pictures: switched off
 
-`wildlifePicturesOn = false` in `wildlife.dart`; the code stays.
-- Drawn silhouettes per habitat: Ed rejected the look, and they popped in
-  and jumped on zoom.
-- `engravings.dart`: Thomas Bewick's woodcuts from the Wellcome
-  Collection's IIIF scans (Quadrupeds b33281294, British Birds
-  b29333131_0001 land / _0002 water), found by heading via the IIIF search API, cut out with `cutout.dart`,
-  toned to the map's ink. Committed (`b167cc5`), never built or seen. No
-  Bewick whale.
-- Better plan, agreed in principle: put pictures in the map style itself
-  (symbol layers with sprite icons, `fill-pattern` textures), so they
-  arrive with the tiles and never jump. Optionally place animals only where
-  GBIF has records. Show Ed real engravings before building.
+`wildlifePicturesOn = false` in `wildlife.dart` (`engravings.dart` holds
+Wellcome IIIF Thomas Bewick woodcuts, uncommitted to the live map). Agreed
+future direction: bake real engravings into the vector map style as sprites
+and `fill-pattern` textures so they never pop or jump on zoom.

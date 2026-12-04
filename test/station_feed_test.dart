@@ -100,4 +100,11 @@ void main() {
     // midsummer at the North Cape: the sun doesn't set
     expect(sunHours(DateTime(2026, 6, 21), 71.2, 25.8, const Duration(hours: 2)), isNull);
   });
+
+  test('Span.next cycles Today -> Week -> Month -> All -> Today', () {
+    expect(Span.today.next, Span.week);
+    expect(Span.week.next, Span.month);
+    expect(Span.month.next, Span.all);
+    expect(Span.all.next, Span.today);
+  });
 }

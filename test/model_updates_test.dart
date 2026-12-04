@@ -391,7 +391,7 @@ void main() {
     "plus-v3-global": "nope",
     "perch-v2-uk": {"label": "v2, build 2"}
   },
-  "webPlate": true
+  "nativeShowTitle": false
 }
 ''');
     final s = await Settings.load(root);
@@ -400,7 +400,7 @@ void main() {
     expect(s.modelSkipped, {'keep-me'});
     expect(s.modelOverrides.containsKey('plus-v3-global'), isFalse);
     expect(s.modelOverrides['perch-v2-uk']?['label'], 'v2, build 2');
-    expect(s.webPlate, isTrue);
+    expect(s.nativeShowTitle, isFalse);
   });
 
   test('a garbage override is ignored, and a non-number rest logit is kept', () {

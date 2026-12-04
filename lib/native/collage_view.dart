@@ -57,6 +57,7 @@ class CollageView extends StatefulWidget {
     this.zoomScale = 1.0,
     this.onDragHold,
     this.resetAfter = const Duration(seconds: 10),
+    this.liveGrace = Duration.zero,
   });
 
   /// The creatures to draw, most heard first. Only those in [art].
@@ -107,6 +108,11 @@ class CollageView extends StatefulWidget {
   /// How long after the last drag before the collage glides back to default.
   final Duration resetAfter;
 
+  /// Minimum time between live layout reshuffles (e.g. 5 s during listening)
+  /// so newly detected birds glide into place gracefully instead of jumping on
+  /// every detection tick.
+  final Duration liveGrace;
+
   @override
   State<CollageView> createState() => _CollageViewState();
 }
@@ -127,9 +133,44 @@ class _CollageViewState extends State<CollageView> {
   // The first plateful comes in one after another; later arrivals at once.
   bool _first = true;
 
+  // Snapshot of the currently displayed birds/art/newest, throttled by
+  // [widget.liveGrace] so live detections never shuffle the collage faster
+  // than once per grace window.
+  late List<CollageBird> _shownBirds;
+  late Map<String, PlateArt?> _shownArt;
+  String? _shownNewest;
+  Timer? _graceTimer;
+  bool _pendingCommit = false;
+
+  static bool _birdsChanged(List<CollageBird> a, List<CollageBird> b, String? newestA, String? newestB) {
+    if (newestA != newestB || a.length != b.length) return true;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].sci != b[i].sci || a[i].count != b[i].count || a[i].last != b[i].last) return true;
+    }
+    return false;
+  }
+
+  void _commitShown({bool startGrace = false}) {
+    _shownBirds = widget.birds;
+    _shownArt = Map<String, PlateArt?>.of(widget.art);
+    _shownNewest = widget.newest;
+    if (startGrace && widget.liveGrace > Duration.zero) {
+      _graceTimer?.cancel();
+      _graceTimer = Timer(widget.liveGrace, _onGraceElapsed);
+    }
+  }
+
+  void _onGraceElapsed() {
+    _graceTimer = null;
+    if (!mounted || !_pendingCommit) return;
+    _pendingCommit = false;
+    setState(() => _commitShown(startGrace: true));
+  }
+
   @override
   void initState() {
     super.initState();
+    _commitShown();
     WidgetsBinding.instance.addPostFrameCallback((_) => _first = false);
   }
 
@@ -139,12 +180,34 @@ class _CollageViewState extends State<CollageView> {
     if (old.sizeBy != widget.sizeBy || old.size != widget.size) {
       _resetTimer?.cancel();
       _focusedSci = null;
+      _graceTimer?.cancel();
+      _graceTimer = null;
+      _pendingCommit = false;
+      _commitShown();
+      return;
+    }
+    if (widget.liveGrace <= Duration.zero) {
+      _graceTimer?.cancel();
+      _graceTimer = null;
+      _pendingCommit = false;
+      _commitShown();
+      return;
+    }
+    if (_birdsChanged(_shownBirds, widget.birds, _shownNewest, widget.newest)) {
+      if (_graceTimer == null) {
+        _commitShown(startGrace: true);
+      } else {
+        _pendingCommit = true;
+      }
+    } else {
+      _shownArt = Map<String, PlateArt?>.of(widget.art);
     }
   }
 
   @override
   void dispose() {
     _resetTimer?.cancel();
+    _graceTimer?.cancel();
     super.dispose();
   }
 
@@ -191,7 +254,7 @@ class _CollageViewState extends State<CollageView> {
 
   @override
   Widget build(BuildContext context) {
-    final birds = widget.birds, art = widget.art;
+    final birds = _shownBirds, art = _shownArt;
     if (birds.isEmpty) return SizedBox.fromSize(size: widget.size);
     // Sized by time it is the order that counts, not the gap: a morning's
     // birds would otherwise come out all of a size.
@@ -227,7 +290,7 @@ class _CollageViewState extends State<CollageView> {
     // in No pecking order (even grid), no bird is singled out as hero.
     final centerSci = useEvenGrid || places.isEmpty ? null : places.first.id;
     final bird = {for (final b in birds) b.sci: b};
-    final newest = widget.markAt == 'none' ? null : widget.newest;
+    final newest = widget.markAt == 'none' ? null : _shownNewest;
     // has-newest: the rest only stand back when the latest is on the plate
     final fadeRest = widget.markAt == 'fade' && bird.containsKey(newest);
 
@@ -253,8 +316,8 @@ class _CollageViewState extends State<CollageView> {
             for (final p in order)
               AnimatedPositioned(
                 key: ValueKey(p.id),
-                duration: const Duration(milliseconds: 700),
-                curve: const Cubic(.2, .7, .2, 1),
+                duration: const Duration(milliseconds: 900),
+                curve: const Cubic(.22, .68, .22, 1),
                 left: p.rect.left,
                 top: p.rect.top,
                 width: p.rect.width,
@@ -653,8 +716,10 @@ class PlateImage extends StatelessWidget {
     return Image.file(
       art.file,
       fit: BoxFit.contain,
-      // decode at screen width unless width <= 0 (deep zoom: full raw PNG resolution)
-      cacheWidth: width <= 0 ? null : math.max(1, (width * MediaQuery.devicePixelRatioOf(context)).round()),
+      // decode at screen width unless width <= 0 or non-finite (deep zoom: full raw PNG resolution)
+      cacheWidth: (!width.isFinite || width <= 0)
+          ? null
+          : math.max(1, (width * MediaQuery.devicePixelRatioOf(context)).round()),
       // modulate multiplies colour and alpha alike, so a cut-out stays cut out
       color: shape ?? (tint ? paper : null),
       colorBlendMode: shape != null ? BlendMode.srcIn : (tint ? BlendMode.modulate : null),

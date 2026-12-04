@@ -5,12 +5,12 @@ Safe to run again: every change checks before it writes.
 
 iOS and macOS: microphone and local-network wording, background audio and
 location (iOS, for the map's trail),
-App Transport Security for the page served on 127.0.0.1 and plain-HTTP
-BirdNET-Go stations, sandbox entitlements (macOS), and the minimum OS
+App Transport Security for plain-HTTP LAN BirdNET-Go / Codex servers,
+sandbox entitlements (macOS), and the minimum OS
 (iOS 18, so iOS 18, 26 and 27; macOS 14, which ONNX Runtime needs).
 
-Android: microphone and internet permissions, plain HTTP to the local page
-and LAN stations, the ONNX Runtime ProGuard rule, minSdk 24.
+Android: microphone and internet permissions, plain HTTP to LAN stations,
+the ONNX Runtime ProGuard rule, minSdk 24.
 
 TEST BUILD: NSAllowsArbitraryLoads and cleartext everywhere are for testing
 against LAN stations; tighten both before a store release.
@@ -40,16 +40,30 @@ def say(msg):
     print(f"  {msg}")
 
 
-def patch_plist(path, changes):
+def patch_plist(path, changes, drop=()):
     if not path.exists():
         say(f"skip {path.relative_to(ROOT)} (not there)")
         return
     with path.open("rb") as f:
         data = plistlib.load(f)
     before = dict(data)
+    for k in drop:
+        data.pop(k, None)
     for k, v in changes.items():
         data[k] = v
     if data != before:
+        with path.open("wb") as f:
+            plistlib.dump(data, f)
+        say(f"updated {path.relative_to(ROOT)}")
+
+
+def write_plist(path, data):
+    before = None
+    if path.exists():
+        with path.open("rb") as f:
+            before = plistlib.load(f)
+    if before != data:
+        path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("wb") as f:
             plistlib.dump(data, f)
         say(f"updated {path.relative_to(ROOT)}")
@@ -84,14 +98,27 @@ ICLOUD_ENTITLEMENTS = {
 }
 
 
-def ios():
+def ios(enable_icloud=False):
     # BIRDSONG_COPY=<MMDDHHMM> (Run on iPhone as a copy.command): a separate
     # app with its own ID, name and data; unset puts the usual app back.
     copy = os.environ.get("BIRDSONG_COPY", "").strip()
     name = f"birdsongs.ai {copy[4:6]}:{copy[6:8]}" if len(copy) == 8 else "birdsongs.ai"
-    patch_text(ROOT / "ios/Runner.xcodeproj/project.pbxproj",
+    pbx = ROOT / "ios/Runner.xcodeproj/project.pbxproj"
+    patch_text(pbx,
                r"PRODUCT_BUNDLE_IDENTIFIER = " + re.escape(BUNDLE) + r"(\.copy\d+)?;",
                f"PRODUCT_BUNDLE_IDENTIFIER = {BUNDLE}{'.copy' + copy if copy else ''};")
+    ios_ent = ROOT / "ios/Runner/Runner.entitlements"
+    if enable_icloud or ios_ent.exists():
+        if ios_ent.exists():
+            patch_plist(ios_ent, ICLOUD_ENTITLEMENTS)
+        else:
+            write_plist(ios_ent, dict(ICLOUD_ENTITLEMENTS))
+        if pbx.exists() and "CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;" not in pbx.read_text():
+            patch_text(
+                pbx,
+                r'(\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = ' + re.escape(BUNDLE) + r'(?:\.copy\d+)?;)',
+                r'\t\t\t\tCODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;\n\1',
+            )
     patch_plist(ROOT / "ios/Runner/Info.plist", {
         "NSPhotoLibraryAddUsageDescription": PHOTOS,
         "CFBundleDisplayName": name,
@@ -148,7 +175,7 @@ def android_launch():
                    '<item><color android:color="#EEE5CE" /></item>')
 
 
-def macos():
+def macos(enable_icloud=False):
     patch_plist(ROOT / "macos/Runner/Info.plist", {
         "CFBundleDisplayName": "birdsongs.ai",
         "NSMicrophoneUsageDescription": MIC,
@@ -162,12 +189,14 @@ def macos():
         "com.apple.security.personal-information.photos-library": True,
         "com.apple.security.app-sandbox": True,
         "com.apple.security.network.client": True,
-        "com.apple.security.network.server": True,
         "com.apple.security.device.audio-input": True,
         "com.apple.security.personal-information.location": True,
     }
-    patch_plist(ROOT / "macos/Runner/DebugProfile.entitlements", ent)
-    patch_plist(ROOT / "macos/Runner/Release.entitlements", {**ent, **ICLOUD_ENTITLEMENTS})
+    debug_ent = {**ent, **(ICLOUD_ENTITLEMENTS if enable_icloud else {})}
+    patch_plist(ROOT / "macos/Runner/DebugProfile.entitlements", debug_ent,
+                drop=("com.apple.security.network.server",))
+    patch_plist(ROOT / "macos/Runner/Release.entitlements", {**ent, **ICLOUD_ENTITLEMENTS},
+                drop=("com.apple.security.network.server",))
     patch_text(ROOT / "macos/Podfile", r"^#?\s*platform :osx, '[\d.]+'", "platform :osx, '14.0'", re.M)
     patch_text(ROOT / "macos/Runner.xcodeproj/project.pbxproj",
                r"MACOSX_DEPLOYMENT_TARGET = [^;]+;", "MACOSX_DEPLOYMENT_TARGET = 14.0;")
@@ -203,10 +232,11 @@ def android():
 
 
 def main():
-    print("Patching platform projects")
-    ios()
+    enable_icloud = "--enable-icloud" in sys.argv[1:]
+    print("Patching platform projects" + (" (with iCloud entitlements)" if enable_icloud else ""))
+    ios(enable_icloud=enable_icloud)
     ios_launch()
-    macos()
+    macos(enable_icloud=enable_icloud)
     android()
     android_launch()
     print("Done")

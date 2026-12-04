@@ -1,90 +1,74 @@
-# The Flutter refactor: where it stands
+# The Flutter refactor: where things stand
 
 Read this first in any new session. Then open only the doc the task needs
-(`docs/README.md` says which). Updated 25 Nov 2026.
+(`docs/README.md` says which). Updated 27 Nov 2026.
 
-Branch: `flutter-plate-default` (from `flutter-plate-lab`, which holds the
-map work). The full plan and its Progress table:
-[Birdsong Flutter plate plan](https://claude.ai/artifact/XfdX9oyxDrxf5y6g9TDnxr)
-(claude.ai artifact; may not be reachable from Claude Code).
+Branch: `codex` (built on `collage-drag` and `flutter-plate-default`).
 
-## What the refactor is
+## Refactor complete (web plate retired, 27 Nov)
 
-The app's plate (the collage of bird plates, index, heading, buttons, map,
-bird card) was a web page (`assets/web/index.html`, from dopeytree/birdsong)
-shown in a web view. It has been rebuilt as native Flutter in `lib/native/`,
-so the app (and later Flutter web) no longer needs the page.
+The app's plate (collage, index, heading, buttons, walk map, bird card)
+began as a web page (`assets/web/index.html`, from `dopeytree/birdsong`) in
+a web view fed by a loopback HTTP server. Everything now runs natively in
+Flutter (`lib/native/`), and the old web plate fallback (`PlateView`,
+`LocalServer`, `webview_flutter`, `assets/web/`, `tool/sync_web.py`,
+`tool/web_contract.json`, `Update web page.command`) has been removed.
+`IM Fell English` lives in `assets/fonts/`.
 
-**A faithful port:** "you are refactoring the old code into flutter. this
-doesn't mean you are removing functions or design choices." Every behaviour
-and look of the old plate carries over, then is improved on with Ed's say-so.
+## Current state of the app
 
-## State
-
-- **Everything is ported:** collage, index, heading, buttons, views, bird
-  card, share/save, settings, calendar, remote stations, the map.
-- **The Flutter plate is the default** (22 Nov) for Listen here and remote
-  stations. The old web page stays as a fallback: Settings → Experimental →
-  Use the old web plate (`webPlate`; the old `nativePlate` key is no longer
-  read, so every install switched once). Settings → Display shows the
-  Flutter plate's options, plus Title and Date switches (`nativeShowTitle`,
-  `nativeShowDate`); with the web plate on, it shows the page's own.
-- **Remote stations** (BirdNET-Go, BirdWeather): name, dates, weather;
-  Today/Week/Month/All; day/night; each day kept as a session folder
-  (`stations/<id>/<day>/`), filled in automatically on a computer, after
-  asking on a phone; Settings → Station history shows the log.
-- **Wildlife pictures on the map are switched off** (see `map.md`).
-
-## Built, awaiting Ed's next check (25 Nov)
-
-Ed checked the 22–23 Nov items (Flutter plate, walk names, model updates,
-song scribble all good) and asked for these refinements, now built:
-1. Ancient woods lightened (`#3F5A2A` at 32%, down from 60%).
-2. Map search bar and full-screen button match the clean zoom buttons on
-   the left (no extra inner hairline).
-3. Song scribble mode setting (`Settings → Display → Song scribble`):
-   `Pencil scribble (default)`, `Simple wave (black, lighter)` (single-pass
-   black waveform at 30 fps for slower devices), or `Off`. Also shown on
-   remote stations as the matching resting line with the station's latest
-   detected bird held in the gap until the next update.
-4. Remote mode stations button uses `±` instead of `+`; BirdWeather station
-   parser ignores `#` in numbers or URLs.
-5. Settings screen uses `✕` top right instead of `<` top left.
-6. Customisable ignored species list (`Settings → Listening → Ignored
-   species`), defaulting to Human, Humans, Dog, Engine, Domestic sounds,
-   Home sounds, Harbor Seal — filtered everywhere (listening, plates, index
-   of species, maps, calendar counts, both local and remote).
-
-Details in `map.md` and `decisions.md`.
+- **4-view cycle & collage (`native_plate.dart`, `collage_view.dart`):**
+  a single bottom-left preview button steps through *Recent ramblings* →
+  *Map* (in Listen here) → *Latest & most heard* → *No pecking order*
+  (uncapped even grid with deep full-res optical zoom). On the collage, a
+  tap opens the bird card directly while a drag promotes a bird to the
+  centre (resetting after 10 s idle). Optional paper name tickets on the
+  centre bird or all birds.
+- **Shell, controls & onboarding (`main.dart`, `paper_surface.dart`, `onboarding_screen.dart`, `settings_screen.dart`):**
+  edge-to-edge layout, frosted `PaperSurface` popovers and menus, all-black
+  Material Symbols icons with subtle ink hover states, glowing red record
+  dot, startup/detection bird chime, heart species counter with pulse,
+  song scribble (`scribble`, `wave`, or `off`) with latest bird ticket,
+  first-run welcome flow (`OnboardingScreen`), responsive calendar with
+  session delete (`day_picker.dart`), and icon-tabbed Settings (`✕` top
+  right) with a quick-launch bar.
+- **Filters, traits & BirdCards (`species_sort.dart`, `species_traits.dart`, `bird_tags.dart`, `bird_card.dart`, `geo_advisor.dart`):**
+  dismissible 2-line per-view filter/sort/search bar (taxonomy, colour,
+  artist, region, active time, wingspan, weight, IUCN/GBIF rarity, and
+  on-device `GeoAdvisor` local likelihood/seasonality). BirdCards carry
+  clickable Bird Tags, 2× disk-cached reference calls (`reference_audio.dart`),
+  world seasonal range maps (`range_map_preview.dart`), nearby sightings &
+  Birdingplaces.eu (`nearby_birds.dart`), and editable `ignoredSpecies`.
+- **Storage, audio & iCloud sync (`detection_store.dart`, `icloud_sync.dart`, `map_pins.dart`):**
+  AAC 128 kbps `.m4a` clips by default (`wav` optional), draggable custom
+  map pins, remote station day archives (`stations/<id>/<day>/`), and
+  automatic iCloud Drive sync on iOS and macOS (sessions, clips, tombstones,
+  plate choices, pins, settings, stations).
+- **Codex gallery & Unraid backend (`codex_screen.dart`, `codex_curation.dart`, `server/codex/`):**
+  zoomable 10,048-species museum Codex in the app with curation overrides,
+  paired with a self-hosted Docker backend (`server/codex/README.md`) for
+  tiered harvesting, `/review` UI, BioCLIP/heuristic visual QA, `int8`
+  semantic search embeddings (including OpenAI-compatible `/v1/embeddings`
+  with Matryoshka slicing), and versioned offline packs.
+- **Splash site (`site/`):** Astro page live at https://birdsongs.ai/ via
+  GitHub Pages (`site.yml`).
 
 ## Next steps
 
-**Ask Ed before starting each piece** (his rule, 22 Nov).
+**Ask Ed before starting each piece** (his rule).
 
-1. Ed builds and checks the list above; tune what he asks for.
-2. Later: achievements kept on the phone. Ed is weighing an age question
-   and a safe mode for young people (UK Children's Code).
-3. The app as Flutter web.
-4. **Parked (Ed, 22 Nov):** the Birdsong companion server (Docker, reads
-   `birdnet.db`). The station's own API is fast enough: see "Station fill
-   timings" in `data-sources.md`.
-
-## Offered, not yet answered
-
-- Restyle the calendar grid.
-- A time limit on one station ask (one stalled for 35 s).
-- Ancient woods for Scotland and Wales; ancient sites from Historic
-  Environment Scotland and Cadw.
-- Write to RSPB about their data.
-- A pull request for `flutter-plate-lab`; prune merged branches; remove the
-  map's debug readout when done with it.
-- Delete the web plate once Ed is happy without it.
-- Bat models (need an ultrasonic mic at 192 kHz or more).
-- Rename the local folder `birdsong-app` → `birdsongs.ai` (the GitHub repo
-  already is); check `Build on Mac.command` and `.claude/` for the old path.
-
-## Recent work (23 Nov)
-
-- `site/`: Astro splash page with IM Fell English fonts, CSS-drawn iPhone
-  and iPad frames, shots in `site/public/shots/`. GitHub Pages workflow
-  (`site.yml`) publishes to https://birdsongs.ai/ (live since 23 Nov 2026; custom domain, dopeytree.github.io/birdsongs.ai redirects) whenever `site/` changes on `main`.
+1. **Codex app cutover:** wire the Flutter client to the unified Codex
+   server endpoints (`/api/catalog`, `/api/species/{sci}/card`,
+   `/api/search`, `/audio/{id}.m4a`, and `/pack/manifest.json` offline
+   packs) — currently `codexServerUrl` is used for `/thumbs`, `/plates`,
+   `/api/curation`, and opening `/review`.
+2. **Branches & large files:** push `codex`, fast-forward/merge `main`,
+   prune old merged branches, and split the largest files (`walk_map.dart`,
+   `native_plate.dart`, `bird_card.dart`, `settings_screen.dart`,
+   `codex_screen.dart`) before adding major features.
+3. **Later:** on-device achievements and UK Children's Code age check / safe
+   mode; Flutter web; Bewick woodcut sprites in the map style; ancient woods
+   & monuments for Scotland and Wales; RSPB permission; per-request timeout
+   on slow stations; ultrasonic bat capture (≥ 192 kHz mic).
+4. **Parked:** BirdNET-Go companion server (`birdnet.db` reader) — the
+   station's own API is fast enough (`data-sources.md`).
