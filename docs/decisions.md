@@ -9,6 +9,40 @@ Vintage natural history: paper, sepia ink, serif (IM Fell English),
 engraved plates. "Vintage illustrations, not modern cartoon." Show an idea
 or a small test before building it.
 
+## 3 Dec 2026
+
+- **Species Journal, lifetime heart counter & new-species notifications:**
+  - **No points for now:** skip scoring/points in the app, keeping just the
+    celebratory message when a brand-new lifetime species is heard.
+  - **New-species notification copy:** title `Birdsongs.ai`, body
+    `Aye lovely a [species]! ❤️‍🔥` (local notification on iOS/macOS, controlled
+    by *New species notifications* in Settings → Listening).
+  - **Species Journal (`journal_store.dart`, `codex_screen.dart`):** a
+    Codex-style zoomable plate gallery showing only the species the user has
+    discovered, backed by `journal.json` (synced via iCloud Drive) and
+    accessible from the Menu quick-launch bar with a heart icon (`Journal`),
+    as well as by tapping the heart counter on the plate.
+  - **Heart counter placement:** moved from the left heading (under weather)
+    to the right edge directly under the Menu (`☰`) icon, always showing the
+    true lifetime unique species count (not a per-session or station count)
+    while keeping its 2-second red lub-dub heartbeat animation on detections.
+  - **Optional vertical source pill swap (`verticalSourcePill`):** Display
+    setting (off by default) that moves the `SourcePill` vertically under the
+    Menu (`☰`) icon (upright `sensors` over `mic`, with the Record dot /
+    Stations button beneath it) and swaps the lifetime heart counter to the
+    left of the Menu icon.
+  - **Field Notes & Codex titles (`codex_screen.dart`):** centred top
+    small-caps title (`Field Notes` for the lifetime journal, `Codex` for the
+    full species gallery), hiding cleanly while the filter bar or narrow mobile
+    filter chips are open.
+  - **Opening splash (`splash.dart`):** multi-bird plate image tried and
+    dropped; back to the Northern Cardinal (scaled ~15% larger when space
+    allows) above the right-aligned quote (`I add my love to / beautiful
+    things / singing out brilliantly / from the wreck of time`) with the user's
+    lifetime heart species count below it and a tap icon (`Symbols.touch_app`,
+    no text). (`useImageSplash = false`, keeping `_buildImageSplash` for easy
+    swap if needed.)
+
 ## 27 Nov 2026
 
 - **Old web plate retired:** removed `assets/web/index.html`, `PlateView`,

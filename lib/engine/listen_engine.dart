@@ -9,7 +9,9 @@ import 'package:record/record.dart';
 
 import '../settings.dart';
 import '../store/detection_store.dart';
+import '../store/journal_store.dart';
 import 'place_names.dart';
+import 'species_notifier.dart';
 import 'weather.dart';
 import '../store/media.dart';
 import 'classifier.dart';
@@ -52,11 +54,13 @@ const fixFreshFor = Duration(minutes: 2);
 
 /// Listens to the microphone and runs every active model over it.
 class ListenEngine extends ChangeNotifier {
-  ListenEngine(this.settings, this.models, this.store);
+  ListenEngine(this.settings, this.models, this.store, {this.journal, this.notifier});
 
   final Settings settings;
   final ModelManager models;
   final DetectionStore store;
+  final JournalStore? journal;
+  final SpeciesNotifier? notifier;
 
   static const captureRate = 48000;
   static const _keepSeconds = 20;
@@ -170,6 +174,9 @@ class ListenEngine extends ChangeNotifier {
         settings: settings.listeningSnapshot,
         models: [for (final m in _loaded) _modelInfo(m)],
       );
+      if (settings.notifyNewSpecies || settings.notifyAllSpecies) {
+        unawaited(notifier?.ensurePermission());
+      }
       unawaited(_locate(ses));
     } catch (e) {
       error = e.toString().replaceFirst('Bad state: ', '');
@@ -319,7 +326,7 @@ class ListenEngine extends ChangeNotifier {
 
   bool _keep(LoadedModel m, int i) {
     final l = m.labels[i];
-    if (settings.animalsOnly && !l.animal) return false;
+    if (!l.animal) return false;
     if (settings.isIgnoredSpecies(l.common, l.sci)) return false;
     final geo = _geoScores;
     if (geo != null) {
@@ -366,17 +373,32 @@ class ListenEngine extends ChangeNotifier {
     }
     final fix = _freshFix(now);
     if (fix != null) _keepFix(fix, now, always: true); // the trail passes each bird
+    final ses = session;
+    final detAt = (ses != null && now.isBefore(ses.start)) ? ses.start : now;
     final d = await store.add(
         model: m.spec.id,
         sci: l.sci,
         common: l.common,
         confidence: score,
-        at: now,
+        at: detAt,
+        session: ses,
         windowSeconds: m.spec.windowSeconds.toDouble(),
         scores: ranked,
         lat: fix?.latitude,
         lon: fix?.longitude);
     _open[key] = d;
+    if (onPlate && l.animal && !settings.isIgnoredSpecies(l.common, l.sci)) {
+      final discovered = journal?.recordLiveDetection(
+        d,
+        settings: settings,
+        placeName: ses?.placeName,
+      );
+      if (settings.notifyAllSpecies) {
+        unawaited(notifier?.notifyAnySpecies(sci: d.sci, common: d.common));
+      } else if (discovered != null) {
+        unawaited(notifier?.notifyNewSpecies(sci: discovered.sci, common: discovered.common));
+      }
+    }
     unawaited(_saveClip(d, m));
   }
 
@@ -396,10 +418,12 @@ class ListenEngine extends ChangeNotifier {
   /// place, starting with the bird that didn't fit.
   Future<void> _nextSession(DateTime now) async {
     final old = session!;
-    await store.endSession(old,
-        at: now.subtract(const Duration(milliseconds: 1)), reason: 'speciesLimit');
+    final hasAtNow = store.inSession(old).any((d) => !d.at.isBefore(now));
+    final oldEnd = hasAtNow ? now : now.subtract(const Duration(milliseconds: 1));
+    final nextStart = hasAtNow ? now.add(const Duration(milliseconds: 1)) : now;
+    await store.endSession(old, at: oldEnd, reason: 'speciesLimit');
     session = await store.startSession(
-        at: now,
+        at: nextStart,
         lat: old.lat,
         lon: old.lon,
         settings: old.settings,
@@ -410,7 +434,7 @@ class ListenEngine extends ChangeNotifier {
       ..locationSource = old.locationSource;
     // The walk goes on: start the new session's trail where the last left off.
     final fix = _fix;
-    if (fix != null) _keepFix(fix, now, always: true);
+    if (fix != null) _keepFix(fix, nextStart, always: true);
     _open.clear();
     _lastHeard.clear();
     notifyListeners();
@@ -425,7 +449,7 @@ class ListenEngine extends ChangeNotifier {
           _raw.latest(_raw.available);
       if (clip == null) return;
       final wav = encodeWav(clip, captureRate);
-      final wavFile = store.clipFile(d.id); // audio/<id>.wav while clipExt == 'wav'
+      final wavFile = store.clipFileOf(d); // audio/<id>.wav while clipExt == 'wav'
       await wavFile.writeAsBytes(wav, flush: true);
       if (settings.clipFormat == 'aac' && PlateShare.supported) {
         final m4aPath = wavFile.path.replaceFirst(RegExp(r'\.wav$'), '.m4a');
@@ -441,7 +465,7 @@ class ListenEngine extends ChangeNotifier {
         }
       }
       final bmp = await compute(_spectrogram, clip);
-      await store.spectrogramFile(d.id).writeAsBytes(bmp, flush: true);
+      await store.spectrogramFileOf(d).writeAsBytes(bmp, flush: true);
       d.hasClip = true;
       await store.save(d);
     } catch (e) {

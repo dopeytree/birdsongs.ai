@@ -144,8 +144,8 @@ class PlateLibrary {
   /// "Offer skulls, wings and eggs among the plates". Never chosen first.
   bool parts = false;
 
-  static Future<PlateLibrary> open({Directory? dataDir}) async {
-    final base = await getApplicationCacheDirectory();
+  static Future<PlateLibrary> open({Directory? dataDir, Directory? cacheDir}) async {
+    final base = cacheDir ?? await getApplicationCacheDirectory();
     final dir = Directory('${base.path}/plates');
     await dir.create(recursive: true);
     final support = dataDir ?? await getApplicationSupportDirectory();
@@ -175,6 +175,9 @@ class PlateLibrary {
     return {};
   }
 
+  static bool _isActiveChoice(Object? v) =>
+      v is Map && v['deleted'] != true && v['url'] is String && (v['url'] as String).isNotEmpty;
+
   /// Reloads user-chosen plates from [choicesFile] (e.g. after an iCloud sync
   /// pulls newer choices from another device) and returns the scientific names
   /// whose chosen illustration URL changed.
@@ -183,8 +186,8 @@ class PlateLibrary {
     final changed = <String>{};
     final allKeys = <String>{..._choices.keys, ...fresh.keys};
     for (final sci in allKeys) {
-      final oldUrl = (_choices[sci] as Map?)?['url'];
-      final newUrl = (fresh[sci] as Map?)?['url'];
+      final oldUrl = _isActiveChoice(_choices[sci]) ? (_choices[sci] as Map)['url'] : null;
+      final newUrl = _isActiveChoice(fresh[sci]) ? (fresh[sci] as Map)['url'] : null;
       if (oldUrl != newUrl) {
         changed.add(sci);
         _asked.removeWhere((key, _) => key.endsWith('|$sci'));
@@ -409,11 +412,12 @@ class PlateLibrary {
 
   Future<PlateArt?> _find(String sci, String common, PlateStyle style) async {
     final chosen = _choices[sci];
-    if (chosen is Map) {
-      final url = chosen['url'] as String?;
+    if (_isActiveChoice(chosen)) {
+      final chosenMap = chosen as Map;
+      final url = chosenMap['url'] as String?;
       if (url == null || !(curation?.isImageRejected(sci, url) ?? false)) {
         try {
-          final art = await load(PlateCandidate.fromJson(chosen.cast<String, dynamic>()), style);
+          final art = await load(PlateCandidate.fromJson(chosenMap.cast<String, dynamic>()), style);
           _logDiag(sci, 'chosen', url ?? '');
           return art;
         } catch (e) {
@@ -463,20 +467,32 @@ class PlateLibrary {
     }
   }
 
-  /// Marks [badUrl] rejected for [sci], clears any matching saved choice or
-  /// in-memory plate cache, and returns the next valid [PlateArt] (or null).
-  Future<PlateArt?> rejectImage(String sci, String badUrl, String common, PlateStyle style) async {
+  /// Records a rejection verdict for [badUrl] and writes a deletion tombstone if
+  /// it was the saved choice for [sci].
+  Future<void> rejectChoice(String sci, String badUrl) async {
     curation?.setImageVerdict(sci, badUrl, CurationVerdict.wrong);
     final chosen = _choices[sci];
-    if (chosen is Map && chosen['url'] == badUrl) {
-      _choices.remove(sci);
+    if (_isActiveChoice(chosen) && (chosen as Map)['url'] == badUrl) {
+      _choices[sci] = {
+        'deleted': true,
+        'chosenAt': DateTime.now().millisecondsSinceEpoch,
+      };
       final encoded = const JsonEncoder.withIndent('  ').convert(_choices);
-      choicesFile.writeAsString(encoded).then((_) {
+      try {
+        await choicesFile.writeAsString(encoded);
         choicesChanged.value++;
-      }).catchError((Object _) {});
+      } catch (e) {
+        debugPrint('reject choice save: $e');
+      }
       File('${dir.path}/choices.json').writeAsString(encoded).catchError((Object _) => File(''));
     }
     _asked.removeWhere((key, _) => key.endsWith('|$sci'));
+  }
+
+  /// Marks [badUrl] rejected for [sci], clears any matching saved choice or
+  /// in-memory plate cache, and returns the next valid [PlateArt] (or null).
+  Future<PlateArt?> rejectImage(String sci, String badUrl, String common, PlateStyle style) async {
+    await rejectChoice(sci, badUrl);
     return plateFor(sci, common, style);
   }
 
@@ -632,7 +648,7 @@ class PlateLibrary {
     });
     File('${dir.path}/choices.json').writeAsString(encoded).catchError((Object _) => File(''));
     _asked.removeWhere((key, _) => key.endsWith('|$sci'));
-    return _asked['${style.name}|$sci'] =
+    return _asked['${style.name}|${parts ? 'p' : ''}|$sci'] =
         load(c, style).then<PlateArt?>((a) => a).catchError((Object e) {
       debugPrint('plate $sci: $e');
       return null;

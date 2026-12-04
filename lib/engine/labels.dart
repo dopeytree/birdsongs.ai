@@ -18,14 +18,31 @@ final _binomial = RegExp(r"^[A-Z][a-z\-]+ [a-z\-]+( [a-z\-]+)?$");
 
 bool looksLikeSpecies(String sci) => _binomial.hasMatch(sci);
 
-const _soundClassWords = {'Human', 'Power'};
+const _soundClassWords = {'Human', 'Power', 'Motor', 'Domestic', 'Home', 'Background'};
+const _nonAnimalClasses = [
+  'sound',
+  'noise',
+  'human',
+  'environmental',
+  'mechanical',
+  'anthropogenic',
+  'music',
+  'vehicle',
+  'weather',
+  'abiotic',
+  'non-animal',
+  'background',
+  'other',
+  'unknown',
+];
 
-bool _isAnimal(String sci, String common, String cls) {
+bool isAnimalLabel(String sci, [String common = '', String cls = '']) {
   if (!looksLikeSpecies(sci)) return false;
-  if (sci == common) return false; // BirdNET v2.4 writes sound classes twice
+  if (sci == common) return false; // BirdNET v2.4/v3 write sound classes twice
+  if (sci == 'Homo sapiens') return false;
   if (_soundClassWords.contains(sci.split(' ').first)) return false;
   final c = cls.toLowerCase();
-  if (c.isNotEmpty && (c.contains('sound') || c.contains('noise') || c.contains('human'))) {
+  if (c.isNotEmpty && _nonAnimalClasses.any(c.contains)) {
     return false;
   }
   return true;
@@ -80,7 +97,7 @@ List<SpeciesLabel> _parseWithHeader(List<String> lines) {
     final sci = at(iSci);
     final common = at(iCom);
     out.add(SpeciesLabel(sci, common.isEmpty ? sci : common,
-        animal: _isAnimal(sci, common, at(iCls))));
+        animal: isAnimalLabel(sci, common, at(iCls))));
   }
   return out;
 }
@@ -93,7 +110,7 @@ SpeciesLabel _parseLine(String line) {
       final sci = cells[iSci];
       final common = iSci + 1 < cells.length ? cells[iSci + 1] : '';
       return SpeciesLabel(sci, common.isEmpty ? sci : common,
-          animal: _isAnimal(sci, common, ''));
+          animal: isAnimalLabel(sci, common, ''));
     }
     final name = cells.firstWhere((c) => c.isNotEmpty, orElse: () => line);
     return SpeciesLabel(name, name, animal: false);
@@ -103,7 +120,7 @@ SpeciesLabel _parseLine(String line) {
     final sci = parts[0].trim();
     final common = parts.length > 1 ? parts[1].trim() : '';
     return SpeciesLabel(sci, common.isEmpty ? sci : common,
-        animal: _isAnimal(sci, common, ''));
+        animal: isAnimalLabel(sci, common, ''));
   }
   // Perch writes scientific names alone; sound classes are single words.
   return SpeciesLabel(line, line, animal: looksLikeSpecies(line));

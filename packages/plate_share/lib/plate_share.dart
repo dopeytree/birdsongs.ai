@@ -62,6 +62,17 @@ class PlateShare {
     return ok ?? false;
   }
 
+  /// Decodes an audio file (.m4a, .wav, .mp3) at [inputPath] into mono 16-bit
+  /// little-endian PCM bytes at [sampleRate] Hz (default 48000) via AVFoundation.
+  /// Returns null on failure or unsupported platforms.
+  static Future<Uint8List?> decodePcm(String inputPath, {int sampleRate = 48000}) async {
+    if (!supported) return null;
+    return await _channel.invokeMethod<Uint8List>('decodePcm', {
+      'inputPath': inputPath,
+      'sampleRate': sampleRate,
+    });
+  }
+
   /// Returns the local filesystem path to the app's iCloud Documents folder,
   /// or null if iCloud Drive is unavailable or not signed in.
   static Future<String?> icloudContainerPath({String? containerId}) async {
@@ -75,6 +86,39 @@ class PlateShare {
   static Future<bool> icloudStartDownload(String path) async {
     if (!supported) return false;
     final ok = await _channel.invokeMethod<bool>('icloudStartDownload', {'path': path});
+    return ok ?? false;
+  }
+
+  /// Runs an iCloud metadata query on iOS/macOS to discover newly uploaded
+  /// remote files/folders and trigger downloads for any undownloaded items.
+  /// Returns the number of remote items currently pending download.
+  static Future<int> icloudRefreshContainer({String? containerId}) async {
+    if (!supported) return 0;
+    final res = await _channel.invokeMapMethod<String, dynamic>('icloudRefreshContainer', {
+      if (containerId != null) 'containerId': containerId,
+    });
+    return (res?['pending'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Requests local notification permission on iOS and macOS.
+  static Future<bool> requestNotificationPermission() async {
+    if (!supported) return false;
+    final ok = await _channel.invokeMethod<bool>('requestNotificationPermission');
+    return ok ?? false;
+  }
+
+  /// Posts a local notification on iOS and macOS (including foreground banners).
+  static Future<bool> showNotification({
+    required String title,
+    required String body,
+    String? id,
+  }) async {
+    if (!supported) return false;
+    final ok = await _channel.invokeMethod<bool>('showNotification', {
+      'title': title,
+      'body': body,
+      if (id != null) 'id': id,
+    });
     return ok ?? false;
   }
 }

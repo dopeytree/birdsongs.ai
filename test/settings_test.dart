@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:birdsong_app/settings.dart';
+import 'package:birdsong_app/ui/plate_buttons.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 void main() {
   late Directory root;
@@ -80,13 +83,17 @@ void main() {
     expect(Station.fromInput('Garden', '1234').name, 'Garden');
   });
 
-  test('song scribble mode migrates legacy bool and persists', () async {
-    expect((await loadWith({})).songScribbleMode, 'scribble');
+  test('sonograph mode defaults to unfiltered, migrates legacy keys, and persists', () async {
+    final d = await loadWith({});
+    expect(d.songScribbleMode, 'scope_unfiltered');
     expect((await loadWith({'songScribble': false})).songScribbleMode, 'off');
-    final w = await loadWith({'songScribbleMode': 'wave'});
+    expect((await loadWith({'songScribbleMode': 'off'})).songScribbleMode, 'off');
+    expect((await loadWith({'soundScopeMode': 'scope'})).songScribbleMode, 'scope_unfiltered');
+    expect((await loadWith({'sonographMode': 'scope_sharp'})).songScribbleMode, 'scope_unfiltered');
+    final w = await loadWith({'sonographMode': 'wave'});
     expect(w.songScribbleMode, 'wave');
     expect(w.songScribble, isTrue);
-    expect(w.toJson()['songScribbleMode'], 'wave');
+    expect(w.toJson()['sonographMode'], 'wave');
   });
 
   test('ignored species defaults filter non-bird sounds and persist custom entries', () async {
@@ -99,9 +106,17 @@ void main() {
     expect(s.isIgnoredSpecies('Home sounds'), isTrue);
     expect(s.isIgnoredSpecies('Harbor Seal'), isTrue);
     expect(s.isIgnoredSpecies('European Robin', 'Erithacus rubecula'), isFalse);
-    final custom = await loadWith({'ignoredSpecies': ['Gull']});
+    final custom = await loadWith({'ignoredSpecies': ['Gull'], 'animalsOnly': false});
+    expect(custom.animalsOnly, isTrue);
     expect(custom.isIgnoredSpecies('Herring Gull'), isTrue);
     expect(custom.isIgnoredSpecies('Human vocal'), isFalse);
+    // Non-animal sound classes with a scientific label are always filtered out
+    // regardless of custom ignoredSpecies or stored animalsOnly: false.
+    expect(custom.isIgnoredSpecies('Music', 'Music'), isTrue);
+    expect(custom.isIgnoredSpecies('Siren', 'Siren'), isTrue);
+    expect(custom.isIgnoredSpecies('Motor vehicle', 'Motor vehicle'), isTrue);
+    expect(custom.isIgnoredSpecies('Human', 'Homo sapiens'), isTrue);
+    expect(custom.isIgnoredSpecies('European Robin', 'Erithacus rubecula'), isFalse);
     expect(custom.toJson()['ignoredSpecies'], ['Gull']);
     expect(custom.nativeAllNameTickets, isFalse);
     expect((await loadWith({'nativeAllNameTickets': true})).toJson()['nativeAllNameTickets'], isTrue);
@@ -172,5 +187,57 @@ void main() {
     });
     expect(merged, isTrue);
     expect(other.codexServerBase, 'https://codex.local:8090');
+  });
+
+  test('verticalSourcePill defaults true, persists, and syncs via iCloud JSON', () async {
+    final defaults = await loadWith({});
+    expect(defaults.verticalSourcePill, isTrue);
+    expect(defaults.notifyAllSpecies, isFalse);
+
+    final disabled = await loadWith({'verticalSourcePill': false, 'notifyAllSpecies': true});
+    expect(disabled.verticalSourcePill, isFalse);
+    expect(disabled.notifyAllSpecies, isTrue);
+    expect(disabled.toJson()['verticalSourcePill'], isFalse);
+    expect(disabled.toJson()['notifyAllSpecies'], isTrue);
+    expect(disabled.toSyncJson()['verticalSourcePill'], isFalse);
+    expect(disabled.toSyncJson().containsKey('notifyAllSpecies'), isFalse);
+
+    final merged = defaults.mergeFromSyncJson({
+      'updatedAt': DateTime.now().millisecondsSinceEpoch + 1000,
+      'verticalSourcePill': false,
+    });
+    expect(merged, isTrue);
+    expect(defaults.verticalSourcePill, isFalse);
+  });
+
+  testWidgets('SourcePill(vertical: true) stacks upright sensors above mic and handles taps', (tester) async {
+    var listened = 0;
+    var remoted = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SourcePill(
+              vertical: true,
+              listen: true,
+              stationName: 'Garden',
+              onListen: () => listened++,
+              onRemote: () => remoted++,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final sensorsFinder = find.byIcon(Symbols.sensors);
+    final micFinder = find.byIcon(Symbols.mic);
+    expect(sensorsFinder, findsOneWidget);
+    expect(micFinder, findsOneWidget);
+    expect(tester.getTopLeft(sensorsFinder).dy, lessThan(tester.getTopLeft(micFinder).dy));
+
+    await tester.tap(sensorsFinder);
+    expect(remoted, 1);
+    await tester.tap(micFinder);
+    expect(listened, 1);
   });
 }

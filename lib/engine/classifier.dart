@@ -142,20 +142,34 @@ class LoadedModel {
 
   static void _sigmoid(Float32List s) {
     for (var i = 0; i < s.length; i++) {
-      s[i] = 1 / (1 + math.exp(-s[i]));
+      final v = s[i];
+      s[i] = v.isFinite ? 1 / (1 + math.exp(-v)) : 0.0;
     }
   }
 
   static void _softmax(Float32List s, double? rest) {
-    var mx = rest ?? double.negativeInfinity;
+    var mx = (rest != null && rest.isFinite) ? rest : double.negativeInfinity;
     for (final v in s) {
-      if (v > mx) mx = v;
+      if (v.isFinite && v > mx) mx = v;
     }
-    var sum = rest == null ? 0.0 : math.exp(rest - mx);
+    if (!mx.isFinite) {
+      for (var i = 0; i < s.length; i++) {
+        s[i] = 0.0;
+      }
+      return;
+    }
+    var sum = (rest != null && rest.isFinite) ? math.exp(rest - mx) : 0.0;
     final e = Float64List(s.length);
     for (var i = 0; i < s.length; i++) {
-      e[i] = math.exp(s[i] - mx);
+      final v = s[i];
+      e[i] = v.isFinite ? math.exp(v - mx) : 0.0;
       sum += e[i];
+    }
+    if (!sum.isFinite || sum <= 0) {
+      for (var i = 0; i < s.length; i++) {
+        s[i] = 0.0;
+      }
+      return;
     }
     for (var i = 0; i < s.length; i++) {
       s[i] = e[i] / sum;

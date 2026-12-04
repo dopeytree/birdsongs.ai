@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -44,6 +45,8 @@ class SettingsScreen extends StatefulWidget {
     this.onGoHome,
     this.onOpenMap,
     this.onOpenCalendar,
+    this.onOpenSonograph,
+    this.onOpenJournal,
     this.onOpenCodex,
     this.onOpenBestSession,
   });
@@ -52,6 +55,8 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback? onGoHome;
   final VoidCallback? onOpenMap;
   final VoidCallback? onOpenCalendar;
+  final VoidCallback? onOpenSonograph;
+  final VoidCallback? onOpenJournal;
   final VoidCallback? onOpenCodex;
   final VoidCallback? onOpenBestSession;
 
@@ -60,6 +65,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
+  String? _testNotifyStatus;
   late final TextEditingController _lat;
   late final TextEditingController _lon;
   late final TextEditingController _codexUrl;
@@ -173,7 +179,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // settings without squishing.
           final side = ((constraints.maxWidth - 680) / 2).clamp(16.0, 400.0);
           return ListenableBuilder(
-            listenable: Listenable.merge([s, app.engine, app.models, app.store, app.updates, app.icloud]),
+            listenable: Listenable.merge([s, app.engine, app.models, app.store, app.journal, app.updates, app.icloud]),
             builder: (context, _) {
               final listen = s.mode == AppMode.listen;
               final best = listen ? _bestLocalSession() : null;
@@ -290,6 +296,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
             widget.onOpenCalendar!();
           },
         ),
+      if (widget.onOpenSonograph != null)
+        tile(
+          icon: Symbols.graphic_eq,
+          label: 'Sonograph',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onOpenSonograph!();
+          },
+        ),
+      if (widget.onOpenJournal != null)
+        () {
+          final journalCount = app.journal.activeCount(s);
+          return tile(
+            icon: Symbols.favorite,
+            label: 'Field Notes',
+            detail: journalCount > 0 ? '$journalCount sp.' : null,
+            onTap: () {
+              Navigator.of(context).pop();
+              widget.onOpenJournal!();
+            },
+          );
+        }(),
       if (widget.onOpenCodex != null)
         tile(
           icon: Symbols.menu_book,
@@ -333,10 +361,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Padding(
       padding: EdgeInsets.fromLTRB(side, 6, side, 12),
       child: LayoutBuilder(builder: (context, box) {
-        if (tiles.length <= 4 || box.maxWidth >= 430) {
+        if (tiles.length <= 4 || box.maxWidth >= 520) {
           return rowOf(tiles);
         }
-        // Tidy 3 + 2 grid on narrow phones so every quick-launch button stays comfortable.
+        // Tidy 3 + 2 or 3 + 3 grid in the 420 px sidebar and narrow phones.
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -598,7 +626,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const SizedBox(height: 8),
         _slider('Threshold ${(s.threshold * 100).round()}%', s.threshold, 0.05, 0.95, 18,
             (v) => s.update((x) => x.threshold = v)),
-        _switch('Animals only', s.animalsOnly, (v) => s.update((x) => x.animalsOnly = v)),
+        _switch('New species notifications', s.notifyNewSpecies, (v) {
+          s.update((x) => x.notifyNewSpecies = v);
+          if (v) unawaited(app.notifier.ensurePermission(force: true));
+        }),
         const Divider(height: 20, color: rule),
         _section(
           context,
@@ -989,6 +1020,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ],
             ),
+            if (icloud.syncing)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: LinearProgressIndicator(value: icloud.progress, minHeight: 3),
+                ),
+              ),
             if (icloud.status != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -1142,7 +1181,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Song scribble',
               s.songScribbleMode,
               const {
-                'scribble': 'Pencil scribble (default)',
+                'scope_unfiltered': 'Sonograph (default)',
+                'scribble': 'Pencil scribble',
                 'wave': 'Simple wave (black, lighter)',
                 'off': 'Off',
               },
@@ -1155,6 +1195,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _switch('Name tickets on all birds', s.nativeAllNameTickets,
               (v) => s.update((x) => x.nativeAllNameTickets = v)),
           _switch('Show bird info on hover', s.nativeHoverInfo, (v) => s.update((x) => x.nativeHoverInfo = v)),
+          _switch('Vertical source pill under menu', s.verticalSourcePill,
+              (v) => s.update((x) => x.verticalSourcePill = v)),
+          _switch('Notify for any species (test)', s.notifyAllSpecies, (v) {
+            s.update((x) => x.notifyAllSpecies = v);
+            if (v) unawaited(app.notifier.ensurePermission(force: true));
+          }),
+          if (PlateShare.supported)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () async {
+                  final ok = await app.notifier.sendTestNotification();
+                  if (!mounted) return;
+                  setState(() {
+                    _testNotifyStatus = ok
+                        ? 'Test notification sent.'
+                        : 'Notifications are off for birdsongs.ai — enable them in System Settings > Notifications.';
+                  });
+                },
+                icon: const Icon(Symbols.notifications_active, size: 16),
+                label: const Text('Send test notification'),
+              ),
+            ),
+          if (_testNotifyStatus != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                _testNotifyStatus!,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
           _dropdown(
               'Limit species',
               '${s.nativeLimit}',

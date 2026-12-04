@@ -259,6 +259,7 @@ class CodexCurationStore extends ChangeNotifier {
 
   final File _file;
   final Map<String, SpeciesCuration> _bySci = {};
+  final Map<String, String> _deletedSpecies = {};
   final List<CurationEvent> _events = [];
   Future<void> _saving = Future.value();
 
@@ -279,6 +280,7 @@ class CodexCurationStore extends ChangeNotifier {
   List<CurationEvent> get events => List.unmodifiable(_events);
 
   int get curatedCount => _bySci.length;
+  int get deletedCount => _deletedSpecies.length;
   int get verifiedCount => _bySci.values.where((c) => c.hasVerified).length;
   int get rejectedImageCount =>
       _bySci.values.fold<int>(0, (n, c) => n + c.imageVerdicts.values.where((v) => v == 'wrong').length);
@@ -459,7 +461,9 @@ class CodexCurationStore extends ChangeNotifier {
   void _put(String sci, SpeciesCuration entry) {
     if (entry.isEmpty) {
       _bySci.remove(sci);
+      _deletedSpecies[sci] = DateTime.now().toUtc().toIso8601String();
     } else {
+      _deletedSpecies.remove(sci);
       _bySci[sci] = entry;
     }
   }
@@ -502,7 +506,7 @@ class CodexCurationStore extends ChangeNotifier {
       final merged = decoded['merged'];
       var pulled = false;
       if (merged is Map) {
-        pulled = mergeFromSyncJson(Map<String, dynamic>.from(merged));
+        pulled = mergeFromSyncJson(Map<String, dynamic>.from(merged), fromICloud: false);
       }
       final updatedOnServer = (decoded['updated_species'] as num?)?.toInt() ?? 0;
       return (
@@ -523,13 +527,35 @@ class CodexCurationStore extends ChangeNotifier {
         'species': {
           for (final e in _bySci.entries) e.key: e.value.toJson(),
         },
+        if (_deletedSpecies.isNotEmpty) 'deletedSpecies': Map<String, String>.of(_deletedSpecies),
         'events': [for (final ev in _events) ev.toJson()],
       };
 
   /// Merges remote iCloud curation data per-species by `updatedAt` timestamp
   /// and unions audit events. Returns true when local state changed.
-  bool mergeFromSyncJson(Map<String, dynamic> remote) {
+  bool mergeFromSyncJson(Map<String, dynamic> remote, {bool fromICloud = true}) {
     var changed = false;
+
+    final rawDeleted = remote['deletedSpecies'];
+    if (rawDeleted is Map) {
+      for (final e in rawDeleted.entries) {
+        if (e.key is! String || e.value is! String) continue;
+        final sci = e.key as String;
+        final delAt = DateTime.tryParse(e.value as String);
+        if (delAt == null) continue;
+        final prev = _deletedSpecies[sci];
+        final prevAt = prev == null ? null : DateTime.tryParse(prev);
+        if (prevAt == null || delAt.isAfter(prevAt)) {
+          _deletedSpecies[sci] = delAt.toUtc().toIso8601String();
+        }
+        final cur = _bySci[sci];
+        if (cur != null && !cur.updatedAt.isAfter(delAt)) {
+          _bySci.remove(sci);
+          changed = true;
+        }
+      }
+    }
+
     final rawSpecies = remote['species'];
     if (rawSpecies is Map) {
       for (final e in rawSpecies.entries) {
@@ -537,18 +563,37 @@ class CodexCurationStore extends ChangeNotifier {
         final sci = e.key as String;
         final inc = SpeciesCuration.fromJson(sci, Map<String, dynamic>.from(e.value as Map));
         if (inc == null || inc.isEmpty) continue;
+        final delIso = _deletedSpecies[sci];
+        final delAt = delIso == null ? null : DateTime.tryParse(delIso);
+        if (delAt != null && !inc.updatedAt.isAfter(delAt)) {
+          continue;
+        }
+        _deletedSpecies.remove(sci);
         final cur = _bySci[sci];
-        if (cur == null || inc.updatedAt.isAfter(cur.updatedAt)) {
-          // Always union rejected images/audio so a flagged wrong image never comes back.
-          final mergedImages = <String, String>{...?cur?.imageVerdicts, ...inc.imageVerdicts};
-          final mergedAudio = <String, String>{...?cur?.audioVerdicts, ...inc.audioVerdicts};
-          final mergedCustom = <String>{...?cur?.customImageUrls, ...inc.customImageUrls}.toList();
-          _bySci[sci] = inc.copyWith(
-            updatedAt: inc.updatedAt,
-            imageVerdicts: mergedImages,
-            audioVerdicts: mergedAudio,
-            customImageUrls: mergedCustom,
-          );
+        if (cur == null) {
+          _bySci[sci] = inc;
+          changed = true;
+          continue;
+        }
+        final incNewer = inc.updatedAt.isAfter(cur.updatedAt);
+        // Union verdicts across devices regardless of which edited scalar notes last,
+        // letting the newer timestamp win only on conflicting verdicts for the same URL.
+        final mergedImages = incNewer
+            ? <String, String>{...cur.imageVerdicts, ...inc.imageVerdicts}
+            : <String, String>{...inc.imageVerdicts, ...cur.imageVerdicts};
+        final mergedAudio = incNewer
+            ? <String, String>{...cur.audioVerdicts, ...inc.audioVerdicts}
+            : <String, String>{...inc.audioVerdicts, ...cur.audioVerdicts};
+        final mergedCustom = <String>{...cur.customImageUrls, ...inc.customImageUrls}.toList();
+        final base = incNewer ? inc : cur;
+        final next = base.copyWith(
+          updatedAt: incNewer ? inc.updatedAt : cur.updatedAt,
+          imageVerdicts: mergedImages,
+          audioVerdicts: mergedAudio,
+          customImageUrls: mergedCustom,
+        );
+        if (jsonEncode(next.toJson()) != jsonEncode(cur.toJson())) {
+          _bySci[sci] = next;
           changed = true;
         }
       }
@@ -574,7 +619,7 @@ class CodexCurationStore extends ChangeNotifier {
       }
     }
     if (changed) {
-      applyingRemoteSync = true;
+      if (fromICloud) applyingRemoteSync = true;
       _persist();
       applyingRemoteSync = false;
     }
@@ -592,6 +637,20 @@ class CodexCurationStore extends ChangeNotifier {
           if (e.key is String && e.value is Map) {
             final parsed = SpeciesCuration.fromJson(e.key as String, Map<String, dynamic>.from(e.value as Map));
             if (parsed != null && !parsed.isEmpty) _bySci[e.key as String] = parsed;
+          }
+        }
+      }
+      final del = decoded['deletedSpecies'];
+      if (del is Map) {
+        for (final e in del.entries) {
+          if (e.key is! String || e.value is! String) continue;
+          final sci = e.key as String;
+          final delAt = DateTime.tryParse(e.value as String);
+          if (delAt == null) continue;
+          final cur = _bySci[sci];
+          if (cur == null || !cur.updatedAt.isAfter(delAt)) {
+            _bySci.remove(sci);
+            _deletedSpecies[sci] = delAt.toUtc().toIso8601String();
           }
         }
       }

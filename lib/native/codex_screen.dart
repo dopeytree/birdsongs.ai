@@ -10,7 +10,8 @@ import 'package:plate_share/plate_share.dart';
 
 import '../app_state.dart';
 import '../engine/geo_advisor.dart';
-import '../main.dart' show ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../store/journal_store.dart';
 import '../ui/paper_surface.dart';
 import 'bird_card.dart';
 import 'bird_records.dart' show RangeSeason;
@@ -56,6 +57,7 @@ class CodexScreen extends StatefulWidget {
     required this.app,
     required this.lib,
     required this.traits,
+    this.journalOnly = false,
     this.initialTagId,
     this.initialTagIds = const {},
     this.extraSpecies = const [],
@@ -67,6 +69,7 @@ class CodexScreen extends StatefulWidget {
   final AppState app;
   final PlateLibrary lib;
   final SpeciesTraits traits;
+  final bool journalOnly;
   final String? initialTagId;
   final Set<String> initialTagIds;
   final List<({String sci, String common, int count, DateTime? last})> extraSpecies;
@@ -85,6 +88,7 @@ class CodexScreen extends StatefulWidget {
     required AppState app,
     required PlateLibrary lib,
     required SpeciesTraits traits,
+    bool journalOnly = false,
     String? initialTagId,
     Set<String> initialTagIds = const {},
     List<({String sci, String common, int count, DateTime? last})> extraSpecies = const [],
@@ -107,6 +111,7 @@ class CodexScreen extends StatefulWidget {
         app: app,
         lib: lib,
         traits: traits,
+        journalOnly: journalOnly,
         initialTagId: initialTagId,
         initialTagIds: initialTagIds,
         extraSpecies: extraSpecies,
@@ -116,6 +121,32 @@ class CodexScreen extends StatefulWidget {
       ),
     ));
   }
+
+  static Future<void> openJournal(
+    BuildContext context, {
+    required AppState app,
+    required PlateLibrary lib,
+    required SpeciesTraits traits,
+    (double, double)? stationPlace,
+    String? stationName,
+    void Function(
+      String sci,
+      String common, {
+      required bool nearby,
+      required RangeSeason season,
+      required List<({String sci, String common})> catalog,
+    })? onOpenSpeciesMap,
+  }) =>
+      open(
+        context,
+        app: app,
+        lib: lib,
+        traits: traits,
+        journalOnly: true,
+        stationPlace: stationPlace,
+        stationName: stationName,
+        onOpenSpeciesMap: onOpenSpeciesMap,
+      );
 
   @override
   State<CodexScreen> createState() => _CodexScreenState();
@@ -166,8 +197,11 @@ class _CodexScreenState extends State<CodexScreen> {
     if (widget.initialTagId != null) _tagIds.add(widget.initialTagId!);
     _tagIds.addAll(widget.initialTagIds);
 
-    // Default to All species unless opened directly via the Likely or Heard tag.
-    if (_tagIds.length == 1 && _tagIds.contains('likely')) {
+    if (widget.journalOnly) {
+      _scope = _CodexScope.heard;
+      _sortKey = 'recent';
+      _sortAsc = false;
+    } else if (_tagIds.length == 1 && _tagIds.contains('likely')) {
       _scope = _CodexScope.likely;
       _tagIds.remove('likely');
       _sortKey = 'likely';
@@ -185,16 +219,54 @@ class _CodexScreenState extends State<CodexScreen> {
     _initData();
   }
 
+  List<CodexSpecies> _journalSpeciesList() {
+    final counts = <String, int>{};
+    final latest = <String, DateTime>{};
+    final names = <String, String>{};
+    for (final d in app.store.all) {
+      final sci = d.sci.trim();
+      if (sci.isEmpty || app.settings.isIgnoredSpecies(d.common, sci)) continue;
+      counts[sci] = (counts[sci] ?? 0) + 1;
+      final prev = latest[sci];
+      if (prev == null || d.at.isAfter(prev)) latest[sci] = d.at;
+      if (d.common.trim().isNotEmpty && d.common.trim() != sci) {
+        names.putIfAbsent(sci, () => d.common.trim());
+      }
+    }
+    final list = <CodexSpecies>[];
+    for (final entry in app.journal.activeEntries(app.settings)) {
+      final sci = entry.sci;
+      final baseName = (entry.common.isNotEmpty && entry.common != sci)
+          ? entry.common
+          : (names[sci] ?? entry.common);
+      final common = app.curation.commonName(sci, baseName);
+      final count = math.max(entry.count, counts[sci] ?? 0);
+      final storeLast = latest[sci];
+      final last = (storeLast != null && storeLast.isAfter(entry.lastSeenAt))
+          ? storeLast
+          : entry.lastSeenAt;
+      list.add(CodexSpecies(
+        sci: sci,
+        common: common,
+        heardCount: count,
+        lastHeard: last,
+      ));
+    }
+    return list;
+  }
+
   Future<void> _initData() async {
     await Future.wait([
       widget.lib.ensureManifest(),
       app.geo.ensureToday(stationPlace: widget.stationPlace, stationName: widget.stationName),
     ]);
-    final loaded = await CodexCatalog.load(
-      models: app.models,
-      store: app.store,
-      extra: widget.extraSpecies,
-    );
+    final loaded = widget.journalOnly
+        ? _journalSpeciesList()
+        : await CodexCatalog.load(
+            models: app.models,
+            store: app.store,
+            extra: widget.extraSpecies,
+          );
     if (!mounted) return;
     setState(() {
       _all = loaded;
@@ -273,12 +345,12 @@ class _CodexScreenState extends State<CodexScreen> {
 
   void _resetFilters() {
     setState(() {
-      _scope = _CodexScope.all;
+      _scope = widget.journalOnly ? _CodexScope.heard : _CodexScope.all;
       _search = '';
       _tagIds.clear();
       _showLabels = false;
-      _sortKey = 'name';
-      _sortAsc = true;
+      _sortKey = widget.journalOnly ? 'recent' : 'name';
+      _sortAsc = widget.journalOnly ? false : true;
     });
   }
 
@@ -439,10 +511,12 @@ class _CodexScreenState extends State<CodexScreen> {
     final CardSource source = mine.isNotEmpty
         ? LocalCard(
             BirdFacts.of(sp.sci, sp.common, mine, allModel),
-            clipOf: (d) => d.hasClip ? store.clipFile(d.id) : null,
-            spectrogramOf: (d) => d.hasClip ? store.spectrogramFile(d.id) : null,
+            clipOf: (d) => d.hasClip ? store.clipFileOf(d) : null,
+            spectrogramOf: (d) => d.hasClip ? store.spectrogramFileOf(d) : null,
           )
-        : _CodexCard(sp);
+        : (widget.journalOnly
+            ? _JournalCard(sp, app.journal.of(sp.sci))
+            : _CodexCard(sp));
 
     final catalogList = [for (final s in _all) (sci: s.sci, common: app.curation.commonName(s.sci, s.common))];
     BirdCard.show(
@@ -486,7 +560,9 @@ class _CodexScreenState extends State<CodexScreen> {
         onSelectTag: (tag) {
           if (!mounted) return;
           setState(() {
-            if (tag.id == 'likely') {
+            if (widget.journalOnly) {
+              if (tag.id != 'heard') _tagIds.add(tag.id);
+            } else if (tag.id == 'likely') {
               _scope = _CodexScope.likely;
             } else if (tag.id == 'heard') {
               _scope = _CodexScope.heard;
@@ -517,25 +593,43 @@ class _CodexScreenState extends State<CodexScreen> {
           backgroundColor: paper,
           body: PaperBackground(
             child: ListenableBuilder(
-              listenable: Listenable.merge([app.geo, app.models, widget.traits, app.curation]),
+              listenable: Listenable.merge([
+                app.geo,
+                app.models,
+                widget.traits,
+                app.curation,
+                app.journal,
+                app.store,
+              ]),
               builder: (context, _) {
+                if (widget.journalOnly && !_loading) {
+                  _all = _journalSpeciesList();
+                }
                 final items = _visibleSpecies();
                 final filterSig = '${_scope.id}|${_tagIds.toList()..sort()}|$_search|$_sortKey|$_sortAsc';
+                final title = widget.journalOnly ? 'Field Notes' : 'Codex';
+                final hasActivePills = _search.trim().isNotEmpty ||
+                    _tagIds.isNotEmpty ||
+                    _showLabels ||
+                    (!widget.journalOnly && _scope != _CodexScope.all);
+                final showTitle = !_filterOpen && (!hasActivePills || MediaQuery.sizeOf(context).width >= 640);
+                final titleTop = pad.top > 24 ? pad.top + 4.0 : cornerTop;
+                final canvasTopPad = math.max(54.0, titleTop + 44.0);
                 return Stack(
                   children: [
                     // Main virtualized 2D zoomable & scrollable museum canvas
                     Positioned.fill(
                       child: _loading
-                          ? const Center(
+                          ? Center(
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  SizedBox.square(
+                                  const SizedBox.square(
                                       dimension: 22, child: CircularProgressIndicator(strokeWidth: 2, color: ink)),
-                                  SizedBox(height: 12),
+                                  const SizedBox(height: 12),
                                   Text(
-                                    'Opening the Codex…',
-                                    style: TextStyle(
+                                    widget.journalOnly ? 'Opening Field Notes…' : 'Opening the Codex…',
+                                    style: const TextStyle(
                                         fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 16, color: sepia),
                                   ),
                                 ],
@@ -552,11 +646,42 @@ class _CodexScreenState extends State<CodexScreen> {
                                       art: _art,
                                       showLabels: _showLabels,
                                       showLikelihood: _scope == _CodexScope.likely,
+                                      showHeardBadge: !widget.journalOnly,
+                                      topPadding: canvasTopPad,
                                       likelihoodOf: app.geo.likelihoodToday,
                                       onViewportChanged: _syncViewport,
                                       onOpenCard: _openCard,
                                     ),
                     ),
+                    // Centred screen title ("Field Notes" / "Codex"), placed below
+                    // the top safe area so it clears the iPhone Dynamic Island.
+                    if (showTitle)
+                      Positioned(
+                        top: titleTop,
+                        left: 0,
+                        right: 0,
+                        height: 38,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: titleTop >= cornerTop + 36 ? 24 : 92),
+                              child: AdaptiveContrast(
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: caps,
+                                    fontSize: 19,
+                                    letterSpacing: 1.4,
+                                    color: adaptiveInkSource,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     // Top-right quick diagnostics, curation export, and close controls
                     Positioned(
                       top: cornerTop,
@@ -617,7 +742,7 @@ class _CodexScreenState extends State<CodexScreen> {
                             constraints: const BoxConstraints.tightFor(width: 38, height: 38),
                             padding: EdgeInsets.zero,
                             iconSize: 22,
-                            tooltip: 'Close Codex',
+                            tooltip: widget.journalOnly ? 'Close Field Notes' : 'Close Codex',
                             icon: const AdaptiveContrast(
                               child: Icon(Symbols.close, color: adaptiveInkSource),
                             ),
@@ -654,10 +779,15 @@ class _CodexScreenState extends State<CodexScreen> {
                         onToggleLabels: () => setState(() => _showLabels = !_showLabels),
                         searchQuery: _search,
                         onSearchChanged: (v) => setState(() => _search = v),
-                        scopeOptions: _codexScopeOptions,
+                        scopeOptions: widget.journalOnly ? const [] : _codexScopeOptions,
                         selectedScope: _scope.id,
                         onSelectScope: _setScopeById,
-                        availableTags: allBirdTags,
+                        availableTags: widget.journalOnly
+                            ? [
+                                for (final t in allBirdTags)
+                                  if (t.id != 'heard') t,
+                              ]
+                            : allBirdTags,
                         selectedTagIds: _tagIds,
                         onToggleTag: _toggleTag,
                         showLikely: app.geo.ready,
@@ -834,6 +964,7 @@ class _CodexScreenState extends State<CodexScreen> {
   }
 
   Widget _emptyState() {
+    final emptyJournal = widget.journalOnly && _search.isEmpty && _tagIds.isEmpty;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -841,13 +972,16 @@ class _CodexScreenState extends State<CodexScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              _scope == _CodexScope.heard && _search.isEmpty && _tagIds.isEmpty
-                  ? 'No species heard yet. Record a walk to build your life list.'
-                  : 'No species match the active filters.',
+              emptyJournal
+                  ? 'No species in Field Notes yet.\nRecord a walk to log your first bird.'
+                  : (_scope == _CodexScope.heard && _search.isEmpty && _tagIds.isEmpty
+                      ? 'No species heard yet. Record a walk to build your life list.'
+                      : 'No species match the active filters.'),
               textAlign: TextAlign.center,
               style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 16, color: sepia),
             ),
-            if (_search.isNotEmpty || _tagIds.isNotEmpty || _scope != _CodexScope.all) ...[
+            if (!emptyJournal &&
+                (_search.isNotEmpty || _tagIds.isNotEmpty || (!widget.journalOnly && _scope != _CodexScope.all))) ...[
               const SizedBox(height: 10),
               TextButton(onPressed: _resetFilters, child: const Text('Reset filters')),
             ],
@@ -877,6 +1011,8 @@ class _ZoomableCodexCanvas extends StatefulWidget {
     required this.art,
     required this.showLabels,
     required this.showLikelihood,
+    this.showHeardBadge = true,
+    this.topPadding = 54.0,
     required this.likelihoodOf,
     required this.onViewportChanged,
     required this.onOpenCard,
@@ -887,6 +1023,8 @@ class _ZoomableCodexCanvas extends StatefulWidget {
   final Map<String, PlateArt?> art;
   final bool showLabels;
   final bool showLikelihood;
+  final bool showHeardBadge;
+  final double topPadding;
   final double? Function(String sci) likelihoodOf;
   final void Function(String key, List<CodexSpecies> visible, List<CodexSpecies> prefetch) onViewportChanged;
   final ValueChanged<CodexSpecies> onOpenCard;
@@ -899,8 +1037,9 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
   static const double _cellW = 128.0;
   static const double _cellH = 144.0;
   static const double _padH = 12.0;
-  static const double _padTop = 54.0;
   static const double _padBottom = 24.0;
+
+  double get _padTop => widget.topPadding;
 
   double _scale = 1.0;
   Offset _pan = Offset.zero;
@@ -1023,7 +1162,7 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
       y = _padTop + (availH - contentH) / 2;
     } else {
       final minY = view.height - _padBottom - contentH;
-      const maxY = _padTop;
+      final maxY = _padTop;
       y = raw.dy.clamp(minY, maxY);
     }
     return Offset(x, y);
@@ -1140,6 +1279,7 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
               width: math.max(8.0, stepX - padTile * 2),
               resolutionScale: resScale,
               showLabel: showLabelNow,
+              showHeardBadge: widget.showHeardBadge,
               likelihood: widget.showLikelihood ? widget.likelihoodOf(sp.sci) : null,
               onTap: () => widget.onOpenCard(sp),
             ),
@@ -1228,6 +1368,7 @@ class _CodexTile extends StatelessWidget {
     required this.width,
     required this.resolutionScale,
     required this.showLabel,
+    required this.showHeardBadge,
     required this.likelihood,
     required this.onTap,
   });
@@ -1238,6 +1379,7 @@ class _CodexTile extends StatelessWidget {
   final double width;
   final double resolutionScale;
   final bool showLabel;
+  final bool showHeardBadge;
   final double? likelihood;
   final VoidCallback onTap;
 
@@ -1289,7 +1431,7 @@ class _CodexTile extends StatelessWidget {
                               ),
                             ),
                     ),
-                  if (species.heard && !compact)
+                  if (showHeardBadge && species.heard && !compact)
                     const Positioned(
                       top: 3,
                       right: 3,
@@ -1331,6 +1473,40 @@ class _CodexTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Card source for Journal entries whose walk recordings aren't loaded locally
+/// yet (e.g. synced from another device via iCloud).
+class _JournalCard implements CardSource {
+  const _JournalCard(this.species, this.entry);
+
+  final CodexSpecies species;
+  final JournalEntry? entry;
+
+  @override
+  String get sci => species.sci;
+
+  @override
+  String get common => species.common;
+
+  @override
+  List<(String, String)> get rows => [
+        if (entry != null) ('First heard', whenHeard(entry!.firstSeenAt)),
+        if (entry?.placeName != null && entry!.placeName!.isNotEmpty) ('Place', entry!.placeName!),
+        ('Calls logged', '${entry?.count ?? species.heardCount}'),
+      ];
+
+  @override
+  Future<List<(String, String)>> moreRows() async => const [];
+
+  @override
+  Future<({List<int> hours, String label})?> hours() async => null;
+
+  @override
+  Future<List<({DateTime day, int count})>?> trend() async => null;
+
+  @override
+  Future<List<CardRecording>> recordings() async => const [];
 }
 
 /// Card source for Codex species that have not been heard locally yet.

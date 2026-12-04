@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -8,26 +10,32 @@ import '../engine/scribble_trace.dart';
 import '../main.dart' show ink, paper, rule, sepia, serif;
 import '../ui/paper_surface.dart';
 
-/// The song scribble: along the bottom of the plate, between the buttons,
-/// a pencil line drawn from the sound as it is heard, drifting to the left,
-/// with the latest detected bird shown in a crisp paper ticket (or plain
-/// italic text) in the middle gap — consistently for both local and remote.
+/// The live sound visualizer along the bottom of the plate, between the
+/// buttons: a high-resolution grayscale sonograph (default unfiltered, or
+/// noise-filtered), a sepia pencil scribble, or a lighter black waveform,
+/// drifting smoothly to the left, with the latest detected bird shown in a
+/// crisp paper ticket (or plain italic text) in the middle gap — consistently
+/// for both local and remote.
 class SongScribble extends StatefulWidget {
   const SongScribble({
     super.key,
     required this.engine,
     this.showLine = true,
-    this.simpleWave = false,
+    this.mode = 'scope_unfiltered',
     this.remote = false,
     this.latestName,
     this.showLatest = true,
     this.useTicket = true,
     this.onTapLatest,
+    this.onTapScope,
   });
 
   final ListenEngine engine;
   final bool showLine;
-  final bool simpleWave;
+
+  /// `'scope_unfiltered'` (default raw sonograph), `'scope_sharp'` (filtered
+  /// sonograph), `'scribble'` (pencil), or `'wave'`.
+  final String mode;
   final bool remote;
 
   /// Latest detected species name in the active local session or remote feed.
@@ -42,6 +50,9 @@ class SongScribble extends StatefulWidget {
   /// Optional tap callback to open the latest detected bird's card.
   final VoidCallback? onTapLatest;
 
+  /// Optional tap callback on the sonograph strip to open full-screen mode.
+  final VoidCallback? onTapScope;
+
   @override
   State<SongScribble> createState() => _SongScribbleState();
 }
@@ -52,11 +63,13 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
   static final ScribbleTrace _quiet = ScribbleTrace();
 
   late final Ticker _ticker = createTicker(_frame);
+  final SonographTexture _texture = SonographTexture();
   Duration _last = Duration.zero, _painted = Duration.zero;
 
-  /// The right-hand end of the line, in slices: it follows the sound
-  /// smoothly, a little behind, rather than jumping as each chunk arrives.
+  /// The right-hand end of the line, in slices (20 ms for scribble/wave,
+  /// 10 ms columns for the HD sonograph): follows the sound smoothly.
   double _head = 0;
+  double _sonoHead = 0;
 
   /// The name's gap, 0 (shut) to 1 (open), and the name in it.
   double _open = 0;
@@ -81,6 +94,7 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
   void initState() {
     super.initState();
     _head = _trace.count.toDouble();
+    _sonoHead = _trace.sonographCount.toDouble();
     final initial = _activeLabel;
     if (initial != null) {
       _name = initial;
@@ -95,6 +109,7 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
     super.didUpdateWidget(old);
     if (old.remote != widget.remote) {
       _head = _trace.count.toDouble();
+      _sonoHead = _trace.sonographCount.toDouble();
     }
     if (old.remote != widget.remote ||
         old.latestName != widget.latestName ||
@@ -110,6 +125,7 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
   void dispose() {
     widget.engine.removeListener(_changed);
     _ticker.dispose();
+    _texture.dispose();
     super.dispose();
   }
 
@@ -121,11 +137,13 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
     if (needAnim && !_ticker.isActive) {
       _last = Duration.zero;
       _head = _trace.count.toDouble();
+      _sonoHead = _trace.sonographCount.toDouble();
       _ticker.start();
     } else if (!needAnim && _ticker.isActive) {
       _ticker.stop();
       setState(() {
         _head = _trace.count.toDouble();
+        _sonoHead = _trace.sonographCount.toDouble();
         _open = want;
         _name = target;
       });
@@ -146,6 +164,8 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
     if (running) {
       final count = widget.engine.scribble.count.toDouble();
       _head = (_head + dt * 1000 / ScribbleTrace.sliceMs).clamp(count - 12, count).toDouble();
+      final sCount = widget.engine.scribble.sonographCount.toDouble();
+      _sonoHead = (_sonoHead + dt * 1000 / ScribbleTrace.sonographSliceMs).clamp(sCount - 24, sCount).toDouble();
     }
     final target = _activeLabel;
     if (target != null) _name = target;
@@ -158,8 +178,8 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
       setState(() {});
       return;
     }
-    // about 60 fps for pencil scribble, 30 fps for the lighter wave mode
-    final frameMs = widget.simpleWave ? 32 : 15;
+    // 60 fps for sonograph and pencil scribble, 30 fps for the lighter wave mode
+    final frameMs = widget.mode == 'wave' ? 32 : 15;
     if (t - _painted < Duration(milliseconds: frameMs)) return;
     _painted = t;
     setState(() {});
@@ -170,11 +190,28 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
     return LayoutBuilder(builder: (context, box) {
       final w = box.maxWidth;
       final trace = _trace;
-      // the head can lag 12 slices behind: keep the window inside what is kept
+      final isWave = widget.mode == 'wave';
+      final isScribble = widget.mode == 'scribble';
+      final isScope = !isWave && !isScribble;
+      // 20 ms slices for scribble/wave; 10 ms HD columns (0.75 px/col = same scroll speed) for sonograph.
       final shown = math.min(trace.capacity - 16, math.max(8, (w / ScribbleTrace.unit).round()));
       final from = _head - shown;
       final base = from.floor();
-      final win = trace.window(base, shown + 2);
+      final sonoShown = math.min(trace.sonographCapacity - 32, math.max(16, (w / 0.75).round()));
+      final sonoFrom = _sonoHead - sonoShown;
+      final sonoBase = sonoFrom.floor();
+      final win = isScope ? null : trace.window(base, shown + 2);
+      if (isScope && widget.showLine) {
+        _texture.update(
+          trace,
+          sonoBase,
+          sonoShown + 6,
+          binStride: 4,
+          onReady: () {
+            if (mounted && !_ticker.isActive) setState(() {});
+          },
+        );
+      }
       final name = _name;
       final ticketExtra = widget.useTicket ? 26.0 : 18.0;
       var gap = 0.0;
@@ -194,31 +231,59 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
       }
       final nameStyle = widget.useTicket
           ? _nameStyle
-          : (widget.simpleWave ? _nameStyle.copyWith(color: ink) : _nameStyle.copyWith(color: sepia));
+          : (isWave ? _nameStyle.copyWith(color: ink) : _nameStyle.copyWith(color: sepia));
+      final linePaint = RepaintBoundary(
+        child: CustomPaint(
+          painter: isScope
+              ? SonographPainter(
+                  image: _texture.image,
+                  imageBase: _texture.imageBase,
+                  imageCols: _texture.imageCols,
+                  from: sonoFrom,
+                  span: sonoShown.toDouble(),
+                  gap: gap,
+                  showBaseline: true,
+                  fadeEdges: true,
+                  verticalPadding: 3.0,
+                )
+              : isWave
+                  ? SimpleWavePainter(
+                      level: win!.level,
+                      shift: from - base,
+                      gap: gap,
+                    )
+                  : SongScribblePainter(
+                      level: win!.level,
+                      pitch: win.pitch,
+                      phase: win.phase,
+                      base: base.toDouble(),
+                      shift: from - base,
+                      gap: gap,
+                    ),
+        ),
+      );
       return Stack(
         fit: StackFit.expand,
         children: [
           if (widget.showLine)
-            IgnorePointer(
-              child: RepaintBoundary(
-                child: CustomPaint(
-                  painter: widget.simpleWave
-                      ? SimpleWavePainter(
-                          level: win.level,
-                          shift: from - base,
-                          gap: gap,
-                        )
-                      : SongScribblePainter(
-                          level: win.level,
-                          pitch: win.pitch,
-                          phase: win.phase,
-                          base: base.toDouble(),
-                          shift: from - base,
-                          gap: gap,
-                        ),
+            if (isScope && widget.onTapScope != null)
+              Semantics(
+                button: true,
+                label: 'Open full-screen sonograph',
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      hapticTap();
+                      widget.onTapScope!();
+                    },
+                    child: linePaint,
+                  ),
                 ),
-              ),
-            ),
+              )
+            else
+              IgnorePointer(child: linePaint),
           if (name != null && _open > 0.01)
             Center(
               child: Opacity(
@@ -486,4 +551,303 @@ class SimpleWavePainter extends CustomPainter {
   @override
   bool shouldRepaint(SimpleWavePainter old) =>
       old.level != level || old.shift != shift || old.gap != gap || old.color != color;
+}
+
+/// Double-buffered RGBA8888 GPU texture builder for [SonographPainter].
+/// Packs pure black ink with stepped alpha (0..255) via 32-bit word writes so
+/// empty regions show the exact page ground colour with zero white wash, and
+/// decodes asynchronously only when [ScribbleTrace.sonographCount] or viewport
+/// parameters change.
+class SonographTexture {
+  ui.Image? image;
+  int imageBase = 0;
+  int imageCols = 0;
+
+  Uint8List? _bufA;
+  Uint8List? _bufB;
+  bool _useA = true;
+  bool _decoding = false;
+  bool _disposed = false;
+
+  int _lastCount = -1;
+  int _lastBase = -1;
+  int _lastCols = -1;
+  int _lastStride = -1;
+
+  bool _needsRedecode = false;
+  ScribbleTrace? _pendingTrace;
+  int _pendingBase = 0;
+  int _pendingCols = 0;
+  int _pendingStride = 1;
+  VoidCallback? _pendingOnReady;
+
+  void update(
+    ScribbleTrace trace,
+    int base,
+    int cols, {
+    int binStride = 1,
+    required VoidCallback onReady,
+  }) {
+    if (_disposed || cols < 2) return;
+    final stride = math.max(1, binStride);
+    if (trace.sonographCount == _lastCount &&
+        base == _lastBase &&
+        cols == _lastCols &&
+        stride == _lastStride) {
+      return;
+    }
+    if (_decoding) {
+      _needsRedecode = true;
+      _pendingTrace = trace;
+      _pendingBase = base;
+      _pendingCols = cols;
+      _pendingStride = stride;
+      _pendingOnReady = onReady;
+      return;
+    }
+    _decode(trace, base, cols, stride: stride, onReady: onReady);
+  }
+
+  void _decode(
+    ScribbleTrace trace,
+    int base,
+    int cols, {
+    required int stride,
+    required VoidCallback onReady,
+  }) {
+    _decoding = true;
+    _lastCount = trace.sonographCount;
+    _lastBase = base;
+    _lastCols = cols;
+    _lastStride = stride;
+
+    const totalBins = ScribbleTrace.spectrumBins;
+    final rows = (totalBins + stride - 1) ~/ stride;
+    final byteLen = cols * rows * 4;
+    Uint8List buf;
+    if (_useA) {
+      if (_bufA == null || _bufA!.length != byteLen) _bufA = Uint8List(byteLen);
+      buf = _bufA!;
+    } else {
+      if (_bufB == null || _bufB!.length != byteLen) _bufB = Uint8List(byteLen);
+      buf = _bufB!;
+    }
+    _useA = !_useA;
+
+    final words = buf.buffer.asUint32List(buf.offsetInBytes, cols * rows);
+    final isLittle = Endian.host == Endian.little;
+    final spec = trace.spectrumWindow(base, cols);
+
+    if (stride == 1) {
+      // Full native 1:1 HD FFT resolution (464 vertical pixels).
+      if (isLittle) {
+        for (var y = 0; y < rows; y++) {
+          final b = totalBins - 1 - y;
+          final rowOff = y * cols;
+          var src = b;
+          for (var x = 0; x < cols; x++) {
+            final v = spec[src];
+            src += totalBins;
+            words[rowOff + x] = v == 0 ? 0 : (((v * 246) ~/ 255) << 24);
+          }
+        }
+      } else {
+        for (var y = 0; y < rows; y++) {
+          final b = totalBins - 1 - y;
+          final rowOff = y * cols;
+          var src = b;
+          for (var x = 0; x < cols; x++) {
+            final v = spec[src];
+            src += totalBins;
+            words[rowOff + x] = v == 0 ? 0 : ((v * 246) ~/ 255);
+          }
+        }
+      }
+    } else {
+      // Compact strip: max-pool across each `stride` bins so thin whistles stay sharp.
+      for (var y = 0; y < rows; y++) {
+        final bHigh = totalBins - 1 - y * stride;
+        final bLow = math.max(0, bHigh - stride + 1);
+        final rowOff = y * cols;
+        for (var x = 0; x < cols; x++) {
+          final colOff = x * totalBins;
+          var peak = 0;
+          for (var b = bLow; b <= bHigh; b++) {
+            final v = spec[colOff + b];
+            if (v > peak) peak = v;
+          }
+          final a = peak == 0 ? 0 : (peak * 244) ~/ 255;
+          words[rowOff + x] = isLittle ? (a << 24) : a;
+        }
+      }
+    }
+
+    ui.decodeImageFromPixels(
+      buf,
+      cols,
+      rows,
+      ui.PixelFormat.rgba8888,
+      (ui.Image decoded) {
+        if (_disposed) {
+          decoded.dispose();
+          return;
+        }
+        image?.dispose();
+        image = decoded;
+        imageBase = base;
+        imageCols = cols;
+        _decoding = false;
+        onReady();
+        if (_needsRedecode) {
+          _needsRedecode = false;
+          final t = _pendingTrace;
+          final cb = _pendingOnReady;
+          if (t != null && cb != null) {
+            _decode(t, _pendingBase, _pendingCols, stride: _pendingStride, onReady: cb);
+          }
+        }
+      },
+    );
+  }
+
+  void dispose() {
+    _disposed = true;
+    image?.dispose();
+    image = null;
+  }
+}
+
+/// GPU-accelerated high-resolution live sonograph painter using bilinear
+/// texture filtering and sub-pixel horizontal `srcRect` scrolling. Renders
+/// pure black/charcoal ink directly onto the page's ground colour (no white).
+class SonographPainter extends CustomPainter {
+  const SonographPainter({
+    required this.image,
+    required this.imageBase,
+    required this.imageCols,
+    required this.from,
+    required this.span,
+    this.gap = 0,
+    this.showBaseline = true,
+    this.fadeEdges = true,
+    this.verticalPadding = 3.0,
+  });
+
+  final ui.Image? image;
+  final int imageBase;
+  final int imageCols;
+  final double from;
+  final double span;
+  final double gap;
+  final bool showBaseline;
+  final bool fadeEdges;
+  final double verticalPadding;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+
+    final w = size.width;
+    final h = size.height;
+    final mid = h / 2;
+    final half = gap / 2;
+
+    if (showBaseline) {
+      final basePath = Path();
+      if (gap <= 0) {
+        basePath
+          ..moveTo(0, mid)
+          ..lineTo(w, mid);
+      } else {
+        final leftEnd = math.max(0.0, w / 2 - half);
+        final rightStart = math.min(w, w / 2 + half);
+        if (leftEnd > 0) {
+          basePath
+            ..moveTo(0, mid)
+            ..lineTo(leftEnd, mid);
+        }
+        if (rightStart < w) {
+          basePath
+            ..moveTo(rightStart, mid)
+            ..lineTo(w, mid);
+        }
+      }
+      canvas.drawPath(
+        basePath,
+        Paint()
+          ..color = const Color(0x38000000)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.75
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    final img = image;
+    if (img == null || imageCols < 3) return;
+
+    final maxLeft = math.max(0.0, imageCols - 2.0);
+    final srcLeft = (from - imageBase).clamp(0.0, maxLeft).toDouble();
+    final srcWidth = span.clamp(1.0, math.max(1.0, imageCols - srcLeft)).toDouble();
+    final src = Rect.fromLTWH(srcLeft, 0, srcWidth, img.height.toDouble());
+    final dst = Rect.fromLTWH(0, verticalPadding, w, math.max(4.0, h - verticalPadding * 2));
+    final imgPaint = Paint()..filterQuality = FilterQuality.high;
+
+    if (fadeEdges || gap > 0) {
+      canvas.saveLayer(dst, Paint());
+      canvas.drawImageRect(img, src, dst, imgPaint);
+
+      final edgeFrac = fadeEdges ? (14.0 / w).clamp(0.0, 0.25) : 0.0;
+      final List<Color> colors;
+      final List<double> stops;
+      if (gap > 0) {
+        final halfFrac = (half / w).clamp(0.0, 0.5);
+        final clearFrac = (16.0 / w).clamp(0.0, 0.2);
+        final gL0 = (0.5 - halfFrac - clearFrac).clamp(edgeFrac, 0.5);
+        final gL1 = (0.5 - halfFrac).clamp(gL0, 0.5);
+        final gR0 = (0.5 + halfFrac).clamp(0.5, 1.0 - edgeFrac);
+        final gR1 = (0.5 + halfFrac + clearFrac).clamp(gR0, 1.0 - edgeFrac);
+        colors = const [
+          Color(0x00000000),
+          Color(0xFF000000),
+          Color(0xFF000000),
+          Color(0x00000000),
+          Color(0x00000000),
+          Color(0xFF000000),
+          Color(0xFF000000),
+          Color(0x00000000),
+        ];
+        stops = [0.0, edgeFrac, gL0, gL1, gR0, gR1, 1.0 - edgeFrac, 1.0];
+      } else {
+        colors = const [
+          Color(0x00000000),
+          Color(0xFF000000),
+          Color(0xFF000000),
+          Color(0x00000000),
+        ];
+        stops = [0.0, edgeFrac, 1.0 - edgeFrac, 1.0];
+      }
+
+      canvas.drawRect(
+        dst,
+        Paint()
+          ..shader = LinearGradient(colors: colors, stops: stops).createShader(dst)
+          ..blendMode = BlendMode.dstIn,
+      );
+      canvas.restore();
+    } else {
+      canvas.drawImageRect(img, src, dst, imgPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(SonographPainter old) =>
+      old.image != image ||
+      old.imageBase != imageBase ||
+      old.imageCols != imageCols ||
+      old.from != from ||
+      old.span != span ||
+      old.gap != gap ||
+      old.showBaseline != showBaseline ||
+      old.fadeEdges != fadeEdges ||
+      old.verticalPadding != verticalPadding;
 }

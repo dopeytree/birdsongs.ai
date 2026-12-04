@@ -40,7 +40,10 @@ String whenHeard(DateTime t, {DateTime? now}) {
 String dayLabel(DateTime t) => '${t.day} ${_months[t.month - 1].substring(0, 3)}';
 
 /// The page's pct: a confidence as "87 in 100".
-String inHundred(double c) => '${(c * (c <= 1 ? 100 : 1)).round()} in 100';
+String inHundred(double c) {
+  if (!c.isFinite) return '—';
+  return '${(c * (c <= 1 ? 100 : 1)).clamp(0, 100).round()} in 100';
+}
 
 /// What the card says about one species, worked out from the detections.
 class BirdFacts {
@@ -73,9 +76,19 @@ class BirdFacts {
   int get count => heard.length;
   DateTime? get first => heard.isEmpty ? null : heard.last.at;
   DateTime? get last => heard.isEmpty ? null : heard.first.at;
-  double get maxConfidence => heard.fold(0, (m, d) => math.max(m, d.confidence));
-  double get avgConfidence =>
-      heard.isEmpty ? 0 : heard.fold<double>(0, (s, d) => s + d.confidence) / heard.length;
+  double get maxConfidence =>
+      heard.fold(0.0, (m, d) => d.confidence.isFinite ? math.max(m, d.confidence) : m);
+  double get avgConfidence {
+    var sum = 0.0;
+    var n = 0;
+    for (final d in heard) {
+      if (d.confidence.isFinite) {
+        sum += d.confidence;
+        n++;
+      }
+    }
+    return n == 0 ? 0.0 : sum / n;
+  }
 
   /// Calls in each hour of the day.
   List<int> get hours {
@@ -324,7 +337,9 @@ class _BirdCardState extends State<BirdCard> {
         await _player.play(DeviceFileSource(f.path));
       } else if (u != null) {
         await _player.play(UrlSource(u),
-            position: clip == null ? null : Duration(milliseconds: (clip.$1 * 1000).round()));
+            position: (clip == null || !clip.$1.isFinite)
+                ? null
+                : Duration(milliseconds: math.max(0, (clip.$1 * 1000).round())));
       } else {
         return;
       }
@@ -1329,17 +1344,30 @@ class _Spectrogram extends StatelessWidget {
   final String? url;
 
   // grayscale, then sepia at .7, then contrast 1.15, as one matrix
-  static final ColorFilter _filter = () {
-    List<double> mul(List<double> a, List<double> b) => [
-          for (var r = 0; r < 4; r++)
-            for (var c = 0; c < 5; c++)
-              a[r * 5] * b[c] + a[r * 5 + 1] * b[5 + c] + a[r * 5 + 2] * b[10 + c] + a[r * 5 + 3] * b[15 + c] +
-                  (c == 4 ? a[r * 5 + 4] : 0),
-        ];
+  static List<double> _mul(List<double> a, List<double> b) => [
+        for (var r = 0; r < 4; r++)
+          for (var c = 0; c < 5; c++)
+            a[r * 5] * b[c] +
+                a[r * 5 + 1] * b[5 + c] +
+                a[r * 5 + 2] * b[10 + c] +
+                a[r * 5 + 3] * b[15 + c] +
+                (c == 4 ? a[r * 5 + 4] : 0),
+      ];
+
+  static final ColorFilter _filter = _makeFilter(invert: false);
+  static final ColorFilter _remoteFilter = _makeFilter(invert: true);
+
+  static ColorFilter _makeFilter({required bool invert}) {
     const grey = <double>[
       .2126, .7152, .0722, 0, 0, //
       .2126, .7152, .0722, 0, 0,
       .2126, .7152, .0722, 0, 0,
+      0, 0, 0, 1, 0,
+    ];
+    const inv = <double>[
+      -1, 0, 0, 0, 255, //
+      0, -1, 0, 0, 255,
+      0, 0, -1, 0, 255,
       0, 0, 0, 1, 0,
     ];
     const s = .7;
@@ -1356,8 +1384,9 @@ class _Spectrogram extends StatelessWidget {
       0, 0, k, 0, o,
       0, 0, 0, 1, 0,
     ];
-    return ColorFilter.matrix(mul(contrast, mul(sepiaM, grey)));
-  }();
+    final base = invert ? _mul(inv, grey) : grey;
+    return ColorFilter.matrix(_mul(contrast, _mul(sepiaM, base)));
+  }
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1365,7 +1394,9 @@ class _Spectrogram extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 4.8),
         decoration: BoxDecoration(border: Border.all(color: sepia)),
         child: ColorFiltered(
-          colorFilter: _filter,
+          // Remote station spectrograms (BirdNET-Go / BirdWeather) come on a
+          // dark background; invert them so they render as dark ink on paper.
+          colorFilter: file != null ? _filter : _remoteFilter,
           child: file != null
               ? Image.file(file!, fit: BoxFit.fill, width: double.infinity, errorBuilder: (_, __, ___) => const SizedBox())
               : Image.network(url!, fit: BoxFit.fill, width: double.infinity, errorBuilder: (_, __, ___) => const SizedBox()),

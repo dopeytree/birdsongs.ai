@@ -23,9 +23,19 @@ void main() {
 
     test('BirdNET Live CSV with header', () {
       final l = parseLabels('idx;birdnet_id;sci_name;com_name;class\n'
-          '0;BN00001;Abeillia abeillei;Emerald-chinned Hummingbird;Aves\n');
-      expect(l.single.sci, 'Abeillia abeillei');
-      expect(l.single.common, 'Emerald-chinned Hummingbird');
+          '0;BN00001;Abeillia abeillei;Emerald-chinned Hummingbird;Aves\n'
+          '1;BN00002;Music;Music;Environmental\n'
+          '2;BN00003;Siren;Siren;Environmental\n'
+          '3;BN00004;Motor vehicle;Motor vehicle;Mechanical\n'
+          '4;BN00005;Homo sapiens;Human;Mammalia\n');
+      expect(l.length, 5);
+      expect(l[0].sci, 'Abeillia abeillei');
+      expect(l[0].common, 'Emerald-chinned Hummingbird');
+      expect(l[0].animal, isTrue);
+      expect(l[1].animal, isFalse);
+      expect(l[2].animal, isFalse);
+      expect(l[3].animal, isFalse);
+      expect(l[4].animal, isFalse);
     });
 
     test('geomodel tab rows', () {
@@ -124,7 +134,7 @@ void main() {
   });
 
   test('session lengths read as 13m, 1hr32, 2hr', () {
-    expect(lasting(const Duration(seconds: 40)), 'under a minute');
+    expect(lasting(const Duration(seconds: 40)), '<1m');
     expect(lasting(const Duration(minutes: 13)), '13m');
     expect(lasting(const Duration(minutes: 92)), '1hr32');
     expect(lasting(const Duration(minutes: 65)), '1hr05');

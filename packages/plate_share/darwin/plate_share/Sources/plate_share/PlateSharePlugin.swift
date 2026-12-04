@@ -10,8 +10,15 @@ import AppKit
 #endif
 import AVFoundation
 import Photos
+import UserNotifications
 
-public class PlateSharePlugin: NSObject, FlutterPlugin {
+public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenterDelegate {
+  private static var sharedDelegate: PlateSharePlugin?
+
+  private var supportsNotifications: Bool {
+    Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
+  }
+
   public static func register(with registrar: FlutterPluginRegistrar) {
     #if os(iOS)
     let messenger = registrar.messenger()
@@ -20,7 +27,27 @@ public class PlateSharePlugin: NSObject, FlutterPlugin {
     #endif
     let channel = FlutterMethodChannel(
       name: "uk.co.edstone.birdsong/plate_share", binaryMessenger: messenger)
-    registrar.addMethodCallDelegate(PlateSharePlugin(), channel: channel)
+    let instance = PlateSharePlugin()
+    if instance.supportsNotifications {
+      let center = UNUserNotificationCenter.current()
+      if center.delegate == nil {
+        sharedDelegate = instance
+        center.delegate = instance
+      }
+    }
+    registrar.addMethodCallDelegate(instance, channel: channel)
+  }
+
+  public func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    if #available(iOS 14.0, macOS 11.0, *) {
+      completionHandler([.banner, .list, .sound])
+    } else {
+      completionHandler([.alert, .sound])
+    }
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -44,6 +71,24 @@ public class PlateSharePlugin: NSObject, FlutterPlugin {
       }
       return
     }
+    if call.method == "decodePcm" {
+      guard let inputPath = args["inputPath"] as? String else {
+        result(nil)
+        return
+      }
+      let sampleRate = (args["sampleRate"] as? Int) ?? 48000
+      DispatchQueue.global(qos: .userInitiated).async {
+        let data = self.decodePcm(inputPath: inputPath, sampleRate: sampleRate)
+        DispatchQueue.main.async {
+          if let data = data {
+            result(FlutterStandardTypedData(bytes: data))
+          } else {
+            result(nil)
+          }
+        }
+      }
+      return
+    }
     if call.method == "icloudContainerPath" {
       let containerId = args["containerId"] as? String
       DispatchQueue.global(qos: .utility).async {
@@ -63,13 +108,42 @@ public class PlateSharePlugin: NSObject, FlutterPlugin {
         return
       }
       DispatchQueue.global(qos: .utility).async {
+        let url = URL(fileURLWithPath: path)
         do {
-          try FileManager.default.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: path))
+          try FileManager.default.startDownloadingUbiquitousItem(at: url)
           DispatchQueue.main.async { result(true) }
         } catch {
+          let name = url.lastPathComponent
+          if name.hasPrefix("."), name.hasSuffix(".icloud"), name.count > 8 {
+            let clean = String(name.dropFirst().dropLast(7))
+            let realUrl = url.deletingLastPathComponent().appendingPathComponent(clean)
+            if (try? FileManager.default.startDownloadingUbiquitousItem(at: realUrl)) != nil {
+              DispatchQueue.main.async { result(true) }
+              return
+            }
+          }
           DispatchQueue.main.async { result(false) }
         }
       }
+      return
+    }
+    if call.method == "icloudRefreshContainer" {
+      let containerId = args["containerId"] as? String
+      self.icloudRefreshContainer(containerId: containerId, result: result)
+      return
+    }
+    if call.method == "requestNotificationPermission" {
+      self.requestNotificationPermission(result: result)
+      return
+    }
+    if call.method == "showNotification" {
+      guard let title = args["title"] as? String,
+            let body = args["body"] as? String else {
+        result(false)
+        return
+      }
+      let id = args["id"] as? String
+      self.showNotification(title: title, body: body, id: id, result: result)
       return
     }
     if call.method == "shareText" {
@@ -92,6 +166,67 @@ public class PlateSharePlugin: NSObject, FlutterPlugin {
       x: (args["x"] as? Double) ?? 0, y: (args["y"] as? Double) ?? 0,
       width: (args["w"] as? Double) ?? 1, height: (args["h"] as? Double) ?? 1)
     DispatchQueue.main.async { self.share(text: text, anchor: anchor, png: png, result: result) }
+  }
+
+  /// Decodes any AVFoundation-supported audio file (.m4a, .wav, .mp3) into mono
+  /// 16-bit little-endian PCM bytes at `sampleRate` Hz using AVAudioFile +
+  /// AVAudioConverter (handles any input sample rate or channel layout cleanly).
+  private func decodePcm(inputPath: String, sampleRate: Int) -> Data? {
+    let url = URL(fileURLWithPath: inputPath)
+    do {
+      let file = try AVAudioFile(forReading: url)
+      let inFormat = file.processingFormat
+      guard let outFormat = AVAudioFormat(
+        commonFormat: .pcmFormatInt16,
+        sampleRate: Double(sampleRate),
+        channels: 1,
+        interleaved: true
+      ) else { return nil }
+      guard let converter = AVAudioConverter(from: inFormat, to: outFormat) else { return nil }
+
+      let inChunk: AVAudioFrameCount = 8192
+      guard let inBuf = AVAudioPCMBuffer(pcmFormat: inFormat, frameCapacity: inChunk) else { return nil }
+      let ratio = Double(sampleRate) / max(1.0, inFormat.sampleRate)
+      let outCap = AVAudioFrameCount(ceil(Double(inChunk) * ratio) + 1024)
+      guard let outBuf = AVAudioPCMBuffer(pcmFormat: outFormat, frameCapacity: outCap) else { return nil }
+
+      var pcm = Data()
+      var eof = false
+      while !eof {
+        var convError: NSError?
+        outBuf.frameLength = 0
+        let status = converter.convert(to: outBuf, error: &convError) { _, outStatus in
+          if eof {
+            outStatus.pointee = .endOfStream
+            return nil
+          }
+          do {
+            inBuf.frameLength = 0
+            try file.read(into: inBuf, frameCount: inChunk)
+            if inBuf.frameLength == 0 {
+              eof = true
+              outStatus.pointee = .endOfStream
+              return nil
+            }
+            outStatus.pointee = .haveData
+            return inBuf
+          } catch {
+            eof = true
+            outStatus.pointee = .endOfStream
+            return nil
+          }
+        }
+        if status == .error || convError != nil { break }
+        let frames = Int(outBuf.frameLength)
+        if frames > 0, let ch = outBuf.int16ChannelData {
+          pcm.append(UnsafeBufferPointer(start: ch[0], count: frames))
+        }
+        if status == .endOfStream { break }
+      }
+      return pcm.isEmpty ? nil : pcm
+    } catch {
+      return nil
+    }
   }
 
   /// Encodes a WAV file into an AAC (.m4a) file using AVAssetReader + AVAssetWriter.
@@ -224,6 +359,81 @@ public class PlateSharePlugin: NSObject, FlutterPlugin {
     }
   }
 
+  private func requestNotificationPermission(result: @escaping FlutterResult) {
+    guard supportsNotifications else {
+      NSLog("[PlateShare] Notifications unavailable: not running from a bundled .app")
+      result(false)
+      return
+    }
+    let center = UNUserNotificationCenter.current()
+    if center.delegate == nil {
+      Self.sharedDelegate = self
+      center.delegate = self
+    }
+    center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+      if let error = error {
+        NSLog("[PlateShare] requestAuthorization error: \(error.localizedDescription)")
+      }
+      DispatchQueue.main.async { result(granted) }
+    }
+  }
+
+  private func showNotification(title: String, body: String, id: String?, result: @escaping FlutterResult) {
+    guard supportsNotifications else {
+      NSLog("[PlateShare] showNotification skipped: not running from a bundled .app")
+      result(false)
+      return
+    }
+    let center = UNUserNotificationCenter.current()
+    if center.delegate == nil {
+      Self.sharedDelegate = self
+      center.delegate = self
+    }
+    let schedule = {
+      let content = UNMutableNotificationContent()
+      content.title = title
+      content.body = body
+      content.sound = .default
+      let identifier = (id?.isEmpty == false ? id! : nil) ?? UUID().uuidString
+      let req = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+      center.add(req) { error in
+        if let error = error {
+          NSLog("[PlateShare] showNotification add error: \(error.localizedDescription)")
+        }
+        DispatchQueue.main.async { result(error == nil) }
+      }
+    }
+    center.getNotificationSettings { settings in
+      var allowed = settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional
+      #if os(iOS)
+      if #available(iOS 14.0, *) {
+        allowed = allowed || settings.authorizationStatus == .ephemeral
+      }
+      #endif
+      if allowed {
+        if settings.alertSetting == .disabled {
+          NSLog("[PlateShare] Notifications authorized but alert/banner style is disabled in System Settings")
+        }
+        schedule()
+      } else if settings.authorizationStatus == .notDetermined {
+        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+          if let error = error {
+            NSLog("[PlateShare] requestAuthorization error: \(error.localizedDescription)")
+          }
+          if granted {
+            schedule()
+          } else {
+            NSLog("[PlateShare] Notification permission was not granted")
+            DispatchQueue.main.async { result(false) }
+          }
+        }
+      } else {
+        NSLog("[PlateShare] Notification authorizationStatus=\(settings.authorizationStatus.rawValue) (denied/blocked in System Settings)")
+        DispatchQueue.main.async { result(false) }
+      }
+    }
+  }
+
   private func pngFile(_ data: Data?) -> URL? {
     guard let data = data else { return nil }
     let stamp = Int(Date().timeIntervalSince1970)
@@ -342,4 +552,86 @@ public class PlateSharePlugin: NSObject, FlutterPlugin {
   }
 
   #endif
+
+  private func icloudRefreshContainer(containerId: String?, result: @escaping FlutterResult) {
+    DispatchQueue.global(qos: .utility).async {
+      guard let root = FileManager.default.url(forUbiquityContainerIdentifier: containerId) else {
+        DispatchQueue.main.async { result(["discovered": 0, "pending": 0]) }
+        return
+      }
+      let docs = root.appendingPathComponent("Documents")
+      try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+
+      DispatchQueue.main.async {
+        let query = NSMetadataQuery()
+        query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
+        query.predicate = NSPredicate(format: "%K LIKE '*'", NSMetadataItemFSNameKey)
+
+        var finished = false
+        var token: NSObjectProtocol?
+        let finish: () -> Void = {
+          guard !finished else { return }
+          finished = true
+          query.stop()
+          if let t = token {
+            NotificationCenter.default.removeObserver(t)
+            token = nil
+          }
+
+          var discovered = 0
+          var pendingUrls: [URL] = []
+          let items = (query.results as? [NSMetadataItem]) ?? []
+          let conflictPattern = try? NSRegularExpression(pattern: #" \d+(?:\.[^./\\]+)?$"#)
+
+          for item in items {
+            guard let url = item.value(forAttribute: NSMetadataItemURLKey) as? URL else { continue }
+            let name = url.lastPathComponent
+            if name.isEmpty || name == ".DS_Store" || name.hasSuffix(".pending") || name.hasSuffix(".tmp") {
+              continue
+            }
+            if let rx = conflictPattern,
+               rx.firstMatch(in: name, range: NSRange(name.startIndex..<name.endIndex, in: name)) != nil {
+              continue
+            }
+            discovered += 1
+            let dlStatus = item.value(forAttribute: NSMetadataUbiquitousItemDownloadingStatusKey) as? String
+            if dlStatus != nil && dlStatus != NSMetadataUbiquitousItemDownloadingStatusCurrent {
+              pendingUrls.append(url)
+            }
+          }
+
+          let pendingCount = pendingUrls.count
+          DispatchQueue.global(qos: .utility).async {
+            for folderName in ["sessions", "preferences"] {
+              let dirUrl = docs.appendingPathComponent(folderName)
+              try? FileManager.default.startDownloadingUbiquitousItem(at: dirUrl)
+            }
+            for url in pendingUrls {
+              try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            }
+            DispatchQueue.main.async {
+              result(["discovered": discovered, "pending": pendingCount])
+            }
+          }
+        }
+
+        token = NotificationCenter.default.addObserver(
+          forName: .NSMetadataQueryDidFinishGathering,
+          object: query,
+          queue: .main
+        ) { _ in
+          finish()
+        }
+
+        if !query.start() {
+          finish()
+          return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+          finish()
+        }
+      }
+    }
+  }
 }

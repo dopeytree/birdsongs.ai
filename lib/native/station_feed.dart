@@ -25,6 +25,8 @@ enum Span {
 
   /// The word on a phone, where the four share a corner.
   final String short;
+
+  Span get next => Span.values[(index + 1) % Span.values.length];
 }
 
 /// Which part of the day a station's plate counts: all of it, the hours

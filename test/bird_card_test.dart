@@ -14,6 +14,8 @@ void main() {
     expect(whenHeard(DateTime(2026, 3, 2, 18, 30), now: now), '2 March 2026, 18:30');
     expect(dayLabel(DateTime(2026, 11, 20)), '20 Nov');
     expect(inHundred(.873), '87 in 100');
+    expect(inHundred(double.nan), '—');
+    expect(inHundred(double.infinity), '—');
   });
 
   test('a summary gives its second and third sentences', () {
