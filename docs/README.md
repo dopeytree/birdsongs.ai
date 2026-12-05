@@ -13,7 +13,7 @@ needs: every file read costs tokens.
 | `data-sources.md` | Every outside source: endpoint, licence, what was measured, dead ends | Adding or checking data |
 | `decisions.md` | What Ed approved and rejected, in his words | Any visual or design choice |
 | `server/codex/README.md` | Self-hosted Unraid Codex harvester, `/review` UI, BioCLIP QA, embeddings & offline packs | Codex backend or app cutover |
-| `dev-tools.md` | opencode, Grok, Locals, OMO on Ed's Mac: what's installed, a proposed mixed setup | Setting up other coding tools |
+| `dev-tools.md` | opencode, Grok, mtplx, OMO on Ed's Mac: what's installed, a proposed mixed setup | Setting up other coding tools |
 | `site/` | Astro splash page, shots, GitHub Pages workflow | Web page work |
 | `site-copy.md` | The splash page's wording, current and earlier | Changing the page's words |
 | `upstream-whole-plate-blend.md` | Archived patch note from the retired web plate | Historical reference only |
