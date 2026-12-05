@@ -240,9 +240,8 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   List<_ReplayClip>? _cachedReplayClips;
   List<({String sci, String common, int count, DateTime last})>? _cachedRecentSpecies;
 
-  // Temporary live-tuning size for the bird images in both Live & Replay modes.
-  double _birdArtSize = 150.0;
-  late final TextEditingController _artSizeCtrl = TextEditingController(text: '150');
+  static const double _birdArtSize = 200.0;
+  bool _showBirdArt = true;
 
   // Branded PNG screenshot capture & share/save feedback.
   final GlobalKey _shotKey = GlobalKey();
@@ -310,7 +309,6 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     _ticker.dispose();
     _texture.dispose();
     _replayScroll.dispose();
-    _artSizeCtrl.dispose();
     for (final c in _clipCache.values) {
       c.image.dispose();
     }
@@ -1575,42 +1573,26 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                   ),
                 ),
 
-                // Bottom-right: live bird-size tuning box + Share sonograph screenshot button.
+                // Bottom-right: bird-images toggle + Share sonograph screenshot button.
                 Positioned(
                   right: 14,
                   bottom: 9,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      TextFieldTapRegion(
-                        child: Container(
-                          width: 56,
-                          height: 30,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: paper.withValues(alpha: 0.88),
-                            border: Border.all(color: ink.withValues(alpha: 0.45)),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: TextField(
-                            controller: _artSizeCtrl,
-                            keyboardType: TextInputType.number,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontFamily: serif, fontSize: 13, color: ink),
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              border: InputBorder.none,
-                              contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                              hintText: 'px',
-                            ),
-                            onChanged: (v) {
-                              final parsed = double.tryParse(v.trim());
-                              if (parsed != null && parsed >= 24 && parsed <= 400) {
-                                setState(() => _birdArtSize = parsed);
-                              }
-                            },
-                          ),
+                      IconButton(
+                        constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                        padding: EdgeInsets.zero,
+                        iconSize: 21,
+                        tooltip: _showBirdArt ? 'Hide bird images' : 'Show bird images',
+                        icon: Icon(
+                          _showBirdArt ? Symbols.image : Symbols.hide_image,
+                          color: _showBirdArt ? ink : ink.withValues(alpha: 0.45),
                         ),
+                        onPressed: () {
+                          hapticTap();
+                          setState(() => _showBirdArt = !_showBirdArt);
+                        },
                       ),
                       if (PlateShare.supported) ...[
                         const SizedBox(width: 8),
@@ -2022,7 +2004,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                                           ),
                                         ),
                                       ),
-                                      if (widget.artOf?.call(det.sci) != null) ...[
+                                      if (_showBirdArt && widget.artOf?.call(det.sci) != null) ...[
                                         const SizedBox(height: 6),
                                         Tooltip(
                                           message: 'Open ${det.common}',
@@ -2315,7 +2297,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                           ),
                         ),
                       ),
-                      if (widget.artOf?.call(m.sci) != null) ...[
+                      if (_showBirdArt && widget.artOf?.call(m.sci) != null) ...[
                         const SizedBox(height: 4),
                         SizedBox(
                           height: _birdArtSize,

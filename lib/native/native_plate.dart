@@ -28,6 +28,7 @@ import 'collage_view.dart';
 import 'day_picker.dart';
 import 'index_view.dart';
 import 'landmarks.dart';
+import 'manual_sighting_dialog.dart';
 import 'passed_view.dart';
 import 'plate_library.dart';
 import 'reference_audio.dart';
@@ -988,6 +989,9 @@ class _NativePlateState extends State<NativePlate> {
     ));
   }
 
+  Future<void> _logManualSighting() =>
+      LogSightingDialog.show(context, app: app, initialSession: app.store.selected);
+
   /// The map step of the view cycle (and Quick Launch -> Map): opens the walk
   /// or station in full-screen map mode, zoomed close to the trail. Closing
   /// returns to View 1.
@@ -1459,6 +1463,13 @@ class _NativePlateState extends State<NativePlate> {
           season: season,
         );
 
+    void ignoreSpecies() {
+      final term = r.common.trim().isNotEmpty ? r.common.trim() : r.sci.trim();
+      if (!app.settings.ignoredSpecies.any((x) => x.toLowerCase() == term.toLowerCase())) {
+        app.settings.update((x) => x.ignoredSpecies = [...x.ignoredSpecies, term]);
+      }
+    }
+
     if (isSample) {
       BirdCard.show(
         context,
@@ -1504,6 +1515,7 @@ class _NativePlateState extends State<NativePlate> {
           onSelectTag: onTag,
           onOpenNearby: openNearby,
           onOpenFullMap: openFullMap,
+          onIgnoreSpecies: ignoreSpecies,
           onChosen: (art) {
             if (mounted) setState(() => _art[r.sci] = art);
           },
@@ -1538,6 +1550,8 @@ class _NativePlateState extends State<NativePlate> {
         onSelectTag: onTag,
         onOpenNearby: openNearby,
         onOpenFullMap: openFullMap,
+        onDeleteDetection: (d) => store.deleteDetection(d),
+        onIgnoreSpecies: ignoreSpecies,
         onChosen: (art) {
           if (mounted) setState(() => _art[r.sci] = art);
         },
@@ -1692,6 +1706,7 @@ class _NativePlateState extends State<NativePlate> {
               onOpen: (e) => _openCard(rows.firstWhere((r) => r.sci == e.sci)),
               onOpenCalendar: _pickDay,
               onOpenSonograph: _openSonograph,
+              onLogSighting: feed == null ? _logManualSighting : null,
               filterOpen: _indexSortOpen,
               filterTapGroupId: _indexFilterTapGroup,
               onToggleFilter: () => setState(() => _indexSortOpen = !_indexSortOpen),
@@ -2066,6 +2081,7 @@ class _NativePlateState extends State<NativePlate> {
                         onOpenMap: () => _openMap(feed, rows),
                         onOpenCalendar: _pickDay,
                         onOpenSonograph: _openSonograph,
+                        onLogSighting: feed == null ? _logManualSighting : null,
                         onOpenJournal: _openJournal,
                         onOpenBestSession: _openBestSession,
                       ),

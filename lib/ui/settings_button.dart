@@ -21,6 +21,7 @@ class SettingsButton extends StatelessWidget {
     this.onOpenMap,
     this.onOpenCalendar,
     this.onOpenSonograph,
+    this.onLogSighting,
     this.onOpenJournal,
     this.onOpenCodex,
     this.onOpenBestSession,
@@ -33,6 +34,7 @@ class SettingsButton extends StatelessWidget {
   final VoidCallback? onOpenMap;
   final VoidCallback? onOpenCalendar;
   final VoidCallback? onOpenSonograph;
+  final VoidCallback? onLogSighting;
   final VoidCallback? onOpenJournal;
   final VoidCallback? onOpenCodex;
   final VoidCallback? onOpenBestSession;
@@ -57,6 +59,7 @@ class SettingsButton extends StatelessWidget {
               onOpenMap: onOpenMap,
               onOpenCalendar: onOpenCalendar,
               onOpenSonograph: onOpenSonograph,
+              onLogSighting: onLogSighting,
               onOpenJournal: onOpenJournal,
               onOpenCodex: onOpenCodex,
               onOpenBestSession: onOpenBestSession,

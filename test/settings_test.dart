@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:birdsong_app/engine/labels.dart';
 import 'package:birdsong_app/settings.dart';
 import 'package:birdsong_app/ui/plate_buttons.dart';
 import 'package:flutter/material.dart';
@@ -105,8 +106,9 @@ void main() {
     expect(s.isIgnoredSpecies('Domestic sounds'), isTrue);
     expect(s.isIgnoredSpecies('Home sounds'), isTrue);
     expect(s.isIgnoredSpecies('Harbor Seal'), isTrue);
+    expect(s.isIgnoredSpecies('Domestic Cat', 'Felis catus'), isTrue);
     expect(s.isIgnoredSpecies('European Robin', 'Erithacus rubecula'), isFalse);
-    final custom = await loadWith({'ignoredSpecies': ['Gull'], 'animalsOnly': false});
+    final custom = await loadWith({'defaults': 3, 'ignoredSpecies': ['Gull'], 'animalsOnly': false});
     expect(custom.animalsOnly, isTrue);
     expect(custom.isIgnoredSpecies('Herring Gull'), isTrue);
     expect(custom.isIgnoredSpecies('Human vocal'), isFalse);
@@ -120,6 +122,53 @@ void main() {
     expect(custom.toJson()['ignoredSpecies'], ['Gull']);
     expect(custom.nativeAllNameTickets, isFalse);
     expect((await loadWith({'nativeAllNameTickets': true})).toJson()['nativeAllNameTickets'], isTrue);
+
+    // Migrating v2 settings adds Domestic Cat automatically.
+    final migrated = await loadWith({'defaults': 2, 'ignoredSpecies': ['Human']});
+    expect(migrated.isIgnoredSpecies('Domestic Cat', 'Felis catus'), isTrue);
+    expect(migrated.toJson()['defaults'], 3);
+  });
+
+  test('taxonomic class ignore toggles filter mammals, amphibians, and insects via CSV & fallback', () async {
+    final parsed = parseLabels(
+      'sci_name,com_name,class\n'
+      'Myotis daubentonii,Daubenton Bat,Mammalia\n'
+      'Erithacus rubecula,European Robin,Aves\n',
+    );
+    expect(parsed.first.taxonClass, 'mammalia');
+    expect(taxonClassOf('Myotis daubentonii'), 'mammalia');
+    expect(taxonClassOf('Erithacus rubecula'), 'aves');
+
+    final s = await loadWith({});
+    expect(s.isIgnoredSpecies('Common Pipistrelle', 'Pipistrellus pipistrellus'), isFalse);
+    expect(s.isIgnoredSpecies('Common Frog', 'Rana temporaria'), isFalse);
+    expect(s.isIgnoredSpecies('Field Cricket', 'Gryllus campestris'), isFalse);
+
+    s.update((x) {
+      x.ignoreMammals = true;
+      x.ignoreAmphibians = true;
+      x.ignoreInsects = true;
+    });
+    expect(s.isIgnoredSpecies('Common Pipistrelle', 'Pipistrellus pipistrellus'), isTrue);
+    expect(s.isIgnoredSpecies('Daubenton Bat', 'Myotis daubentonii'), isTrue);
+    expect(s.isIgnoredSpecies('Common Frog', 'Rana temporaria'), isTrue);
+    expect(s.isIgnoredSpecies('Field Cricket', 'Gryllus campestris'), isTrue);
+    expect(s.isIgnoredSpecies('European Robin', 'Erithacus rubecula'), isFalse);
+
+    final json = s.toJson();
+    expect((json['ignoreMammals'], json['ignoreAmphibians'], json['ignoreInsects']), (true, true, true));
+    final syncJson = s.toSyncJson();
+    expect((syncJson['ignoreMammals'], syncJson['ignoreAmphibians'], syncJson['ignoreInsects']), (true, true, true));
+
+    final target = await loadWith({
+      'syncUpdatedAt': 10,
+      'ignoreMammals': false,
+      'ignoreAmphibians': false,
+      'ignoreInsects': false,
+    });
+    syncJson['updatedAt'] = s.syncUpdatedAt + 100;
+    expect(target.mergeFromSyncJson(syncJson), isTrue);
+    expect((target.ignoreMammals, target.ignoreAmphibians, target.ignoreInsects), (true, true, true));
   });
 
   test('removing the station on show moves to the next, or back here', () async {

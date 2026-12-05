@@ -1018,6 +1018,31 @@ class DetectionStore extends ChangeNotifier {
     onReconcileJournal?.call();
   }
 
+  /// Permanently delete a single detection (and its saved clip/spectrogram
+  /// files), update or drop its owning session if empty, and reconcile
+  /// [JournalStore].
+  Future<void> deleteDetection(Detection d) async {
+    final ses = sessionOf(d);
+    final clipFile = d.hasClip ? clipFileOf(d) : null;
+    final specFile = d.hasClip ? spectrogramFileOf(d) : null;
+    all.removeWhere((x) => x.uuid == d.uuid);
+    for (final f in [clipFile, specFile]) {
+      if (f == null) continue;
+      try {
+        if (await f.exists()) await f.delete();
+      } on FileSystemException {
+        // Best-effort cleanup of local clip/spectrogram files.
+      }
+    }
+    if (ses != null && !ses.live && inSession(ses).isEmpty) {
+      await deleteSession(ses);
+      return;
+    }
+    if (ses != null) _touch(ses);
+    notifyListeners();
+    onReconcileJournal?.call();
+  }
+
   /// Where a detection's clip and spectrogram go, inside its session folder.
   File clipFileOf(Detection d) => _fileOfDetection(d, d.clipPath);
   File spectrogramFileOf(Detection d) => _fileOfDetection(d, d.spectrogramPath);
@@ -1055,7 +1080,7 @@ class DetectionStore extends ChangeNotifier {
     if (session != null) {
       final inSes = inSession(session);
       if (plateModel == 'all') return inSes;
-      final matched = inSes.where((d) => d.model == plateModel).toList();
+      final matched = inSes.where((d) => d.model == plateModel || d.source == 'manual').toList();
       // If the active plateModel was not running in this session (e.g. a walk
       // synced from another device that used different models), fall back to
       // the session's detections so the walk isn't hidden from the calendar or
@@ -1067,7 +1092,7 @@ class DetectionStore extends ChangeNotifier {
     }
     if (plateModel == 'all') return List<Detection>.of(all);
     if (sessions.isEmpty) {
-      return all.where((d) => d.model == plateModel).toList();
+      return all.where((d) => d.model == plateModel || d.source == 'manual').toList();
     }
     final byUuid = {for (final s in sessions) s.uuid: s};
     final sesHasModel = <String, bool>{
@@ -1079,7 +1104,7 @@ class DetectionStore extends ChangeNotifier {
       }
     }
     return all.where((d) {
-      if (d.model == plateModel) return true;
+      if (d.model == plateModel || d.source == 'manual') return true;
       Session? ses = d.sessionUuid != null ? byUuid[d.sessionUuid!] : null;
       if (ses == null) {
         for (final s in sessions) {

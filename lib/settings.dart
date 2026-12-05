@@ -4,7 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import 'engine/labels.dart' show isAnimalLabel;
+import 'engine/labels.dart' show isAnimalLabel, taxonClassOf;
 
 enum AppMode { station, listen }
 
@@ -163,6 +163,7 @@ class Settings extends ChangeNotifier {
     'Human',
     'Humans',
     'Dog',
+    'Domestic Cat',
     'Engine',
     'Domestic sounds',
     'Home sounds',
@@ -173,15 +174,27 @@ class Settings extends ChangeNotifier {
   /// against common or scientific name). Editable in Settings > Listening.
   List<String> ignoredSpecies = List<String>.of(defaultIgnoredSpecies);
 
+  /// Optional taxonomic class filters (BirdNET Live style).
+  bool ignoreMammals = false;
+  bool ignoreAmphibians = false;
+  bool ignoreInsects = false;
+
   String? _ignoredKey;
   List<RegExp> _ignoredRes = const [];
 
   /// Whether a species or sound label should be hidden — either because it is
-  /// a non-animal sound class (when [sci] is provided) or matches [ignoredSpecies].
+  /// a non-animal sound class (when [sci] is provided), excluded by taxonomic
+  /// class toggles, or matches [ignoredSpecies].
   bool isIgnoredSpecies(String common, [String sci = '']) {
     final trimmedSci = sci.trim();
     if (trimmedSci.isNotEmpty && !isAnimalLabel(trimmedSci, common.trim())) {
       return true;
+    }
+    if (ignoreMammals || ignoreAmphibians || ignoreInsects) {
+      final cls = taxonClassOf(trimmedSci, common);
+      if (ignoreMammals && cls == 'mammalia') return true;
+      if (ignoreAmphibians && cls == 'amphibia') return true;
+      if (ignoreInsects && cls == 'insecta') return true;
     }
     if (ignoredSpecies.isEmpty) return false;
     final key = ignoredSpecies.join('\u0000');
@@ -428,6 +441,9 @@ class Settings extends ChangeNotifier {
           if (x.trim().isNotEmpty) x.trim(),
       ];
     }
+    ignoreMammals = (j['ignoreMammals'] as bool?) ?? ignoreMammals;
+    ignoreAmphibians = (j['ignoreAmphibians'] as bool?) ?? ignoreAmphibians;
+    ignoreInsects = (j['ignoreInsects'] as bool?) ?? ignoreInsects;
     useGeomodel = (j['useGeomodel'] as bool?) ?? useGeomodel;
     latitude = (j['latitude'] as num?)?.toDouble();
     longitude = (j['longitude'] as num?)?.toDouble();
@@ -544,9 +560,13 @@ class Settings extends ChangeNotifier {
         : mapButtonStyle;
     // Settings saved before defaults v2 still carry the first test build's
     // defaults (3 s, 50 %); move those, and only those, to the new ones.
-    if (((j['defaults'] as num?) ?? 1) < 2) {
+    final ver = (j['defaults'] as num?)?.toInt() ?? 1;
+    if (ver < 2) {
       if (hopSeconds == 3.0) hopSeconds = 1.0;
       if (threshold == 0.5) threshold = 0.65;
+    }
+    if (ver < 3 && !ignoredSpecies.any((x) => x.toLowerCase() == 'domestic cat')) {
+      ignoredSpecies = [...ignoredSpecies, 'Domestic Cat'];
     }
   }
 
@@ -559,6 +579,9 @@ class Settings extends ChangeNotifier {
         'animalsOnly': animalsOnly,
         'notifyNewSpecies': notifyNewSpecies,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
+        'ignoreMammals': ignoreMammals,
+        'ignoreAmphibians': ignoreAmphibians,
+        'ignoreInsects': ignoreInsects,
         'microphone': micSource,
         'locationFilter': useGeomodel,
         if (useGeomodel) 'locationFilterThreshold': geoThreshold,
@@ -567,7 +590,7 @@ class Settings extends ChangeNotifier {
       };
 
   Map<String, dynamic> toJson() => {
-        'defaults': 2,
+        'defaults': 3,
         'onboarded': onboarded,
         'mode': mode.name,
         'stations': [for (final st in stations) st.toJson()],
@@ -589,6 +612,9 @@ class Settings extends ChangeNotifier {
         'notifyNewSpecies': notifyNewSpecies,
         'notifyAllSpecies': notifyAllSpecies,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
+        'ignoreMammals': ignoreMammals,
+        'ignoreAmphibians': ignoreAmphibians,
+        'ignoreInsects': ignoreInsects,
         'useGeomodel': useGeomodel,
         'latitude': latitude,
         'longitude': longitude,
@@ -656,6 +682,9 @@ class Settings extends ChangeNotifier {
         'animalsOnly': animalsOnly,
         'notifyNewSpecies': notifyNewSpecies,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
+        'ignoreMammals': ignoreMammals,
+        'ignoreAmphibians': ignoreAmphibians,
+        'ignoreInsects': ignoreInsects,
         'recordWeather': recordWeather,
         'equalSort': equalSort,
         'equalSortAsc': equalSortAsc,
@@ -763,6 +792,9 @@ class Settings extends ChangeNotifier {
             if (x.trim().isNotEmpty) x.trim(),
         ];
       }
+      ignoreMammals = (remote['ignoreMammals'] as bool?) ?? ignoreMammals;
+      ignoreAmphibians = (remote['ignoreAmphibians'] as bool?) ?? ignoreAmphibians;
+      ignoreInsects = (remote['ignoreInsects'] as bool?) ?? ignoreInsects;
       recordWeather = (remote['recordWeather'] as bool?) ?? recordWeather;
       final rawSort = remote['equalSort'] as String?;
       if (const [

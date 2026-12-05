@@ -137,6 +137,10 @@ class CardRecording {
     this.clip,
     this.spectrogramFile,
     this.spectrogramUrl,
+    this.detection,
+    this.source = 'auto',
+    this.evidence,
+    this.note,
   });
 
   final String key;
@@ -148,6 +152,10 @@ class CardRecording {
   final (double, double)? clip;
   final File? spectrogramFile;
   final String? spectrogramUrl;
+  final Detection? detection;
+  final String source;
+  final String? evidence;
+  final String? note;
 
   bool get playable => file != null || url != null;
 }
@@ -200,6 +208,10 @@ class LocalCard implements CardSource {
             confidence: d.confidence,
             file: d.hasClip ? clipOf(d) : null,
             spectrogramFile: d.hasClip ? spectrogramOf(d) : null,
+            detection: d,
+            source: d.source,
+            evidence: d.evidence,
+            note: d.note,
           )
       ];
 }
@@ -230,6 +242,8 @@ class BirdCard extends StatefulWidget {
     this.onOpenFullMap,
     this.stationPlace,
     this.stationName,
+    this.onDeleteDetection,
+    this.onIgnoreSpecies,
   });
 
   final PlateLibrary lib;
@@ -247,6 +261,8 @@ class BirdCard extends StatefulWidget {
   final ValueChanged<RangeSeason>? onOpenFullMap;
   final (double, double)? stationPlace;
   final String? stationName;
+  final Future<void> Function(Detection d)? onDeleteDetection;
+  final VoidCallback? onIgnoreSpecies;
 
   /// Open the card over [context]. `useSafeArea: false` ensures mobile
   /// [Dialog.fullscreen] runs truly edge-to-edge on iPhone without dark bars.
@@ -280,6 +296,7 @@ class _BirdCardState extends State<BirdCard> {
   final AudioPlayer _player = AudioPlayer();
   StreamSubscription<void>? _done;
   String? _playing;
+  final Set<String> _deletedKeys = {};
 
   @override
   void initState() {
@@ -371,6 +388,40 @@ class _BirdCardState extends State<BirdCard> {
       }
       if (mounted) setState(() => _playing = key);
     } catch (_) {}
+  }
+
+  Future<void> _confirmIgnoreSpecies() async {
+    final onIgnore = widget.onIgnoreSpecies;
+    if (onIgnore == null) return;
+    hapticTap();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: paper,
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: rule),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        title: Text('Ignore ${widget.source.common}?', style: const TextStyle(fontFamily: serif, color: ink)),
+        content: Text(
+          'Hides this species from plates, index, and future detections. You can undo this in Settings → Listening.',
+          style: TextStyle(fontFamily: serif, color: ink.withValues(alpha: 0.85)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: sepia)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Ignore', style: TextStyle(fontFamily: serif, color: madder)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    onIgnore();
+    Navigator.of(context).pop();
   }
 
   Future<void> _verifyCurrentImage() async {
@@ -527,11 +578,24 @@ class _BirdCardState extends State<BirdCard> {
         Positioned(
           top: narrow ? topPad : 8,
           right: narrow ? 6 : 8,
-          child: IconButton(
-            tooltip: 'Close',
-            icon: const Icon(Symbols.close),
-            color: ink,
-            onPressed: () => Navigator.of(context).pop(),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.onIgnoreSpecies != null)
+                IconButton(
+                  tooltip: 'Ignore ${widget.source.common}',
+                  icon: const Icon(Symbols.block),
+                  iconSize: 19,
+                  color: sepia,
+                  onPressed: () => unawaited(_confirmIgnoreSpecies()),
+                ),
+              IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Symbols.close),
+                color: ink,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
           ),
         ),
       ],
@@ -857,11 +921,57 @@ class _BirdCardState extends State<BirdCard> {
     );
   }
 
+  Future<void> _deleteRecording(CardRecording r, List<CardRecording> visibleRecs) async {
+    final det = r.detection;
+    final onDelete = widget.onDeleteDetection;
+    if (det == null || onDelete == null) return;
+    hapticTap();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: paper,
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: rule),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        title: const Text('Delete detection?', style: TextStyle(fontFamily: serif, color: ink)),
+        content: Text(
+          'Remove this ${r.source == 'manual' ? 'sighting' : 'detection'} from ${dayLabel(r.at)} at ${_two(r.at.hour)}:${_two(r.at.minute)}?',
+          style: TextStyle(fontFamily: serif, color: ink.withValues(alpha: 0.85)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: sepia)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete', style: TextStyle(fontFamily: serif, color: madder)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (_playing == r.key) {
+      await _player.stop();
+      if (!mounted) return;
+      setState(() => _playing = null);
+    }
+    await onDelete(det);
+    if (!mounted) return;
+    final remaining = visibleRecs.where((x) => x.key != r.key).toList();
+    setState(() => _deletedKeys.add(r.key));
+    if (remaining.isEmpty) {
+      unawaited(Navigator.of(context).maybePop());
+    }
+  }
+
   /// The latest recordings and spectrogram.
   Widget _recordingsSection(TextStyle text) => FutureBuilder<List<CardRecording>>(
         future: _recs,
         builder: (context, snap) {
-          final recs = snap.data ?? const <CardRecording>[];
+          final allRecs = snap.data ?? const <CardRecording>[];
+          final recs = [for (final r in allRecs) if (!_deletedKeys.contains(r.key)) r];
           if (recs.isEmpty) return const SizedBox();
           final newest = recs.first;
           return Column(
@@ -872,42 +982,86 @@ class _BirdCardState extends State<BirdCard> {
               if (newest.spectrogramFile != null || newest.spectrogramUrl != null)
                 _Spectrogram(file: newest.spectrogramFile, url: newest.spectrogramUrl),
               const DecoratedBox(decoration: BoxDecoration(border: Border(top: BorderSide(color: rule)))),
-              for (final r in recs) _recording(r, text),
+              for (final r in recs) _recording(r, text, recs),
               const SizedBox(height: 17.6),
             ],
           );
         },
       );
 
-  Widget _recording(CardRecording d, TextStyle text) {
+  static String _evidenceLabel(String? evidence) => switch (evidence) {
+        'heard' => 'Heard',
+        'seen' => 'Seen',
+        'heard_and_seen' => 'Heard & seen',
+        _ => 'Manual',
+      };
+
+  Widget _recording(CardRecording d, TextStyle text, List<CardRecording> visibleRecs) {
     final size = text.fontSize! * .95;
+    final canDelete = widget.onDeleteDetection != null && d.detection != null;
+    final hasNote = d.note != null && d.note!.trim().isNotEmpty;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 4.8),
       decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: rule))),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (d.playable) ...[
-            SizedBox(
-              width: size * 2.6,
-              child: Semantics(
-                label: '${_playing == d.key ? 'Stop' : 'Play'} the recording from ${dayLabel(d.at)} at ${_two(d.at.hour)}:${_two(d.at.minute)}',
-                excludeSemantics: true,
-                child: _Link(_playing == d.key ? 'Stop' : 'Play', onTap: () => _play(d), size: size, color: madder),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              if (d.playable) ...[
+                SizedBox(
+                  width: size * 2.6,
+                  child: Semantics(
+                    label: '${_playing == d.key ? 'Stop' : 'Play'} the recording from ${dayLabel(d.at)} at ${_two(d.at.hour)}:${_two(d.at.minute)}',
+                    excludeSemantics: true,
+                    child: _Link(_playing == d.key ? 'Stop' : 'Play', onTap: () => _play(d), size: size, color: madder),
+                  ),
+                ),
+                SizedBox(width: size * .8),
+              ],
+              Text('${dayLabel(d.at)}, ${_two(d.at.hour)}:${_two(d.at.minute)}', style: TextStyle(fontSize: size)),
+              SizedBox(width: size * .8),
+              if (d.source == 'manual')
+                Text(
+                  _evidenceLabel(d.evidence),
+                  style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: sepia),
+                )
+              else
+                Text(inHundred(d.confidence), style: TextStyle(fontSize: size)),
+              if (d.weather != null)
+                Expanded(
+                  child: Text(d.weather!,
+                      textAlign: TextAlign.right,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: sepia)),
+                )
+              else if (canDelete)
+                const Spacer(),
+              if (canDelete) ...[
+                SizedBox(width: size * .5),
+                Tooltip(
+                  message: 'Delete detection',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => unawaited(_deleteRecording(d, visibleRecs)),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(Symbols.delete, size: 16, color: madder.withValues(alpha: 0.78)),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (hasNote)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                d.note!.trim(),
+                style: TextStyle(fontSize: size * .9, fontStyle: FontStyle.italic, color: sepia),
               ),
-            ),
-            SizedBox(width: size * .8),
-          ],
-          Text('${dayLabel(d.at)}, ${_two(d.at.hour)}:${_two(d.at.minute)}', style: TextStyle(fontSize: size)),
-          SizedBox(width: size * .8),
-          Text(inHundred(d.confidence), style: TextStyle(fontSize: size)),
-          if (d.weather != null)
-            Expanded(
-              child: Text(d.weather!,
-                  textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: sepia)),
             ),
         ],
       ),
@@ -996,7 +1150,9 @@ class _BirdCardState extends State<BirdCard> {
         children: [
           SizedBox(height: size * .4),
           Padding(
-            padding: EdgeInsets.only(right: padRightForClose ? 44 : 0),
+            padding: EdgeInsets.only(
+              right: padRightForClose ? (widget.onIgnoreSpecies != null ? 88 : 44) : 0,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [

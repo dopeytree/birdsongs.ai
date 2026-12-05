@@ -378,12 +378,10 @@ class JournalStore extends ChangeNotifier {
       for (final e in entries.values) {
         if (grouped.containsKey(e.sci)) continue;
         // Remove if all local detections of this species were marked wrong,
-        // or if its originating local session was deleted.
+        // or if its originating session lost all detections of it / was deleted.
         final wasWrong = wrongOnlySpecies.contains(e.sci);
-        final localSessionGone = e.firstSessionUuid != null &&
-            e.firstSessionUuid!.isNotEmpty &&
-            !sessionsByUuid.containsKey(e.firstSessionUuid);
-        if (wasWrong || localSessionGone) {
+        final hasSessionRef = e.firstSessionUuid != null && e.firstSessionUuid!.isNotEmpty;
+        if (wasWrong || hasSessionRef) {
           toRemove.add(e.sci);
         }
       }

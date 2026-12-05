@@ -80,6 +80,7 @@ class IndexView extends StatelessWidget {
     this.filterTapGroupId,
     this.onOpenCalendar,
     this.onOpenSonograph,
+    this.onLogSighting,
   });
 
   final List<IndexEntry> entries;
@@ -132,6 +133,9 @@ class IndexView extends StatelessWidget {
 
   /// Full-screen sonograph trigger placed directly to the right of the calendar icon.
   final VoidCallback? onOpenSonograph;
+
+  /// Manual sighting trigger placed next to the sonograph icon (local mode).
+  final VoidCallback? onLogSighting;
 
   @override
   Widget build(BuildContext context) {
@@ -246,6 +250,7 @@ class IndexView extends StatelessWidget {
               },
               onOpenCalendar: onOpenCalendar,
               onOpenSonograph: onOpenSonograph,
+              onLogSighting: onLogSighting,
               filterOpen: filterOpen,
               onToggleFilter: (!inlineMode && !folded) ? onToggleFilter : null,
               filterTapGroupId: filterTapGroupId,
@@ -273,6 +278,7 @@ class _IndexHeading extends StatefulWidget {
     required this.onFold,
     this.onOpenCalendar,
     this.onOpenSonograph,
+    this.onLogSighting,
     this.filterOpen = false,
     this.onToggleFilter,
     this.filterTapGroupId,
@@ -288,6 +294,7 @@ class _IndexHeading extends StatefulWidget {
   final VoidCallback onFold;
   final VoidCallback? onOpenCalendar;
   final VoidCallback? onOpenSonograph;
+  final VoidCallback? onLogSighting;
   final bool filterOpen;
   final VoidCallback? onToggleFilter;
   final Object? filterTapGroupId;
@@ -371,7 +378,10 @@ class _IndexHeadingState extends State<_IndexHeading> {
         ),
       ),
     );
-    if (widget.onOpenCalendar == null && widget.onOpenSonograph == null && widget.onToggleFilter == null) {
+    if (widget.onOpenCalendar == null &&
+        widget.onOpenSonograph == null &&
+        widget.onLogSighting == null &&
+        widget.onToggleFilter == null) {
       return headingButton;
     }
     final btnSize = widget.compact ? 32.0 : 34.0;
@@ -415,6 +425,20 @@ class _IndexHeadingState extends State<_IndexHeading> {
             onPressed: () {
               hapticTap();
               widget.onOpenSonograph!();
+            },
+          ),
+          const SizedBox(width: 2),
+        ],
+        if (widget.onLogSighting != null) ...[
+          IconButton(
+            constraints: BoxConstraints.tightFor(width: btnSize, height: btnSize),
+            padding: EdgeInsets.zero,
+            iconSize: widget.compact ? 19 : 20,
+            tooltip: 'Log manual sighting',
+            icon: const Icon(Symbols.add, color: ink),
+            onPressed: () {
+              hapticTap();
+              widget.onLogSighting!();
             },
           ),
           const SizedBox(width: 2),

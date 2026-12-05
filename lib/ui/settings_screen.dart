@@ -46,6 +46,7 @@ class SettingsScreen extends StatefulWidget {
     this.onOpenMap,
     this.onOpenCalendar,
     this.onOpenSonograph,
+    this.onLogSighting,
     this.onOpenJournal,
     this.onOpenCodex,
     this.onOpenBestSession,
@@ -56,6 +57,7 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback? onOpenMap;
   final VoidCallback? onOpenCalendar;
   final VoidCallback? onOpenSonograph;
+  final VoidCallback? onLogSighting;
   final VoidCallback? onOpenJournal;
   final VoidCallback? onOpenCodex;
   final VoidCallback? onOpenBestSession;
@@ -303,6 +305,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onTap: () {
             Navigator.of(context).pop();
             widget.onOpenSonograph!();
+          },
+        ),
+      if (widget.onLogSighting != null)
+        tile(
+          icon: Symbols.add_circle,
+          label: 'Log sighting',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onLogSighting!();
           },
         ),
       if (widget.onOpenJournal != null)
@@ -656,6 +667,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 (v) => s.update((x) => x.hopSeconds = v)),
             _slider('Repeat after ${s.repeatSeconds.round()} s', s.repeatSeconds, 3, 60, 19,
                 (v) => s.update((x) => x.repeatSeconds = v)),
+            const SizedBox(height: 8),
+            _switch('Ignore mammals', s.ignoreMammals,
+                (v) => s.update((x) => x.ignoreMammals = v)),
+            _switch('Ignore amphibians', s.ignoreAmphibians,
+                (v) => s.update((x) => x.ignoreAmphibians = v)),
+            _switch('Ignore insects', s.ignoreInsects,
+                (v) => s.update((x) => x.ignoreInsects = v)),
             const SizedBox(height: 8),
             Row(
               children: [

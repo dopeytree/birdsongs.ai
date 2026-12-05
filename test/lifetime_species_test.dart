@@ -168,4 +168,96 @@ void main() {
     expect(recovered.stopReason, 'interrupted');
     expect(recovered.end, t0.add(const Duration(minutes: 3)));
   });
+
+  test('deleteDetection removes files, reconciles JournalStore, and drops empty ended sessions', () async {
+    final dir = await Directory.systemTemp.createTemp('bs_del_det_');
+    addTearDown(() => dir.delete(recursive: true));
+
+    final settings = await Settings.load(dir);
+    final store = await DetectionStore.open(dir);
+    final journal = await JournalStore.open(dir);
+    store.onReconcileJournal = () => journal.syncFromDetections(store, settings, reconcileLocal: true);
+
+    final t0 = DateTime(2026, 6, 3, 7, 0);
+    final ses = await store.startSession(at: t0);
+    final d1 = await store.add(
+      model: 'birdnet-v30',
+      sci: 'Erithacus rubecula',
+      common: 'European Robin',
+      confidence: 0.92,
+      at: t0.add(const Duration(seconds: 5)),
+      session: ses,
+    );
+    d1.hasClip = true;
+    await store.clipFileOf(d1).writeAsString('clip');
+    await store.spectrogramFileOf(d1).writeAsString('spec');
+
+    final d2 = await store.add(
+      model: 'birdnet-v30',
+      sci: 'Turdus merula',
+      common: 'Eurasian Blackbird',
+      confidence: 0.88,
+      at: t0.add(const Duration(seconds: 20)),
+      session: ses,
+    );
+    await store.endSession(ses, at: t0.add(const Duration(minutes: 1)));
+
+    journal.syncFromDetections(store, settings);
+    expect(journal.entries.length, 2);
+
+    // Delete d1: clip/spec deleted, Robin reconciled out of JournalStore, session still kept for d2.
+    await store.deleteDetection(d1);
+    expect(store.all.length, 1);
+    expect(store.sessions.length, 1);
+    expect(await store.clipFileOf(d1).exists(), isFalse);
+    expect(await store.spectrogramFileOf(d1).exists(), isFalse);
+    expect(journal.of('Erithacus rubecula'), isNull);
+    expect(journal.of('Turdus merula'), isNotNull);
+
+    // Delete last remaining detection d2: ended session is dropped and Blackbird reconciled out.
+    await store.deleteDetection(d2);
+    expect(store.all, isEmpty);
+    expect(store.sessions, isEmpty);
+    expect(journal.of('Turdus merula'), isNull);
+    await journal.saved;
+    await store.flush();
+  });
+
+  test('forPlate includes manual sightings alongside active plate model detections', () async {
+    final dir = await Directory.systemTemp.createTemp('bs_manual_plate_');
+    addTearDown(() => dir.delete(recursive: true));
+
+    final store = await DetectionStore.open(dir);
+    final t0 = DateTime(2026, 6, 4, 9, 0);
+    final ses = await store.startSession(
+      at: t0,
+      models: const [{'id': 'birdnet-v30'}],
+    );
+    await store.add(
+      model: 'birdnet-v30',
+      sci: 'Erithacus rubecula',
+      common: 'European Robin',
+      confidence: 0.90,
+      at: t0.add(const Duration(seconds: 5)),
+      session: ses,
+    );
+    await store.add(
+      model: 'manual',
+      sci: 'Buteo buteo',
+      common: 'Common Buzzard',
+      confidence: 1.0,
+      at: t0.add(const Duration(seconds: 20)),
+      session: ses,
+      source: 'manual',
+      evidence: 'seen',
+    );
+    await store.endSession(ses, at: t0.add(const Duration(minutes: 1)));
+
+    final sesPlate = store.forPlate('birdnet-v30', session: ses);
+    expect(sesPlate.map((d) => d.sci).toList(), ['Erithacus rubecula', 'Buteo buteo']);
+
+    final allPlate = store.forPlate('birdnet-v30');
+    expect(allPlate.map((d) => d.sci).toList(), ['Erithacus rubecula', 'Buteo buteo']);
+    await store.flush();
+  });
 }
