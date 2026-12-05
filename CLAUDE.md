@@ -8,6 +8,12 @@ what's next). Then open only the doc the task needs; `docs/README.md` says
 which. Don't read them all.
 
 Rules in brief:
+- **Use `git worktree` for parallel feature branches:** keep `/Users/ed/birdsongs.ai`
+  on the main active branch (`codex` / `main`) and never run `git checkout -b`
+  in place when another chat or test may be using the folder. Instead run
+  `git worktree add ../birdsongs-<branch> -b <branch>` (or `<branch>` if it
+  exists), work inside that sibling folder, and tell Ed the path. Clean up
+  merged worktrees with `git worktree remove ../birdsongs-<branch>`.
 - Commit on the current branch; push every branch. `git add` by name.
 - Ask Ed before large or visual decisions, and before starting the next
   piece of the refactor. Show an idea or a small test first. The look is

@@ -61,6 +61,11 @@ class AppState {
     final store = await DetectionStore.open(dir);
     final journal = await JournalStore.open(dir);
     journal.syncFromDetections(store, settings);
+    store.onReconcileJournal = () => journal.syncFromDetections(
+          store,
+          settings,
+          reconcileLocal: true,
+        );
     final pins = await MapPinStore.open(dir);
     final curation = await CodexCurationStore.open(dir);
     final icloud = ICloudSync(

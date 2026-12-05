@@ -363,12 +363,18 @@ class ListenEngine extends ChangeNotifier {
     }
     final open = _open[key];
     if (open != null &&
-        now.difference(open.at).inMilliseconds < settings.repeatSeconds * 1000) {
+        now.difference(open.endAt ?? open.at).inMilliseconds < settings.repeatSeconds * 1000) {
+      var updated = false;
+      if (now.isAfter(open.endAt ?? open.at)) {
+        open.endAt = now;
+        updated = true;
+      }
       if (score > open.confidence) {
         open.confidence = score;
         open.scores = ranked;
-        await store.save(open);
+        updated = true;
       }
+      if (updated) await store.save(open);
       return;
     }
     final fix = _freshFix(now);

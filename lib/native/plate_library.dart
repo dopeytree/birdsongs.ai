@@ -7,6 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../engine/taxonomy_canonicalizer.dart';
 import '../store/codex_curation.dart';
 import 'cutout.dart';
 
@@ -251,7 +252,7 @@ class PlateLibrary {
   static String? resolveCutoutSlug(String sci, Set<String> availableSlugs, Map<String, dynamic> aliases) {
     final direct = _slug(sci);
     if (availableSlugs.contains(direct)) return direct;
-    final syn = v3FugSynonyms[sci];
+    final syn = TaxonomyCanonicalizer.fuglerammeSlug(sci) ?? v3FugSynonyms[sci];
     if (syn != null && availableSlugs.contains(syn)) return syn;
     final aliased = aliases[sci];
     if (aliased is String) {
