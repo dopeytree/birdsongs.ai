@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config/release_flags.dart';
 import '../engine/geo_advisor.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../store/codex_curation.dart';
@@ -716,7 +717,7 @@ class _BirdCardState extends State<BirdCard> {
               ),
             ),
           ),
-        if (cur != null) ...[
+        if (kDevTools && cur != null) ...[
           const SizedBox(height: 10),
           Wrap(
             spacing: 6,
@@ -848,7 +849,7 @@ class _BirdCardState extends State<BirdCard> {
                         icon: const Icon(Symbols.open_in_new, color: sepia),
                         onPressed: () => _open(clip.pageUrl!),
                       ),
-                    if (cur != null) ...[
+                    if (kDevTools && cur != null) ...[
                       IconButton(
                         constraints: const BoxConstraints.tightFor(width: 28, height: 28),
                         padding: EdgeInsets.zero,
@@ -1159,13 +1160,13 @@ class _BirdCardState extends State<BirdCard> {
                 Flexible(
                   child: Text(displayCommon, style: TextStyle(fontSize: size * 2 * 16 / 18, height: 1.1)),
                 ),
-                if (overallVerdict == CurationVerdict.correct) ...[
+                if (kDevTools && overallVerdict == CurationVerdict.correct) ...[
                   const SizedBox(width: 8),
                   const Tooltip(
                     message: 'Curated & verified',
                     child: Icon(Symbols.verified, fill: 1.0, size: 19, color: madder),
                   ),
-                ] else if (overallVerdict == CurationVerdict.wrong) ...[
+                ] else if (kDevTools && overallVerdict == CurationVerdict.wrong) ...[
                   const SizedBox(width: 8),
                   const Tooltip(
                     message: 'Flagged for data review',
@@ -1365,23 +1366,24 @@ class _BirdCardState extends State<BirdCard> {
             );
           },
         ),
-        RangeMapPreview(
-          sci: f.sci,
-          common: widget.curation?.commonName(f.sci, f.common) ?? f.common,
-          userLocation: geo?.location,
-          onOpenNearby: widget.onOpenNearby == null
-              ? null
-              : () {
-                  Navigator.of(context).pop();
-                  widget.onOpenNearby!();
-                },
-          onOpenFullMap: widget.onOpenFullMap == null
-              ? null
-              : (season) {
-                  Navigator.of(context).pop();
-                  widget.onOpenFullMap!(season);
-                },
-        ),
+        if (kShowGbifBirdData)
+          RangeMapPreview(
+            sci: f.sci,
+            common: widget.curation?.commonName(f.sci, f.common) ?? f.common,
+            userLocation: geo?.location,
+            onOpenNearby: widget.onOpenNearby == null
+                ? null
+                : () {
+                    Navigator.of(context).pop();
+                    widget.onOpenNearby!();
+                  },
+            onOpenFullMap: widget.onOpenFullMap == null
+                ? null
+                : (season) {
+                    Navigator.of(context).pop();
+                    widget.onOpenFullMap!(season);
+                  },
+          ),
         const SizedBox(height: 14),
         _alternatives(text),
       ],

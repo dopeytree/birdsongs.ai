@@ -69,14 +69,16 @@ python3 -m unittest discover -s server/codex -p "test_*.py"
    left steps through the four views: *Recent ramblings* → *Map* (in Listen
    here) → *Latest & most heard* → *No pecking order* (uncapped grid with
    deep full-res zoom). Bottom centre draws the live song scribble (or
-   simple waveform) and latest bird ticket; bottom right shares or saves the
-   plate to Photos.
-3. **Collage, filters & BirdCards:** tap a bird to open its card (traits,
-   clickable Bird Tags, 2× cached reference calls, seasonal range map,
-   nearby sightings, and your recorded clips); drag on the collage to bring
-   a bird to the centre (resets after 10 s). Open the 2-line filter/sort/search
-   bar to sort or filter by taxonomy, colour, artist, region, active time,
-   wingspan, weight, rarity, or local `GeoAdvisor` likelihood.
+   simple waveform, tapping opens the HD **Sonograph**) and latest bird
+   ticket; bottom right shares or saves the plate to Photos.
+3. **Collage, filters, Field Notes & BirdCards:** tap a bird to open its
+   card (traits, clickable Bird Tags, 2× cached reference calls, seasonal
+   range map, nearby sightings, and your recorded clips); drag on the collage
+   to bring a bird to the centre (resets after 10 s). Log manual seen/heard
+   sightings via *Log sighting*, view your lifetime species gallery in
+   **Field Notes**, or open the 2-line filter/sort/search bar to sort or
+   filter by taxonomy, colour, artist, region, active time, wingspan, weight,
+   rarity, or local `GeoAdvisor` likelihood.
 4. **The map:** paper-styled vector tiles from OpenFreeMap, terrarium
    contours, ❤️ marks where birds were heard, custom draggable pins,
    nature-first Photon search, and optional heritage/nature layers (Historic
@@ -85,6 +87,9 @@ python3 -m unittest discover -s server/codex -p "test_*.py"
 5. **Codex:** a zoomable 10,048-species museum gallery with multi-select
    biological filters, plate/data curation, and optional sync with the
    self-hosted Unraid harvester/review stack in `server/codex/`.
+6. **TestFlight & privacy:** see [`docs/testflight.md`](docs/testflight.md)
+   for compile-time `--dart-define` flags (`DEV_TOOLS`, `SHOW_GBIF_BIRD_DATA`),
+   anonymised diagnostics, and [`https://birdsongs.ai/privacy`](https://birdsongs.ai/privacy).
 
 Music, podcasts and other apps keep playing while it listens. Settings >
 *Listening* > *Microphone* picks the phone's own (default: full range, and

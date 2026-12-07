@@ -1,8 +1,11 @@
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:flutter/foundation.dart' show FlutterError, TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
 
 import 'app_state.dart';
+import 'store/app_diagnostics.dart';
 import 'ui/splash.dart';
 
 // The page's own --paper, so the app's screens match the plate.
@@ -22,6 +25,16 @@ const caps = 'IM Fell English SC';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final prevFlutterError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    AppDiagnostics.instance.record('flutter', '${details.exceptionAsString()} (${details.context ?? 'no context'})');
+    prevFlutterError?.call(details);
+  };
+  final prevPlatformError = PlatformDispatcher.instance.onError;
+  PlatformDispatcher.instance.onError = (error, stack) {
+    AppDiagnostics.instance.record('error', '$error');
+    return prevPlatformError?.call(error, stack) ?? false;
+  };
   // iPhone and iPad: the plate fills the screen. No status bar (a swipe
   // down from the top shows it for a moment), and the home bar fades
   // until the bottom edge is touched.

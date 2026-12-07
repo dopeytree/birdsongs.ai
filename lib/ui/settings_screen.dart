@@ -13,6 +13,7 @@ import '../engine/listen_engine.dart';
 import '../engine/model_catalog.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../settings.dart';
+import '../store/app_diagnostics.dart';
 import '../store/detection_store.dart';
 import 'format.dart';
 import 'paper_surface.dart';
@@ -1373,6 +1374,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _link('Ed Stone', 'https://ed-stone.co.uk'),
           _link('Fugleramme', 'https://github.com/arnegiacomo/fugleramme'),
           _link('BirdNET', 'https://birdnet.cornell.edu'),
+          _link('Privacy policy', 'https://birdsongs.ai/privacy'),
         ],
       ),
     ]);
@@ -1392,7 +1394,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
         style: theme.textTheme.bodyMedium,
       ),
       _link('GitHub', 'https://github.com/dopeytree/birdsongs.ai/issues'),
+      const SizedBox(height: 6),
+      Builder(
+        builder: (bc) => Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Symbols.ios_share, size: 17),
+            label: const Text('Share anonymised diagnostics'),
+            onPressed: () => _shareDiagnostics(bc),
+          ),
+        ),
+      ),
     ]);
+  }
+
+  Future<void> _shareDiagnostics(BuildContext context) async {
+    final report = AppDiagnostics.instance.buildReport(
+      appVersion: '0.1.0+1',
+      platform: Platform.operatingSystem,
+      osVersion: Platform.operatingSystemVersion,
+      summary: {
+        'mode': s.mode.name,
+        'active_models': s.activeModels.isEmpty ? 'none' : s.activeModels.join(', '),
+        'icloud_sync': s.icloudSync,
+        'sessions': app.store.sessions.length,
+      },
+    );
+    var shared = false;
+    if (PlateShare.supported) {
+      final box = context.findRenderObject() as RenderBox?;
+      final from = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+      try {
+        shared = await PlateShare.shareText(report, from: from);
+      } catch (_) {}
+    }
+    if (!shared) {
+      await Clipboard.setData(ClipboardData(text: report));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Copied anonymised diagnostics to clipboard.')),
+        );
+      }
+    }
   }
 
   Widget _dropdown(String label, String value, Map<String, String> items,

@@ -9,6 +9,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:plate_share/plate_share.dart';
 
 import '../app_state.dart';
+import '../config/release_flags.dart';
 import '../engine/geo_advisor.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../store/journal_store.dart';
@@ -689,7 +690,7 @@ class _CodexScreenState extends State<CodexScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (widget.lib.diagnostics.isNotEmpty)
+                          if (kDevTools && widget.lib.diagnostics.isNotEmpty)
                             IconButton(
                               constraints: const BoxConstraints.tightFor(width: 34, height: 36),
                               padding: EdgeInsets.zero,
@@ -703,7 +704,7 @@ class _CodexScreenState extends State<CodexScreen> {
                                 _showDiagnosticsDialog();
                               },
                             ),
-                          if (app.curation.curatedCount > 0)
+                          if (kDevTools && app.curation.curatedCount > 0)
                             Builder(
                               builder: (bc) => IconButton(
                                 constraints: const BoxConstraints.tightFor(width: 34, height: 36),

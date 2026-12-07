@@ -6,6 +6,7 @@ needs: every file read costs tokens.
 | File | Holds | Open it when |
 |---|---|---|
 | `flutter-refactor.md` | Current architecture, recent changes, and next steps | Every session |
+| `testflight.md` | Compile-time feature flags, iOS TestFlight config, privacy policy, and anonymised diagnostics | TestFlight builds or toggling dev/GBIF flags |
 | `how-we-work.md` | Ed's rules, builds, versions, the traps that have bitten | Before changing code |
 | `cost.md` | Keeping sessions cheap: which model and which agent does what | Before a long or multi-part task |
 | `code-map.md` | Which file holds what, and how big it is | Looking for something |

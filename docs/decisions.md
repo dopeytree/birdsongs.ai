@@ -9,6 +9,31 @@ Vintage natural history: paper, sepia ink, serif (IM Fell English),
 engraved plates. "Vintage illustrations, not modern cartoon." Show an idea
 or a small test before building it.
 
+## 7 Dec 2026
+
+- **Sonograph, Field Notes & manual sightings (`998ba7c`, `316a78e`, `4811764`, `f9189f3`):**
+  - **Hide full Codex UI from main plate:** keep the 10K Codex out of the main
+    menu/plate for now and expose **Field Notes** (`JournalStore` lifetime
+    species list with BirdNET Live adoption, bout `endAt`, and checkpointing).
+  - **HD Sonograph (`sonograph_screen.dart`):** live, replay, and remote
+    station sonograph defaulting to 2 clips per species on remote stations,
+    plus a 200 px bird art toggle.
+  - **Manual sightings, local delete & class filters:** `Log sighting` modal
+    (seen / heard / both), local detection deletion, Domestic Cat ignored by
+    default, and mammal/amphibian/insect class toggles.
+- **TestFlight readiness & compile-time gating (`docs/testflight.md`):**
+  - **Feature flags (`lib/config/release_flags.dart`):** `DEV_TOOLS` (`kDevTools`)
+    and `SHOW_GBIF_BIRD_DATA` (`kShowGbifBirdData`) both default to `false` so
+    TestFlight builds hide `BirdCard` curation pills/reference audio thumbs,
+    Field Notes diagnostics/JSON export, and GBIF range/nearby overlays (including
+    `RangeMapPreview`), while keeping Stations, UK landmarks/*Passed on the way*,
+    and manual `birdnet-v24` download intact.
+  - **Onboarding starter default:** UK users (locale `GB` or saved UK coords)
+    default to `plus-v3-uk`; non-UK users default to `bnl-v3-10k`.
+  - **Privacy & anonymised diagnostics:** privacy policy at
+    `https://birdsongs.ai/privacy` (`site/src/pages/privacy.astro`) and
+    in-memory `AppDiagnostics` ring buffer with user-initiated sharing.
+
 ## 3 Dec 2026
 
 - **Species Journal, lifetime heart counter & new-species notifications:**

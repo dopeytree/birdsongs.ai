@@ -16,6 +16,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:plate_share/plate_share.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config/release_flags.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../settings.dart';
 import '../store/map_pins.dart';
@@ -388,7 +389,7 @@ class _WalkMapState extends State<WalkMap> {
     _focusSeen = widget.landmarks?.focusAsked ?? 0;
     widget.landmarks?.addListener(_landmarksChanged);
     widget.pins?.addListener(_pinsChanged);
-    if (widget.initialFocusSpecies != null) {
+    if (kShowGbifBirdData && widget.initialFocusSpecies != null) {
       _recordsCommon = widget.initialFocusSpecies!.common;
       widget.settings?.update((x) => x.mapRecordsSci = widget.initialFocusSpecies!.sci);
       _nearbyOpen = widget.initialShowNearby;
@@ -1497,6 +1498,14 @@ class _WalkMapState extends State<WalkMap> {
 
   /// The chosen bird's GBIF number, looked up when the choice changes.
   void _followRecords() {
+    if (!kShowGbifBirdData) {
+      _recordsFor = '';
+      _recordsCommon = '';
+      _recordsKey = null;
+      _nearbyOpen = false;
+      _nearbySightings = const [];
+      return;
+    }
     final sci = widget.settings?.mapRecordsSci ?? '';
     if (sci == _recordsFor) return;
     _recordsFor = sci;
@@ -1583,7 +1592,7 @@ class _WalkMapState extends State<WalkMap> {
   }
 
   List<Marker> _nearbyMarkers() {
-    if (!_nearbyOpen || _nearbySightings.isEmpty) return const [];
+    if (!kShowGbifBirdData || !_nearbyOpen || _nearbySightings.isEmpty) return const [];
     return [
       for (final s in _nearbySightings)
         Marker(
@@ -1666,10 +1675,10 @@ class _WalkMapState extends State<WalkMap> {
                     initialCenter: center,
                     initialZoom: widget.initialWorldZoom
                         ? 3.2
-                        : widget.initialShowNearby
+                        : (kShowGbifBirdData && widget.initialShowNearby)
                             ? 10.5
                             : (pts.isNotEmpty && !hasSpan ? 17.5 : (w?.place != null ? 15 : 5)),
-                    initialCameraFit: (widget.initialWorldZoom || widget.initialShowNearby) ? null : initial,
+                    initialCameraFit: (widget.initialWorldZoom || (kShowGbifBirdData && widget.initialShowNearby)) ? null : initial,
                     minZoom: 1.5,
                     maxZoom: 18,
                     backgroundColor: paper,
@@ -1679,7 +1688,7 @@ class _WalkMapState extends State<WalkMap> {
                       // which bird names overlap (Ed, 23 Nov)
                       if (!mounted) return;
                       _ready = true;
-                      if (!widget.initialWorldZoom && !widget.initialShowNearby && !_dragged) _fit();
+                      if (!widget.initialWorldZoom && !(kShowGbifBirdData && widget.initialShowNearby) && !_dragged) _fit();
                       setState(() {
                         _fittedTo = w?.key;
                         _zoom = _map.camera.zoom;
@@ -1687,7 +1696,7 @@ class _WalkMapState extends State<WalkMap> {
                       _traceContours();
                       _lookAround();
                       _findCritters();
-                      if (_nearbyOpen && _recordsFor.isNotEmpty) _loadNearby();
+                      if (kShowGbifBirdData && _nearbyOpen && _recordsFor.isNotEmpty) _loadNearby();
                     },
                     onPositionChanged: _moved,
                     onTap: _tapped,
@@ -1719,7 +1728,7 @@ class _WalkMapState extends State<WalkMap> {
                         controller: _reserves,
                       ),
                     // Seasonal / migration GBIF occurrence density layers for the active bird
-                    if (_recordsKey != null)
+                    if (kShowGbifBirdData && _recordsKey != null)
                       for (final layer in BirdRecords.seasonalLayers(_recordsKey!, _season))
                         Opacity(
                           opacity: layer.opacity,
@@ -1818,7 +1827,7 @@ class _WalkMapState extends State<WalkMap> {
                       home: w == null || (w.trail.isEmpty && w.birds.isEmpty && w.place == null) ? null : _home,
                       homeTip: w?.station != null ? 'Back to the station' : 'Back to the walk',
                       layers: widget.settings == null ? null : () => setState(() => _layersOpen = !_layersOpen),
-                      onSpeciesExplorer: widget.settings == null
+                      onSpeciesExplorer: (!kShowGbifBirdData || widget.settings == null)
                           ? null
                           : () {
                               hapticTap();
@@ -1904,7 +1913,7 @@ class _WalkMapState extends State<WalkMap> {
                         : 10,
                     child: _Credit(_credit +
                         (widget.landmarks != null ? _extrasCredit() : '') +
-                        (_recordsKey != null ? '\nBird records: GBIF.org' : '') +
+                        ((kShowGbifBirdData && _recordsKey != null) ? '\nBird records: GBIF.org' : '') +
                         (_critters.any((c) => Engravings.of(c.animal) != null)
                             ? '\nEngravings: Thomas Bewick, Wellcome Collection'
                             : '') +
@@ -1939,11 +1948,11 @@ class _WalkMapState extends State<WalkMap> {
                   ),
                 ),
               // Floating Species Range & Nearby pill when a bird overlay is active
-              if (kit != null && _recordsFor.isNotEmpty) _speciesOverlayBar(center),
+              if (kShowGbifBirdData && kit != null && _recordsFor.isNotEmpty) _speciesOverlayBar(center),
               // Nearby Sightings & Birding Hotspots sheet (+ Birdingplaces.eu deep-link)
-              if (kit != null && _nearbyOpen && _selectedPinId == null) _nearbySheet(center),
+              if (kShowGbifBirdData && kit != null && _nearbyOpen && _selectedPinId == null) _nearbySheet(center),
               // Quick searchable bird picker across walk birds + Codex
-              if (kit != null && _speciesPickerOpen) _speciesPickerModal(center),
+              if (kShowGbifBirdData && kit != null && _speciesPickerOpen) _speciesPickerModal(center),
               if (_tip != null) _tipBox(_tip!),
               if (_selectedPinId != null)
                 () {
@@ -3340,44 +3349,46 @@ class _LayersPanel extends StatelessWidget {
               ),
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Divider(height: 1, color: rule.withValues(alpha: 0.55)),
-        ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(10, 2, 10, 2),
-          child: Text('Bird records',
-              style: TextStyle(fontFamily: caps, fontSize: 13.5, letterSpacing: 0.6, color: ink, height: 1.2)),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
-          child: species.isEmpty
-              ? const Text('No birds heard here yet',
-                  style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 12.5, color: sepia))
-              : DropdownButton<String>(
-                  isExpanded: true,
-                  value: chosen,
-                  underline: const SizedBox.shrink(),
-                  iconEnabledColor: ink,
-                  style: const TextStyle(fontFamily: serif, fontSize: 14.5, color: ink),
-                  dropdownColor: paper,
-                  borderRadius: BorderRadius.circular(14),
-                  items: [
-                    const DropdownMenuItem(
-                        value: '',
-                        child: Text('None', style: TextStyle(fontStyle: FontStyle.italic, color: sepia))),
-                    for (final b in species)
-                      DropdownMenuItem(value: b.sci, child: Text(b.common, overflow: TextOverflow.ellipsis)),
-                  ],
-                  onChanged: (v) => settings.update((x) => x.mapRecordsSci = v ?? ''),
-                ),
-        ),
-        if (chosen.isNotEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(10, 0, 10, 4),
-            child: Text('Where it has been recorded, from GBIF: darker hexagons, more records.',
-                style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 12, color: sepia)),
+        if (kShowGbifBirdData) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Divider(height: 1, color: rule.withValues(alpha: 0.55)),
           ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(10, 2, 10, 2),
+            child: Text('Bird records',
+                style: TextStyle(fontFamily: caps, fontSize: 13.5, letterSpacing: 0.6, color: ink, height: 1.2)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+            child: species.isEmpty
+                ? const Text('No birds heard here yet',
+                    style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 12.5, color: sepia))
+                : DropdownButton<String>(
+                    isExpanded: true,
+                    value: chosen,
+                    underline: const SizedBox.shrink(),
+                    iconEnabledColor: ink,
+                    style: const TextStyle(fontFamily: serif, fontSize: 14.5, color: ink),
+                    dropdownColor: paper,
+                    borderRadius: BorderRadius.circular(14),
+                    items: [
+                      const DropdownMenuItem(
+                          value: '',
+                          child: Text('None', style: TextStyle(fontStyle: FontStyle.italic, color: sepia))),
+                      for (final b in species)
+                        DropdownMenuItem(value: b.sci, child: Text(b.common, overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => settings.update((x) => x.mapRecordsSci = v ?? ''),
+                  ),
+          ),
+          if (chosen.isNotEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(10, 0, 10, 4),
+              child: Text('Where it has been recorded, from GBIF: darker hexagons, more records.',
+                  style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 12, color: sepia)),
+            ),
+        ],
       ]),
     );
   }
