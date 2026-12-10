@@ -4,7 +4,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
-import 'engine/labels.dart' show isAnimalLabel;
+import 'engine/labels.dart' show isAnimalLabel, taxonClassOf;
+import 'native/station_filter.dart' show StationFilterConfig, StationWeightingMode;
 
 enum AppMode { station, listen }
 
@@ -131,6 +132,9 @@ class Settings extends ChangeNotifier {
   /// and can bidirectionally sync curation verdicts with its Review UI.
   String codexServerUrl = '';
 
+  /// Optional recorder / verifier name or initials for review trails and exports.
+  String verifierName = '';
+
   /// Sync sessions, recordings, plate choices, preferences and logs via iCloud
   /// Drive on Apple devices (enabled by default on iOS and macOS).
   bool icloudSync = Platform.isIOS || Platform.isMacOS;
@@ -163,6 +167,7 @@ class Settings extends ChangeNotifier {
     'Human',
     'Humans',
     'Dog',
+    'Domestic Cat',
     'Engine',
     'Domestic sounds',
     'Home sounds',
@@ -173,15 +178,27 @@ class Settings extends ChangeNotifier {
   /// against common or scientific name). Editable in Settings > Listening.
   List<String> ignoredSpecies = List<String>.of(defaultIgnoredSpecies);
 
+  /// Optional taxonomic class filters (BirdNET Live style).
+  bool ignoreMammals = false;
+  bool ignoreAmphibians = false;
+  bool ignoreInsects = false;
+
   String? _ignoredKey;
   List<RegExp> _ignoredRes = const [];
 
   /// Whether a species or sound label should be hidden — either because it is
-  /// a non-animal sound class (when [sci] is provided) or matches [ignoredSpecies].
+  /// a non-animal sound class (when [sci] is provided), excluded by taxonomic
+  /// class toggles, or matches [ignoredSpecies].
   bool isIgnoredSpecies(String common, [String sci = '']) {
     final trimmedSci = sci.trim();
     if (trimmedSci.isNotEmpty && !isAnimalLabel(trimmedSci, common.trim())) {
       return true;
+    }
+    if (ignoreMammals || ignoreAmphibians || ignoreInsects) {
+      final cls = taxonClassOf(trimmedSci, common);
+      if (ignoreMammals && cls == 'mammalia') return true;
+      if (ignoreAmphibians && cls == 'amphibia') return true;
+      if (ignoreInsects && cls == 'insecta') return true;
     }
     if (ignoredSpecies.isEmpty) return false;
     final key = ignoredSpecies.join('\u0000');
@@ -310,6 +327,10 @@ class Settings extends ChangeNotifier {
   /// default; toggled from the Filters bar or Display settings).
   bool nativeAllNameTickets = false;
 
+  /// Full-screen Replay sonograph: cap to at most 2 highest-scoring recordings
+  /// per species (applies to both local sessions and remote stations).
+  bool sonographLimitPerSpecies = true;
+
   /// Show the latest detected species along the bottom of the screen (both
   /// local and remote).
   bool nativeShowLatestDetection = true;
@@ -320,6 +341,32 @@ class Settings extends ChangeNotifier {
   /// Move the source pill vertically under the Menu button and swap the
   /// lifetime heart counter to the left of the Menu button.
   bool verticalSourcePill = true;
+
+  /// Index of Species count/marker display style (`10` = number only default).
+  int indexCountMarker = 10;
+
+  /// Automatically open Field Note Summary whenever a walk, best walk, or
+  /// calendar date/session is opened.
+  bool autoShowSummary = true;
+
+  /// Which detections feed the large Latest Heard bird at the top of Menu:
+  /// `'blend'` (local & remote), `'local'`, or `'remote'`.
+  String menuLatestBirdSource = 'blend';
+
+  /// Skip saving audio clips when human voice is detected (BirdNET-Go style
+  /// audio privacy; bird detections still remain in logs).
+  bool humanVoicePrivacy = true;
+
+  /// User's starred/favourite species scientific names.
+  Set<String> starredSpecies = {};
+
+  bool isStarred(String sci) => starredSpecies.contains(sci);
+
+  void toggleStarred(String sci) => update((x) {
+        final next = Set<String>.of(x.starredSpecies);
+        if (!next.add(sci)) next.remove(sci);
+        x.starredSpecies = next;
+      });
 
   /// Listen here: show the walk on a map in place of the collage.
   bool showMap = false;
@@ -415,6 +462,7 @@ class Settings extends ChangeNotifier {
     micSource = j['micSource'] == 'headset' ? 'headset' : 'phone';
     clipFormat = j['clipFormat'] == 'wav' ? 'wav' : 'aac';
     codexServerUrl = ((j['codexServerUrl'] as String?) ?? codexServerUrl).trim();
+    verifierName = ((j['verifierName'] as String?) ?? verifierName).trim();
     icloudSync = (j['icloudSync'] as bool?) ?? icloudSync;
     final syncedAt = j['syncUpdatedAt'];
     if (syncedAt is num && syncedAt.isFinite) syncUpdatedAt = math.max(0, syncedAt.toInt());
@@ -428,6 +476,9 @@ class Settings extends ChangeNotifier {
           if (x.trim().isNotEmpty) x.trim(),
       ];
     }
+    ignoreMammals = (j['ignoreMammals'] as bool?) ?? ignoreMammals;
+    ignoreAmphibians = (j['ignoreAmphibians'] as bool?) ?? ignoreAmphibians;
+    ignoreInsects = (j['ignoreInsects'] as bool?) ?? ignoreInsects;
     useGeomodel = (j['useGeomodel'] as bool?) ?? useGeomodel;
     latitude = (j['latitude'] as num?)?.toDouble();
     longitude = (j['longitude'] as num?)?.toDouble();
@@ -479,6 +530,7 @@ class Settings extends ChangeNotifier {
     if (rawSort == 'sci') rawSort = 'family';
     if (const [
       'calls',
+      'visits',
       'recent',
       'active',
       'name',
@@ -520,9 +572,23 @@ class Settings extends ChangeNotifier {
     nativeHeadingInk = (j['nativeHeadingInk'] as bool?) ?? nativeHeadingInk;
     nativeHoverInfo = (j['nativeHoverInfo'] as bool?) ?? nativeHoverInfo;
     nativeAllNameTickets = (j['nativeAllNameTickets'] as bool?) ?? nativeAllNameTickets;
+    sonographLimitPerSpecies = (j['sonographLimitPerSpecies'] as bool?) ?? sonographLimitPerSpecies;
     nativeShowLatestDetection = (j['nativeShowLatestDetection'] as bool?) ?? nativeShowLatestDetection;
     nativeBottomTicket = (j['nativeBottomTicket'] as bool?) ?? nativeBottomTicket;
     verticalSourcePill = (j['verticalSourcePill'] as bool?) ?? verticalSourcePill;
+    indexCountMarker = ((j['indexCountMarker'] as num?)?.toInt() ?? indexCountMarker).clamp(0, 10);
+    autoShowSummary = (j['autoShowSummary'] as bool?) ?? autoShowSummary;
+    if (const ['blend', 'local', 'remote'].contains(j['menuLatestBirdSource'])) {
+      menuLatestBirdSource = j['menuLatestBirdSource'] as String;
+    }
+    humanVoicePrivacy = (j['humanVoicePrivacy'] as bool?) ?? humanVoicePrivacy;
+    final rawStarred = j['starredSpecies'];
+    if (rawStarred is List) {
+      starredSpecies = {
+        for (final x in rawStarred.whereType<String>())
+          if (x.trim().isNotEmpty) x.trim(),
+      };
+    }
     nativeSizeBy = const ['calls', 'time', 'equal'].contains(j['nativeSizeBy'])
         ? j['nativeSizeBy'] as String
         : nativeSizeBy;
@@ -544,9 +610,13 @@ class Settings extends ChangeNotifier {
         : mapButtonStyle;
     // Settings saved before defaults v2 still carry the first test build's
     // defaults (3 s, 50 %); move those, and only those, to the new ones.
-    if (((j['defaults'] as num?) ?? 1) < 2) {
+    final ver = (j['defaults'] as num?)?.toInt() ?? 1;
+    if (ver < 2) {
       if (hopSeconds == 3.0) hopSeconds = 1.0;
       if (threshold == 0.5) threshold = 0.65;
+    }
+    if (ver < 3 && !ignoredSpecies.any((x) => x.toLowerCase() == 'domestic cat')) {
+      ignoredSpecies = [...ignoredSpecies, 'Domestic Cat'];
     }
   }
 
@@ -559,6 +629,9 @@ class Settings extends ChangeNotifier {
         'animalsOnly': animalsOnly,
         'notifyNewSpecies': notifyNewSpecies,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
+        'ignoreMammals': ignoreMammals,
+        'ignoreAmphibians': ignoreAmphibians,
+        'ignoreInsects': ignoreInsects,
         'microphone': micSource,
         'locationFilter': useGeomodel,
         if (useGeomodel) 'locationFilterThreshold': geoThreshold,
@@ -567,7 +640,7 @@ class Settings extends ChangeNotifier {
       };
 
   Map<String, dynamic> toJson() => {
-        'defaults': 2,
+        'defaults': 3,
         'onboarded': onboarded,
         'mode': mode.name,
         'stations': [for (final st in stations) st.toJson()],
@@ -582,6 +655,7 @@ class Settings extends ChangeNotifier {
         'micSource': micSource,
         'clipFormat': clipFormat,
         'codexServerUrl': codexServerUrl,
+        if (verifierName.isNotEmpty) 'verifierName': verifierName,
         'icloudSync': icloudSync,
         'syncUpdatedAt': syncUpdatedAt,
         'repeatSeconds': repeatSeconds,
@@ -589,6 +663,9 @@ class Settings extends ChangeNotifier {
         'notifyNewSpecies': notifyNewSpecies,
         'notifyAllSpecies': notifyAllSpecies,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
+        'ignoreMammals': ignoreMammals,
+        'ignoreAmphibians': ignoreAmphibians,
+        'ignoreInsects': ignoreInsects,
         'useGeomodel': useGeomodel,
         'latitude': latitude,
         'longitude': longitude,
@@ -621,9 +698,15 @@ class Settings extends ChangeNotifier {
         'nativeHeadingInk': nativeHeadingInk,
         'nativeHoverInfo': nativeHoverInfo,
         'nativeAllNameTickets': nativeAllNameTickets,
+        'sonographLimitPerSpecies': sonographLimitPerSpecies,
         'nativeShowLatestDetection': nativeShowLatestDetection,
         'nativeBottomTicket': nativeBottomTicket,
         'verticalSourcePill': verticalSourcePill,
+        'indexCountMarker': indexCountMarker,
+        'autoShowSummary': autoShowSummary,
+        'menuLatestBirdSource': menuLatestBirdSource,
+        'humanVoicePrivacy': humanVoicePrivacy,
+        'starredSpecies': starredSpecies.toList()..sort(),
         'showMap': showMap,
         'mapBirds': mapBirds,
         'mapExtras': mapExtras,
@@ -652,10 +735,14 @@ class Settings extends ChangeNotifier {
         'hopSeconds': hopSeconds,
         'clipFormat': clipFormat,
         'codexServerUrl': codexServerUrl,
+        'verifierName': verifierName,
         'repeatSeconds': repeatSeconds,
         'animalsOnly': animalsOnly,
         'notifyNewSpecies': notifyNewSpecies,
         'ignoredSpecies': List<String>.of(ignoredSpecies),
+        'ignoreMammals': ignoreMammals,
+        'ignoreAmphibians': ignoreAmphibians,
+        'ignoreInsects': ignoreInsects,
         'recordWeather': recordWeather,
         'equalSort': equalSort,
         'equalSortAsc': equalSortAsc,
@@ -673,9 +760,15 @@ class Settings extends ChangeNotifier {
         'nativeHeadingInk': nativeHeadingInk,
         'nativeHoverInfo': nativeHoverInfo,
         'nativeAllNameTickets': nativeAllNameTickets,
+        'sonographLimitPerSpecies': sonographLimitPerSpecies,
         'nativeShowLatestDetection': nativeShowLatestDetection,
         'nativeBottomTicket': nativeBottomTicket,
         'verticalSourcePill': verticalSourcePill,
+        'indexCountMarker': indexCountMarker,
+        'autoShowSummary': autoShowSummary,
+        'menuLatestBirdSource': menuLatestBirdSource,
+        'humanVoicePrivacy': humanVoicePrivacy,
+        'starredSpecies': starredSpecies.toList()..sort(),
         'mapBirds': mapBirds,
         'mapExtras': mapExtras,
         'mapPassedAbout': mapPassedAbout,
@@ -754,6 +847,9 @@ class Settings extends ChangeNotifier {
       if (remote['codexServerUrl'] is String) {
         codexServerUrl = (remote['codexServerUrl'] as String).trim();
       }
+      if (remote['verifierName'] is String) {
+        verifierName = (remote['verifierName'] as String).trim();
+      }
       repeatSeconds = (remote['repeatSeconds'] as num?)?.toDouble() ?? repeatSeconds;
       notifyNewSpecies = (remote['notifyNewSpecies'] as bool?) ?? notifyNewSpecies;
       final ignored = remote['ignoredSpecies'];
@@ -763,10 +859,14 @@ class Settings extends ChangeNotifier {
             if (x.trim().isNotEmpty) x.trim(),
         ];
       }
+      ignoreMammals = (remote['ignoreMammals'] as bool?) ?? ignoreMammals;
+      ignoreAmphibians = (remote['ignoreAmphibians'] as bool?) ?? ignoreAmphibians;
+      ignoreInsects = (remote['ignoreInsects'] as bool?) ?? ignoreInsects;
       recordWeather = (remote['recordWeather'] as bool?) ?? recordWeather;
       final rawSort = remote['equalSort'] as String?;
       if (const [
         'calls',
+        'visits',
         'recent',
         'active',
         'name',
@@ -807,9 +907,26 @@ class Settings extends ChangeNotifier {
       nativeHeadingInk = (remote['nativeHeadingInk'] as bool?) ?? nativeHeadingInk;
       nativeHoverInfo = (remote['nativeHoverInfo'] as bool?) ?? nativeHoverInfo;
       nativeAllNameTickets = (remote['nativeAllNameTickets'] as bool?) ?? nativeAllNameTickets;
+      sonographLimitPerSpecies =
+          (remote['sonographLimitPerSpecies'] as bool?) ?? sonographLimitPerSpecies;
       nativeShowLatestDetection = (remote['nativeShowLatestDetection'] as bool?) ?? nativeShowLatestDetection;
       nativeBottomTicket = (remote['nativeBottomTicket'] as bool?) ?? nativeBottomTicket;
       verticalSourcePill = (remote['verticalSourcePill'] as bool?) ?? verticalSourcePill;
+      if (remote['indexCountMarker'] is num) {
+        indexCountMarker = (remote['indexCountMarker'] as num).toInt().clamp(0, 10);
+      }
+      autoShowSummary = (remote['autoShowSummary'] as bool?) ?? autoShowSummary;
+      if (const ['blend', 'local', 'remote'].contains(remote['menuLatestBirdSource'])) {
+        menuLatestBirdSource = remote['menuLatestBirdSource'] as String;
+      }
+      humanVoicePrivacy = (remote['humanVoicePrivacy'] as bool?) ?? humanVoicePrivacy;
+      final rawStarred = remote['starredSpecies'];
+      if (rawStarred is List) {
+        starredSpecies = {
+          for (final x in rawStarred.whereType<String>())
+            if (x.trim().isNotEmpty) x.trim(),
+        };
+      }
       if (remote['mapBirds'] == 'all' || remote['mapBirds'] == 'first') {
         mapBirds = remote['mapBirds'] as String;
       }
@@ -905,7 +1022,7 @@ class PlateMode {
 const plateModes = <PlateMode>[
   PlateMode('time', 'Recent ramblings', sizeBy: 'time'),                           // a (default): Most recent -> Map
   PlateMode('spotlight', 'Latest & most heard'),                                   // b: Combined Latest + Most heard (after Map)
-  PlateMode('equal', 'No pecking order', sizeBy: 'equal'),                         // c: Equal size -> back to Most recent
+  PlateMode('equal', 'Finds', sizeBy: 'equal'),                                      // c: Equal size -> back to Most recent
 ];
 
 /// The view the app opens on until another is chosen: recent ramblings.
@@ -916,12 +1033,31 @@ String plateLetter(int n) => String.fromCharCode(0x60 + n);
 
 /// A remote station: a BirdNET-Go address, or a public BirdWeather station.
 class Station {
-  Station({required this.id, required this.name, this.birdnetUrl = '', this.birdweather = ''});
+  Station({
+    required this.id,
+    required this.name,
+    this.birdnetUrl = '',
+    this.birdweather = '',
+    this.dedupSources = true,
+    int dedupWindowSeconds = 12,
+    String weightingMode = 'activeMinutes',
+    int manualBatCap = 50,
+  })  : dedupWindowSeconds = dedupWindowSeconds.clamp(3, 60),
+        weightingMode = StationWeightingMode.fromKey(weightingMode).key,
+        manualBatCap = manualBatCap.clamp(1, 10000);
 
   /// Reads what someone typed or pasted: a BirdWeather station number (with
   /// or without a leading #) or page (app.birdweather.com/stations/1234),
   /// else a BirdNET-Go address.
-  factory Station.fromInput(String name, String input, {String? id}) {
+  factory Station.fromInput(
+    String name,
+    String input, {
+    String? id,
+    bool dedupSources = true,
+    int dedupWindowSeconds = 12,
+    String weightingMode = 'activeMinutes',
+    int manualBatCap = 50,
+  }) {
     final t = input.trim();
     final bw = RegExp(r'birdweather\.com/stations/#?(\d+)').firstMatch(t)?.group(1) ??
         RegExp(r'^#?\s*(\d+)$').firstMatch(t)?.group(1);
@@ -931,6 +1067,10 @@ class Station {
       name: name.trim().isNotEmpty ? name.trim() : kind,
       birdnetUrl: bw == null ? t : '',
       birdweather: bw ?? '',
+      dedupSources: dedupSources,
+      dedupWindowSeconds: dedupWindowSeconds,
+      weightingMode: weightingMode,
+      manualBatCap: manualBatCap,
     );
   }
 
@@ -941,12 +1081,50 @@ class Station {
         name: (j['name'] as String?) ?? 'Station',
         birdnetUrl: (j['birdnetUrl'] as String?) ?? '',
         birdweather: (j['birdweather'] as String?) ?? '',
+        dedupSources: (j['dedupSources'] as bool?) ?? true,
+        dedupWindowSeconds: ((j['dedupWindowSeconds'] as num?)?.toInt() ?? 12).clamp(3, 60),
+        weightingMode: StationWeightingMode.fromKey(j['weightingMode'] as String?).key,
+        manualBatCap: ((j['manualBatCap'] as num?)?.toInt() ?? 50).clamp(1, 10000),
       );
 
   final String id;
   final String name;
   final String birdnetUrl;
   final String birdweather;
+  final bool dedupSources;
+  final int dedupWindowSeconds;
+  final String weightingMode;
+  final int manualBatCap;
+
+  StationFilterConfig get filterConfig => StationFilterConfig(
+        dedupSources: dedupSources,
+        dedupWindowSeconds: dedupWindowSeconds,
+        weightingMode: StationWeightingMode.fromKey(weightingMode),
+        manualBatCap: manualBatCap,
+      );
+
+  String get filterSignature => filterConfig.signature;
+
+  Station copyWith({
+    String? id,
+    String? name,
+    String? birdnetUrl,
+    String? birdweather,
+    bool? dedupSources,
+    int? dedupWindowSeconds,
+    String? weightingMode,
+    int? manualBatCap,
+  }) =>
+      Station(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        birdnetUrl: birdnetUrl ?? this.birdnetUrl,
+        birdweather: birdweather ?? this.birdweather,
+        dedupSources: dedupSources ?? this.dedupSources,
+        dedupWindowSeconds: dedupWindowSeconds ?? this.dedupWindowSeconds,
+        weightingMode: weightingMode ?? this.weightingMode,
+        manualBatCap: manualBatCap ?? this.manualBatCap,
+      );
 
   bool get isBirdWeather => birdweather.replaceAll(RegExp(r'\D'), '').isNotEmpty;
 
@@ -961,5 +1139,9 @@ class Station {
         'name': name,
         if (birdnetUrl.isNotEmpty) 'birdnetUrl': birdnetUrl,
         if (birdweather.isNotEmpty) 'birdweather': birdweather,
+        if (!dedupSources) 'dedupSources': false,
+        if (dedupWindowSeconds != 12) 'dedupWindowSeconds': dedupWindowSeconds,
+        if (weightingMode != 'activeMinutes') 'weightingMode': weightingMode,
+        if (manualBatCap != 50) 'manualBatCap': manualBatCap,
       };
 }

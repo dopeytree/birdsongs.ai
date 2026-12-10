@@ -235,4 +235,50 @@ void main() {
     expect(store.forPlate('all', session: remoteSes).length, 2);
     expect(store.forPlate('all', session: mixedSes).length, 1);
   });
+
+  test('deleteSpeciesFromSession removes only that species from the target session', () async {
+    final store = await DetectionStore.open(root);
+    final ses1 = await store.startSession(at: DateTime(2026, 12, 5, 8, 0));
+    await store.add(
+      model: 'm',
+      sci: 'Turdus merula',
+      common: 'Blackbird',
+      confidence: 0.9,
+      at: DateTime(2026, 12, 5, 8, 5),
+      session: ses1,
+    );
+    await store.add(
+      model: 'm',
+      sci: 'Turdus merula',
+      common: 'Blackbird',
+      confidence: 0.88,
+      at: DateTime(2026, 12, 5, 8, 6),
+      session: ses1,
+    );
+    await store.add(
+      model: 'm',
+      sci: 'Erithacus rubecula',
+      common: 'Robin',
+      confidence: 0.92,
+      at: DateTime(2026, 12, 5, 8, 10),
+      session: ses1,
+    );
+    await store.endSession(ses1, at: DateTime(2026, 12, 5, 8, 20));
+
+    final ses2 = await store.startSession(at: DateTime(2026, 12, 6, 8, 0));
+    await store.add(
+      model: 'm',
+      sci: 'Turdus merula',
+      common: 'Blackbird',
+      confidence: 0.91,
+      at: DateTime(2026, 12, 6, 8, 2),
+      session: ses2,
+    );
+    await store.endSession(ses2, at: DateTime(2026, 12, 6, 8, 10));
+
+    final removed = await store.deleteSpeciesFromSession(ses1, 'Turdus merula');
+    expect(removed, 2);
+    expect(store.inSession(ses1).map((d) => d.sci), ['Erithacus rubecula']);
+    expect(store.inSession(ses2).map((d) => d.sci), ['Turdus merula']);
+  });
 }

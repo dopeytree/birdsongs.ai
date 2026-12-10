@@ -5,6 +5,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../engine/taxonomy_canonicalizer.dart';
 import '../settings.dart';
 import 'detection_store.dart';
 
@@ -91,6 +92,13 @@ class JournalStore extends ChangeNotifier {
 
   final File _file;
   final Map<String, JournalEntry> entries = {};
+
+  /// Canonical scientific names that have already triggered a "first-ever"
+  /// lifer discovery notification on this device (or via sync). Kept separate
+  /// from [entries] so taxonomy renames or re-syncs never fire duplicate lifer
+  /// alerts.
+  final Set<String> alertedSpecies = {};
+
   Future<void> _saving = Future.value();
   bool applyingRemoteSync = false;
 
@@ -108,23 +116,93 @@ class JournalStore extends ChangeNotifier {
       final decoded = jsonDecode(await _file.readAsString());
       if (decoded is! Map) return;
       entries.clear();
+      alertedSpecies.clear();
+      var migrated = false;
       for (final raw in (decoded['entries'] as List? ?? const [])) {
         if (raw is! Map) continue;
         try {
           final entry = JournalEntry.fromJson(Map<String, dynamic>.from(raw));
           if (entry != null) {
-            entries[entry.sci] = entry;
+            final canon = TaxonomyCanonicalizer.canonical(entry.sci);
+            if (canon != entry.sci) migrated = true;
+            _mergeEntryInto(canon, entry);
+            alertedSpecies.add(canon);
           }
         } catch (e) {
           debugPrint('journal entry read: $e');
         }
       }
+      for (final raw in (decoded['alertedSpecies'] as List? ?? const [])) {
+        if (raw is String && raw.trim().isNotEmpty) {
+          final canon = TaxonomyCanonicalizer.canonical(raw);
+          if (canon != raw) migrated = true;
+          alertedSpecies.add(canon);
+        }
+      }
+      if (migrated) _persist();
     } catch (e) {
       debugPrint('journal read: $e');
     }
   }
 
-  JournalEntry? of(String sci) => entries[sci.trim()];
+  /// Merges [incoming] into [entries] under its canonical scientific name
+  /// [canon], preserving earliest discovery, latest sighting, highest count,
+  /// and non-null metadata.
+  void _mergeEntryInto(String canon, JournalEntry incoming) {
+    final existing = entries[canon];
+    if (existing == null) {
+      entries[canon] = incoming.sci == canon
+          ? incoming
+          : JournalEntry(
+              sci: canon,
+              common: incoming.common,
+              firstSeenAt: incoming.firstSeenAt,
+              lastSeenAt: incoming.lastSeenAt,
+              count: incoming.count,
+              firstSessionUuid: incoming.firstSessionUuid,
+              lat: incoming.lat,
+              lon: incoming.lon,
+              placeName: incoming.placeName,
+              confidence: incoming.confidence,
+              updatedAt: incoming.updatedAt,
+            );
+      return;
+    }
+    if ((existing.common.isEmpty || existing.common == existing.sci) &&
+        incoming.common.isNotEmpty &&
+        incoming.common != existing.sci) {
+      existing.common = incoming.common;
+    }
+    if (incoming.firstSeenAt.isBefore(existing.firstSeenAt)) {
+      existing.firstSeenAt = incoming.firstSeenAt;
+      if (incoming.firstSessionUuid != null && incoming.firstSessionUuid!.isNotEmpty) {
+        existing.firstSessionUuid = incoming.firstSessionUuid;
+      }
+      if (incoming.lat != null) existing.lat = incoming.lat;
+      if (incoming.lon != null) existing.lon = incoming.lon;
+      if (incoming.placeName != null && incoming.placeName!.isNotEmpty) {
+        existing.placeName = incoming.placeName;
+      }
+      if (incoming.confidence != null) existing.confidence = incoming.confidence;
+    } else {
+      existing.firstSessionUuid ??= incoming.firstSessionUuid;
+      existing.lat ??= incoming.lat;
+      existing.lon ??= incoming.lon;
+      if ((existing.placeName == null || existing.placeName!.isEmpty) &&
+          incoming.placeName != null &&
+          incoming.placeName!.isNotEmpty) {
+        existing.placeName = incoming.placeName;
+      }
+      existing.confidence ??= incoming.confidence;
+    }
+    if (incoming.lastSeenAt.isAfter(existing.lastSeenAt)) {
+      existing.lastSeenAt = incoming.lastSeenAt;
+    }
+    existing.count = math.max(existing.count, incoming.count);
+    existing.updatedAt = math.max(existing.updatedAt, incoming.updatedAt);
+  }
+
+  JournalEntry? of(String sci) => entries[TaxonomyCanonicalizer.canonical(sci)];
 
   /// Number of unique lifetime species excluding any currently ignored labels.
   int activeCount(Settings settings) {
@@ -147,14 +225,29 @@ class JournalStore extends ChangeNotifier {
 
   /// Silent backfill and reconciliation from recorded local detections.
   /// Never triggers new-species notifications.
-  void syncFromDetections(DetectionStore store, Settings settings) {
+  ///
+  /// Detections marked `reviewStatus == 'wrong'` are excluded. When
+  /// [reconcileLocal] is true (e.g. after marking a detection wrong or
+  /// deleting a session), any entry whose detections were all removed or
+  /// marked wrong on this device is also pruned from [entries] and
+  /// [alertedSpecies] so false positives never linger in Field Notes.
+  void syncFromDetections(
+    DetectionStore store,
+    Settings settings, {
+    bool reconcileLocal = false,
+  }) {
     final grouped = <String, _DetectionSummary>{};
+    final wrongOnlySpecies = <String>{};
     final sessionsByUuid = <String, Session>{
       for (final s in store.sessions) s.uuid: s,
     };
     for (final d in store.all) {
-      final sci = d.sci.trim();
+      final sci = TaxonomyCanonicalizer.canonical(d.sci);
       if (sci.isEmpty || settings.isIgnoredSpecies(d.common, sci)) continue;
+      if (d.reviewStatus == 'wrong') {
+        wrongOnlySpecies.add(sci);
+        continue;
+      }
       final common = d.common.trim();
       final ses = (d.sessionUuid != null ? sessionsByUuid[d.sessionUuid] : null) ?? store.sessionOf(d);
       final place = ses?.placeName?.trim();
@@ -204,6 +297,7 @@ class JournalStore extends ChangeNotifier {
     var changed = false;
 
     for (final g in grouped.values) {
+      alertedSpecies.add(g.sci);
       final cur = entries[g.sci];
       if (cur == null) {
         entries[g.sci] = JournalEntry(
@@ -268,7 +362,7 @@ class JournalStore extends ChangeNotifier {
           cur.lastSeenAt = g.lastSeenAt;
           entryChanged = true;
         }
-        if (g.count > cur.count) {
+        if (reconcileLocal ? g.count != cur.count : g.count > cur.count) {
           cur.count = g.count;
           entryChanged = true;
         }
@@ -279,6 +373,25 @@ class JournalStore extends ChangeNotifier {
       }
     }
 
+    if (reconcileLocal) {
+      final toRemove = <String>[];
+      for (final e in entries.values) {
+        if (grouped.containsKey(e.sci)) continue;
+        // Remove if all local detections of this species were marked wrong,
+        // or if its originating session lost all detections of it / was deleted.
+        final wasWrong = wrongOnlySpecies.contains(e.sci);
+        final hasSessionRef = e.firstSessionUuid != null && e.firstSessionUuid!.isNotEmpty;
+        if (wasWrong || hasSessionRef) {
+          toRemove.add(e.sci);
+        }
+      }
+      for (final sci in toRemove) {
+        entries.remove(sci);
+        alertedSpecies.remove(sci);
+        changed = true;
+      }
+    }
+
     if (!changed || jsonEncode(toSyncJson()) == before) return;
     _persist();
     notifyListeners();
@@ -286,19 +399,25 @@ class JournalStore extends ChangeNotifier {
 
   /// Records a live detection during listening. Returns the newly created
   /// [JournalEntry] if this is the first time the species has ever been
-  /// recorded, or `null` if the species was already in the journal (or ignored).
+  /// recorded (and not previously alerted under any synonym), or `null` if
+  /// already known, ignored, or marked wrong.
   JournalEntry? recordLiveDetection(
     Detection d, {
     required Settings settings,
     String? placeName,
   }) {
-    final sci = d.sci.trim();
-    if (sci.isEmpty || settings.isIgnoredSpecies(d.common, sci)) return null;
+    final sci = TaxonomyCanonicalizer.canonical(d.sci);
+    if (sci.isEmpty ||
+        d.reviewStatus == 'wrong' ||
+        settings.isIgnoredSpecies(d.common, sci)) {
+      return null;
+    }
 
     final common = d.common.trim().isEmpty ? sci : d.common.trim();
     final place = placeName?.trim();
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final existing = entries[sci];
+    final wasAlreadyAlerted = alertedSpecies.contains(sci);
 
     if (existing == null) {
       final created = JournalEntry(
@@ -315,11 +434,13 @@ class JournalStore extends ChangeNotifier {
         updatedAt: nowMs,
       );
       entries[sci] = created;
+      alertedSpecies.add(sci);
       _persist();
       notifyListeners();
-      return created;
+      return wasAlreadyAlerted ? null : created;
     }
 
+    alertedSpecies.add(sci);
     if ((existing.common.isEmpty || existing.common == existing.sci) &&
         common.isNotEmpty &&
         common != existing.sci) {
@@ -349,9 +470,11 @@ class JournalStore extends ChangeNotifier {
 
   Map<String, dynamic> toSyncJson() {
     final sorted = entries.values.toList()..sort((a, b) => a.sci.compareTo(b.sci));
+    final alerted = alertedSpecies.toList()..sort();
     return {
       'version': 1,
       'entries': [for (final e in sorted) e.toJson()],
+      if (alerted.isNotEmpty) 'alertedSpecies': alerted,
     };
   }
 
@@ -364,40 +487,13 @@ class JournalStore extends ChangeNotifier {
       if (raw is! Map) continue;
       final r = JournalEntry.fromJson(Map<String, dynamic>.from(raw));
       if (r == null) continue;
-      final l = entries[r.sci];
-      if (l == null) {
-        entries[r.sci] = r;
-      } else {
-        if ((l.common.isEmpty || l.common == l.sci) && r.common.isNotEmpty && r.common != l.sci) {
-          l.common = r.common;
-        }
-        if (r.firstSeenAt.isBefore(l.firstSeenAt)) {
-          l.firstSeenAt = r.firstSeenAt;
-          if (r.firstSessionUuid != null && r.firstSessionUuid!.isNotEmpty) {
-            l.firstSessionUuid = r.firstSessionUuid;
-          }
-          if (r.lat != null) l.lat = r.lat;
-          if (r.lon != null) l.lon = r.lon;
-          if (r.placeName != null && r.placeName!.isNotEmpty) {
-            l.placeName = r.placeName;
-          }
-          if (r.confidence != null) l.confidence = r.confidence;
-        } else {
-          l.firstSessionUuid ??= r.firstSessionUuid;
-          l.lat ??= r.lat;
-          l.lon ??= r.lon;
-          if ((l.placeName == null || l.placeName!.isEmpty) &&
-              r.placeName != null &&
-              r.placeName!.isNotEmpty) {
-            l.placeName = r.placeName;
-          }
-          l.confidence ??= r.confidence;
-        }
-        if (r.lastSeenAt.isAfter(l.lastSeenAt)) {
-          l.lastSeenAt = r.lastSeenAt;
-        }
-        l.count = math.max(l.count, r.count);
-        l.updatedAt = math.max(l.updatedAt, r.updatedAt);
+      final canon = TaxonomyCanonicalizer.canonical(r.sci);
+      _mergeEntryInto(canon, r);
+      alertedSpecies.add(canon);
+    }
+    for (final raw in (remote['alertedSpecies'] as List? ?? const [])) {
+      if (raw is String && raw.trim().isNotEmpty) {
+        alertedSpecies.add(TaxonomyCanonicalizer.canonical(raw));
       }
     }
     final after = jsonEncode(toSyncJson());

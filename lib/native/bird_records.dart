@@ -71,25 +71,25 @@ class BirdRecords {
     final nowM = currentMonth ?? DateTime.now().month;
     return switch (season) {
       RangeSeason.allYear => [
-          (url: tiles(key), tintArgb: 0x00000000, opacity: 0.72),
+          (url: tiles(key), tintArgb: 0xFF2A241C, opacity: 0.72),
         ],
       RangeSeason.thisMonth => [
-          (url: tiles(key, months: [nowM], style: 'purpleHeat.point'), tintArgb: 0xFF8C3B2A, opacity: 0.78),
+          (url: tiles(key, months: [nowM], style: 'purpleHeat.point'), tintArgb: 0xFF2A241C, opacity: 0.80),
         ],
       RangeSeason.breeding => [
-          (url: tiles(key, months: const [5, 6, 7], style: 'fire.point'), tintArgb: 0xFFB8452A, opacity: 0.74),
+          (url: tiles(key, months: const [5, 6, 7], style: 'fire.point'), tintArgb: 0xFF2A241C, opacity: 0.78),
         ],
       RangeSeason.migration => [
-          (url: tiles(key, months: const [3, 4, 9, 10], style: 'orange.marker'), tintArgb: 0xFFC58B2B, opacity: 0.68),
+          (url: tiles(key, months: const [3, 4, 9, 10], style: 'orange.marker'), tintArgb: 0xFF6B655D, opacity: 0.68),
         ],
       RangeSeason.winter => [
-          (url: tiles(key, months: const [12, 1, 2], style: 'blue.marker'), tintArgb: 0xFF3A6082, opacity: 0.72),
+          (url: tiles(key, months: const [12, 1, 2], style: 'blue.marker'), tintArgb: 0xFF45403A, opacity: 0.72),
         ],
       RangeSeason.seasonal => [
-          // Migration (ochre/amber) underneath, Winter (slate blue), Breeding (terracotta/madder) on top
-          (url: tiles(key, months: const [3, 4, 9, 10]), tintArgb: 0xFFC58B2B, opacity: 0.42),
-          (url: tiles(key, months: const [12, 1, 2]), tintArgb: 0xFF3A6082, opacity: 0.50),
-          (url: tiles(key, months: const [5, 6, 7]), tintArgb: 0xFFB8452A, opacity: 0.54),
+          // Monochrome engraved shading: warm grey Migration, slate-charcoal Winter, deep ink Breeding
+          (url: tiles(key, months: const [3, 4, 9, 10]), tintArgb: 0xFF7B746B, opacity: 0.48),
+          (url: tiles(key, months: const [12, 1, 2]), tintArgb: 0xFF4F4A42, opacity: 0.56),
+          (url: tiles(key, months: const [5, 6, 7]), tintArgb: 0xFF2A241C, opacity: 0.64),
         ],
     };
   }

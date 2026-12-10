@@ -4,6 +4,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../app_state.dart';
 import '../main.dart' show paper, rule;
+import '../native/plate_library.dart' show PlateArt;
 import 'paper_surface.dart';
 import 'plate_buttons.dart';
 import 'settings_screen.dart';
@@ -23,7 +24,20 @@ class SettingsButton extends StatelessWidget {
     this.onOpenSonograph,
     this.onOpenJournal,
     this.onOpenCodex,
+    this.onOpenSpotlight,
+    this.onOpenGallery,
     this.onOpenBestSession,
+    this.onOpenSummary,
+    this.onOpenFilters,
+    this.filtersActive = false,
+    this.labelsOn = false,
+    this.onToggleLabels,
+    this.onOpenWeather,
+    this.onStartBirdWatch,
+    this.watchRemaining,
+    this.latestBird,
+    this.loadLatestArt,
+    this.onOpenLatestBird,
   });
 
   final AppState app;
@@ -35,7 +49,20 @@ class SettingsButton extends StatelessWidget {
   final VoidCallback? onOpenSonograph;
   final VoidCallback? onOpenJournal;
   final VoidCallback? onOpenCodex;
+  final VoidCallback? onOpenSpotlight;
+  final VoidCallback? onOpenGallery;
   final VoidCallback? onOpenBestSession;
+  final VoidCallback? onOpenSummary;
+  final VoidCallback? onOpenFilters;
+  final bool filtersActive;
+  final bool labelsOn;
+  final VoidCallback? onToggleLabels;
+  final VoidCallback? onOpenWeather;
+  final VoidCallback? onStartBirdWatch;
+  final Duration? watchRemaining;
+  final ({String sci, String common, PlateArt? art})? latestBird;
+  final Future<PlateArt?> Function(String sci, String common)? loadLatestArt;
+  final VoidCallback? onOpenLatestBird;
 
   void _open(BuildContext context) {
     Navigator.of(context).push(PageRouteBuilder<void>(
@@ -46,7 +73,7 @@ class SettingsButton extends StatelessWidget {
       transitionDuration: const Duration(milliseconds: 240),
       reverseTransitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (context, _, __) {
-        final wide = MediaQuery.sizeOf(context).width >= 820;
+        final wide = MediaQuery.sizeOf(context).width > 460;
         final sheet = CallbackShortcuts(
           bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(context).maybePop()},
           child: Focus(
@@ -59,7 +86,20 @@ class SettingsButton extends StatelessWidget {
               onOpenSonograph: onOpenSonograph,
               onOpenJournal: onOpenJournal,
               onOpenCodex: onOpenCodex,
+              onOpenSpotlight: onOpenSpotlight,
+              onOpenGallery: onOpenGallery,
               onOpenBestSession: onOpenBestSession,
+              onOpenSummary: onOpenSummary,
+              onOpenFilters: onOpenFilters,
+              filtersActive: filtersActive,
+              labelsOn: labelsOn,
+              onToggleLabels: onToggleLabels,
+              onOpenWeather: onOpenWeather,
+              onStartBirdWatch: onStartBirdWatch,
+              watchRemaining: watchRemaining,
+              latestBird: latestBird,
+              loadLatestArt: loadLatestArt,
+              onOpenLatestBird: onOpenLatestBird,
             ),
           ),
         );
@@ -67,7 +107,7 @@ class SettingsButton extends StatelessWidget {
         return Align(
           alignment: Alignment.centerRight,
           child: Container(
-            width: 420,
+            width: 393,
             decoration: const BoxDecoration(
               color: paper,
               border: Border(left: BorderSide(color: rule)),

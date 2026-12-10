@@ -176,7 +176,7 @@ void main() {
 
   test('SpeciesNotifier formats exact message, respects toggle, and deduplicates per session', () async {
     final settings = await Settings.load(root);
-    final delivered = <({String title, String body, String? id})>[];
+    final delivered = <({String title, String body, String? id, String? sci})>[];
     var permissionCalls = 0;
 
     final notifier = SpeciesNotifier(
@@ -185,8 +185,8 @@ void main() {
         permissionCalls++;
         return true;
       },
-      deliver: ({required String title, required String body, String? id}) async {
-        delivered.add((title: title, body: body, id: id));
+      deliver: ({required String title, required String body, String? id, String? sci}) async {
+        delivered.add((title: title, body: body, id: id, sci: sci));
         return true;
       },
     );
@@ -202,6 +202,7 @@ void main() {
     expect(delivered, hasLength(1));
     expect(delivered.single.title, 'Birdsongs.ai');
     expect(delivered.single.body, 'Aye lovely a Northern Cardinal! ❤️‍🔥');
+    expect(delivered.single.sci, 'Cardinalis cardinalis');
 
     // Duplicate notification for same species in one session is suppressed.
     expect(
