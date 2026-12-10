@@ -269,7 +269,7 @@ class SpeciesSortBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final visibleOptions = [
       for (final o in speciesSortOptions)
-        if ((o.key != 'likely' || (scopeOptions.isNotEmpty && showLikely) || sortKey == 'likely') &&
+        if ((o.key != 'likely' || showLikely || sortKey == 'likely') &&
             (countBy == null ||
                 (countBy == 'visits' && o.key != 'calls') ||
                 (countBy == 'calls' && o.key != 'visits')))
@@ -398,13 +398,14 @@ class SpeciesSortBar extends StatelessWidget {
       for (final t in availableTags)
         if (t.id == 'bocc_red' || t.id == 'bocc_amber') t,
     ];
+    final scopeIds = {for (final s in scopeOptions) s.id};
     final contextTags = [
       for (final t in availableTags)
         if (t.isContext &&
             t.id != 'bocc_red' &&
             t.id != 'bocc_amber' &&
-            t.id != 'likely' &&
-            t.id != 'heard')
+            !(t.id == 'likely' && scopeIds.contains('likely')) &&
+            !(t.id == 'heard' && scopeIds.contains('heard')))
           t,
     ];
     final groupTags = [

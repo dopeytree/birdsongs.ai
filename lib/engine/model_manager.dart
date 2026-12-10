@@ -83,6 +83,41 @@ class ModelManager extends ChangeNotifier {
     return _download(f, onProgress ?? (_) {}, sha256hex: sha256);
   }
 
+  String _fileKey(ModelFile f) => 'file:${f.name}';
+
+  bool isDownloadingFile(ModelFile f) => progress.containsKey(_fileKey(f));
+
+  double? fileProgress(ModelFile f) => progress[_fileKey(f)];
+
+  String? fileError(ModelFile f) => errors[_fileKey(f)];
+
+  /// Downloads a standalone auxiliary model file (e.g. Silero VAD), guarding
+  /// against concurrent downloads across screens and notifying listeners.
+  Future<bool> installFile(ModelFile f, {String? sha256}) async {
+    final key = _fileKey(f);
+    if (progress.containsKey(key)) return false;
+    errors.remove(key);
+    progress[key] = 0;
+    notifyListeners();
+    try {
+      await _download(
+        f,
+        (got) {
+          progress[key] = f.bytes > 0 ? (got / f.bytes).clamp(0.0, 1.0).toDouble() : 0.0;
+          notifyListeners();
+        },
+        sha256hex: sha256,
+      );
+      return true;
+    } catch (e) {
+      errors[key] = e.toString();
+      return false;
+    } finally {
+      progress.remove(key);
+      notifyListeners();
+    }
+  }
+
   /// Removes files a newer build has replaced. Never touches [sharedNames],
   /// nor any name in [keep] (still used by an installed model).
   Future<void> deleteReplaced(Iterable<ModelFile> files, {required Set<String> keep}) async {

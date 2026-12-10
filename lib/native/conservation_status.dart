@@ -79,7 +79,6 @@ const Set<String> ukBocc5Red = {
   'Turdus pilaris', // Fieldfare
   'Cuculus canorus', // Cuckoo
   'Alauda arvensis', // Skylark
-  'Lullula arborea', // Woodlark
   'Linaria cannabina', // Linnet
   'Linaria flavirostris', // Twite
   'Emberiza citrinella', // Yellowhammer
@@ -92,7 +91,6 @@ const Set<String> ukBocc5Red = {
   'Lagopus muta', // Ptarmigan (2021)
   'Crex crex', // Corncrake
   'Muscicapa striata', // Spotted Flycatcher
-  'Ficedula hypoleuca', // Pied Flycatcher
   'Luscinia megarhynchos', // Nightingale
   'Phylloscopus sibilatrix', // Wood Warbler
   'Locustella naevia', // Grasshopper Warbler
@@ -116,6 +114,7 @@ const Set<String> ukBocc5Red = {
   'Calidris maritima', // Purple Sandpiper (2021)
   'Calidris pugnax', // Ruff
   'Charadrius morinellus', // Dotterel
+  'Charadrius hiaticula', // Ringed Plover
   'Phalaropus lobatus', // Red-necked Phalarope
   'Circus cyaneus', // Hen Harrier
   'Circus pygargus', // Montagu's Harrier (2021)
@@ -160,6 +159,7 @@ const Set<String> ukBocc5Amber = {
   'Columba oenas', // Stock Dove
   'Corvus frugilegus', // Rook
   'Anthus pratensis', // Meadow Pipit
+  'Ficedula hypoleuca', // Pied Flycatcher (BoCC5: Red -> Amber)
   'Phylloscopus trochilus', // Willow Warbler
   'Curruca communis', // Common Whitethroat
   'Curruca undata', // Dartford Warbler
@@ -179,7 +179,6 @@ const Set<String> ukBocc5Amber = {
   'Spatula clypeata', // Shoveler
   'Tadorna tadorna', // Shelduck
   'Cygnus cygnus', // Whooper Swan
-  'Alcedo atthis', // Kingfisher
   'Caprimulgus europaeus', // Nightjar
   'Coturnix coturnix', // Quail
   'Haematopus ostralegus', // Oystercatcher
@@ -187,7 +186,6 @@ const Set<String> ukBocc5Amber = {
   'Gallinago gallinago', // Snipe
   'Actitis hypoleucos', // Common Sandpiper
   'Pluvialis apricaria', // Golden Plover
-  'Charadrius hiaticula', // Ringed Plover
   'Recurvirostra avosetta', // Avocet
   'Burhinus oedicnemus', // Stone-curlew
   'Chroicocephalus ridibundus', // Black-headed Gull
@@ -204,6 +202,7 @@ const Set<String> ukBocc5Amber = {
   'Pandion haliaetus', // Osprey
   'Haliaeetus albicilla', // White-tailed Eagle (BoCC5: Red -> Amber)
   'Botaurus stellaris', // Bittern
+  'Ixobrychus minutus', // Little Bittern (BoCC5: Amber)
 };
 
 /// Wildlife and Countryside Act 1981 Schedule 1 (Part I) specially protected birds.

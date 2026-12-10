@@ -59,7 +59,7 @@ class SettingsButton extends StatelessWidget {
   final VoidCallback? onToggleLabels;
   final VoidCallback? onOpenWeather;
   final VoidCallback? onStartBirdWatch;
-  final Duration? watchRemaining;
+  final Duration? Function()? watchRemaining;
   final ({String sci, String common, PlateArt? art})? latestBird;
   final Future<PlateArt?> Function(String sci, String common)? loadLatestArt;
   final VoidCallback? onOpenLatestBird;

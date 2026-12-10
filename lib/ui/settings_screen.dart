@@ -86,7 +86,7 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback? onToggleLabels;
   final VoidCallback? onOpenWeather;
   final VoidCallback? onStartBirdWatch;
-  final Duration? watchRemaining;
+  final Duration? Function()? watchRemaining;
   final ({String sci, String common, PlateArt? art})? latestBird;
   final Future<PlateArt?> Function(String sci, String common)? loadLatestArt;
   final VoidCallback? onOpenLatestBird;
@@ -110,9 +110,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _codexSyncNote;
   late bool _labelsOn;
   PlateArt? _latestArt;
-  bool _vadDownloading = false;
-  double? _vadDownloadProgress;
-  String? _vadDownloadError;
+  Timer? _watchTick;
+
+  bool get _vadDownloading => app.models.isDownloadingFile(sileroVadModel);
+  double? get _vadDownloadProgress => app.models.fileProgress(sileroVadModel);
+  String? get _vadDownloadError => app.models.fileError(sileroVadModel);
 
   AppState get app => widget.app;
   Settings get s => app.settings;
@@ -123,6 +125,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _labelsOn = widget.labelsOn;
     _latestArt = widget.latestBird?.art;
     _loadLatestBirdArt();
+    if (widget.watchRemaining != null) {
+      _watchTick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    }
     _lat = TextEditingController(text: s.latitude?.toString() ?? '');
     _lon = TextEditingController(text: s.longitude?.toString() ?? '');
     _codexUrl = TextEditingController(text: s.codexServerUrl);
@@ -141,6 +148,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
+    _watchTick?.cancel();
     _lat.dispose();
     _lon.dispose();
     _codexUrl.dispose();
@@ -341,10 +349,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             builder: (context, _) {
               final listen = s.mode == AppMode.listen;
               final best = _bestLocalSession();
+              final hideLatestForKeyboard =
+                  _settingsOpen && (MediaQuery.viewInsetsOf(context).bottom > 0 || constraints.maxHeight < 420);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (widget.latestBird != null)
+                  if (widget.latestBird != null && !hideLatestForKeyboard)
                     _latestBirdCard(
                       context,
                       side,
@@ -694,17 +704,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
             widget.onOpenWeather!();
           },
         ),
-      if (widget.onStartBirdWatch != null)
-        tile(
-          icon: Symbols.self_improvement,
-          iconColor: widget.watchRemaining != null ? heartRed : ink,
-          badge: widget.watchRemaining != null ? '${math.max(1, widget.watchRemaining!.inMinutes)}m' : null,
-          label: 'Hour',
-          onTap: () {
-            Navigator.of(context).pop();
-            widget.onStartBirdWatch!();
-          },
-        ),
+      if (widget.onStartBirdWatch != null) ...[
+        () {
+          final rem = widget.watchRemaining?.call();
+          return tile(
+            icon: Symbols.self_improvement,
+            iconColor: rem != null ? heartRed : ink,
+            badge: rem != null ? '${math.max(1, rem.inMinutes)}m' : null,
+            label: 'Hour',
+            onTap: () {
+              Navigator.of(context).pop();
+              widget.onStartBirdWatch!();
+            },
+          );
+        }(),
+      ],
       if (widget.onOpenCodex != null)
         tile(
           icon: Symbols.menu_book,
@@ -1272,34 +1286,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _downloadVad() {
     if (_vadDownloading) return;
-    setState(() {
-      _vadDownloading = true;
-      _vadDownloadProgress = 0;
-      _vadDownloadError = null;
-    });
     unawaited(
-      app.models
-          .downloadFile(
-            sileroVadModel,
-            onProgress: (got) {
-              if (!mounted) return;
-              setState(() {
-                _vadDownloadProgress = sileroVadModel.bytes > 0
-                    ? (got / sileroVadModel.bytes).clamp(0.0, 1.0).toDouble()
-                    : null;
-              });
-            },
-          )
-          .then((_) => app.engine.syncVadState())
-          .catchError((Object e) {
-        if (mounted) setState(() => _vadDownloadError = e.toString());
-      }).whenComplete(() {
-        if (mounted) {
-          setState(() {
-            _vadDownloading = false;
-            _vadDownloadProgress = null;
-          });
-        }
+      app.models.installFile(sileroVadModel).then((ok) {
+        if (ok) return app.engine.syncVadState();
       }),
     );
   }

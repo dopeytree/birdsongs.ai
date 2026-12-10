@@ -227,12 +227,24 @@ void main() {
     );
     await store.endSession(mixedSes, at: t1.add(const Duration(seconds: 30)));
 
+    // Remote session with a manual sighting still keeps other model detections visible when
+    // the active plateModel was not used in that session.
+    await store.add(
+      model: 'manual',
+      sci: 'Pica pica',
+      common: 'Eurasian Magpie',
+      confidence: 1.0,
+      at: t0.add(const Duration(seconds: 40)),
+      source: 'manual',
+      session: remoteSes,
+    );
+
     // Current device's plateModel is bnl-v3-10k: remoteSes falls back to its own detections;
     // mixedSes strictly filters to bnl-v3-10k (returning empty).
-    expect(store.forPlate('bnl-v3-10k', session: remoteSes).length, 2);
+    expect(store.forPlate('bnl-v3-10k', session: remoteSes).length, 3);
     expect(store.forPlate('bnl-v3-10k', session: mixedSes), isEmpty);
-    expect(store.forPlate('bnl-v3-10k').map((d) => d.sci).toList(), ['Tyto alba', 'Tyto alba']);
-    expect(store.forPlate('all', session: remoteSes).length, 2);
+    expect(store.forPlate('bnl-v3-10k').map((d) => d.sci).toList(), ['Tyto alba', 'Tyto alba', 'Pica pica']);
+    expect(store.forPlate('all', session: remoteSes).length, 3);
     expect(store.forPlate('all', session: mixedSes).length, 1);
   });
 

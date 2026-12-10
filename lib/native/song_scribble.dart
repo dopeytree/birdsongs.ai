@@ -7,7 +7,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../engine/listen_engine.dart';
 import '../engine/scribble_trace.dart';
-import '../main.dart' show ink, sepia, serif;
+import '../main.dart' show ink, paper, rule, sepia, serif;
 import '../ui/paper_surface.dart';
 import 'sonograph_grid.dart' show SonographPalette;
 
@@ -214,7 +214,7 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
         );
       }
       final name = _name;
-      const labelExtra = 18.0;
+      final labelExtra = widget.useTicket ? 30.0 : 18.0;
       var gap = 0.0;
       if (name != null && _open > 0) {
         if (name != _measured || w != _measuredAt) {
@@ -303,15 +303,30 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
                       cursor: widget.onTapLatest != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
                       child: ConstrainedBox(
                         constraints: BoxConstraints(maxWidth: math.max(0, w - 48)),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: nameStyle,
-                          ),
-                        ),
+                        child: widget.useTicket
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: paper,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: rule),
+                                ),
+                                child: Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: nameStyle,
+                                ),
+                              )
+                            : Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                child: Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: nameStyle,
+                                ),
+                              ),
                       ),
                     ),
                   ),

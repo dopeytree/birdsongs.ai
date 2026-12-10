@@ -107,14 +107,18 @@ class _DateRangeDialogState extends State<DateRangeDialog> {
   bool get _canNextMonth =>
       DateTime(_month.year, _month.month, 1).isBefore(DateTime(_last.year, _last.month, 1));
 
-  int get _dayCount => _end.difference(_start).inDays + 1;
+  int get _dayCount =>
+      DateTime.utc(_end.year, _end.month, _end.day)
+          .difference(DateTime.utc(_start.year, _start.month, _start.day))
+          .inDays +
+      1;
 
   List<({String label, DateTime start, DateTime end})> _presets() {
     final anchor = _last;
     final candidates = <({String label, DateTime start, DateTime end})>[
-      (label: 'Last 7 days', start: anchor.subtract(const Duration(days: 6)), end: anchor),
-      (label: 'Last 14 days', start: anchor.subtract(const Duration(days: 13)), end: anchor),
-      (label: 'Last 30 days', start: anchor.subtract(const Duration(days: 29)), end: anchor),
+      (label: 'Last 7 days', start: DateTime(anchor.year, anchor.month, anchor.day - 6), end: anchor),
+      (label: 'Last 14 days', start: DateTime(anchor.year, anchor.month, anchor.day - 13), end: anchor),
+      (label: 'Last 30 days', start: DateTime(anchor.year, anchor.month, anchor.day - 29), end: anchor),
       (label: 'This month', start: DateTime(anchor.year, anchor.month, 1), end: anchor),
       (
         label: 'Last month',

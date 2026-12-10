@@ -343,6 +343,9 @@ Map<String, (int, int)> daySumsOf(Object? j, List<String> dates) {
 String _two(int n) => n.toString().padLeft(2, '0');
 String ymd(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
 DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+DateTime _addDays(DateTime d, int days) => DateTime(d.year, d.month, d.day + days);
+int _daysBetween(DateTime a, DateTime b) =>
+    DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 /// "Sat 21 Nov", with the year when it isn't this one.
 String dayWords(DateTime d) {
@@ -527,8 +530,14 @@ class StationFeed extends ChangeNotifier {
   /// [root] is the app's data folder: each day shown is kept there in the
   /// session format, and the station's back days filled in
   /// (station_archive.dart).
-  StationFeed(this.station, {Directory? root, bool Function()? keepPast, bool autoLoad = true})
-      : _autoLoad = autoLoad {
+  StationFeed(
+    this.station, {
+    Directory? root,
+    bool Function()? keepPast,
+    bool autoLoad = true,
+    DateTime Function()? clock,
+  })  : _autoLoad = autoLoad,
+        _now = clock ?? DateTime.now {
     if (root != null) archive = StationArchive(root, this, keepPast: keepPast);
     if (_autoLoad) {
       _timer = Timer.periodic(const Duration(minutes: 1), (_) => load(quiet: true));
@@ -537,6 +546,7 @@ class StationFeed extends ChangeNotifier {
   }
 
   final bool _autoLoad;
+  final DateTime Function() _now;
   Station station;
 
   /// Calls for the currently viewed single day when available (kept in memory for
@@ -644,8 +654,8 @@ class StationFeed extends ChangeNotifier {
     day = null;
     rangeEnd = null;
     if (s == Span.custom && (customStart == null || customEnd == null)) {
-      final today = _dayOf(DateTime.now());
-      customStart ??= today.subtract(const Duration(days: 6));
+      final today = _dayOf(_now());
+      customStart ??= _addDays(today, -6);
       customEnd ??= today;
     }
     _triggerLoad();
@@ -653,7 +663,7 @@ class StationFeed extends ChangeNotifier {
 
   /// Show an arbitrary inclusive date range `[start .. end]`.
   void setCustomRange(DateTime start, DateTime end) {
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     var s = _dayOf(start);
     var e = _dayOf(end);
     if (s.isAfter(today)) s = today;
@@ -673,7 +683,7 @@ class StationFeed extends ChangeNotifier {
 
   /// Show [d] alone (the calendar, or the index's ‹ › in Today/day mode).
   void setDay(DateTime d) {
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     final x = _dayOf(d);
     final clamped = x.isAfter(today) ? today : x;
     day = (clamped == today && span == Span.today) ? null : clamped;
@@ -686,14 +696,14 @@ class StationFeed extends ChangeNotifier {
   /// Month mode, or the chosen span length in Custom mode.
   void stepDay(int by) {
     if (by == 0) return;
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     if (day != null || span == Span.today) {
-      setDay((day ?? today).add(Duration(days: by)));
+      setDay(_addDays(day ?? today, by));
       return;
     }
     switch (span) {
       case Span.week:
-        final end = (rangeEnd ?? today).add(Duration(days: by * 7));
+        final end = _addDays(rangeEnd ?? today, by * 7);
         rangeEnd = !end.isBefore(today) ? null : end;
         _triggerLoad();
       case Span.month:
@@ -711,12 +721,12 @@ class StationFeed extends ChangeNotifier {
         }
       case Span.custom:
         final (s, e) = _range;
-        final len = e.difference(s).inDays + 1;
-        var nextStart = s.add(Duration(days: by * len));
-        var nextEnd = e.add(Duration(days: by * len));
+        final len = _daysBetween(s, e) + 1;
+        var nextStart = _addDays(s, by * len);
+        var nextEnd = _addDays(e, by * len);
         if (nextEnd.isAfter(today)) {
           nextEnd = today;
-          nextStart = today.subtract(Duration(days: len - 1));
+          nextStart = _addDays(today, -(len - 1));
         }
         customStart = nextStart;
         customEnd = nextEnd;
@@ -736,16 +746,16 @@ class StationFeed extends ChangeNotifier {
   bool get canStepOn {
     if (day == null && span == Span.all) return false;
     final (_, to) = _range;
-    return to.isBefore(_dayOf(DateTime.now()));
+    return to.isBefore(_dayOf(_now()));
   }
 
   /// The period or day in words, for the heading.
   String get showing {
     final d = day;
     if (d != null) {
-      final today = _dayOf(DateTime.now());
+      final today = _dayOf(_now());
       if (d == today) return 'Today';
-      if (d == today.subtract(const Duration(days: 1))) return 'Yesterday';
+      if (d == _addDays(today, -1)) return 'Yesterday';
       return dayWords(d);
     }
     if (span == Span.week && rangeEnd != null) return 'Week to ${dayWords(rangeEnd!)}';
@@ -775,23 +785,23 @@ class StationFeed extends ChangeNotifier {
 
   /// The dates asked for: from, and to (inclusive for BirdNET-Go).
   (DateTime, DateTime) get _range {
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     final d = day;
     if (d != null) return (d, d);
     return switch (span) {
       Span.today => (today, today),
       Span.week => () {
           final end = rangeEnd ?? today;
-          return (end.subtract(const Duration(days: 6)), end);
+          return (_addDays(end, -6), end);
         }(),
       Span.month => () {
           final end = rangeEnd;
-          if (end == null) return (today.subtract(const Duration(days: 29)), today);
+          if (end == null) return (_addDays(today, -29), today);
           return (DateTime(end.year, end.month, 1), end);
         }(),
       Span.all => (since ?? DateTime(2015), today),
       Span.custom => (
-          customStart ?? today.subtract(const Duration(days: 6)),
+          customStart ?? _addDays(today, -6),
           customEnd ?? today,
         ),
     };
@@ -866,7 +876,7 @@ class StationFeed extends ChangeNotifier {
 
   Future<(List<StationSpecies>, List<StationCall>?)> _speciesGo() async {
     final (from, to) = _range;
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     // One day is counted from the raw detections: BirdNET-Go's daily summary
     // leaves out bat species the detections list has (its own page shows
     // them). A range keeps the summary, which is small enough to ask for whole.
@@ -1020,9 +1030,9 @@ class StationFeed extends ChangeNotifier {
   /// summary. Falls back to the day's summary if the station won't list its
   /// calls.
   Future<(List<StationSpecies>, List<StationCall>?)> _dayFromDetections(DateTime d) async {
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     if (d.isBefore(today) && archive != null) {
-      final cached = await archive!.callsOn(d);
+      final cached = await archive!.callsOn(d, requireComplete: true);
       if (cached != null) {
         return (speciesOfCalls(cached, filter: station.filterConfig), cached);
       }
@@ -1226,9 +1236,9 @@ class StationFeed extends ChangeNotifier {
       _checked = true;
     }
     final (from, to) = _range;
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     if (from == to && from.isBefore(today) && archive != null) {
-      final cached = await archive!.callsOn(from);
+      final cached = await archive!.callsOn(from, requireComplete: true);
       if (cached != null) {
         return (_rememberAndFillBwIds(speciesOfCalls(cached, filter: station.filterConfig)), cached);
       }
@@ -1298,8 +1308,8 @@ class StationFeed extends ChangeNotifier {
         if (s.bwId == null) return null;
         final (from, to) = _range;
         final short = day != null || span == Span.today || span == Span.week || to.difference(from).inDays <= 6;
-        final today = _dayOf(DateTime.now());
-        final r = short ? _range : (today.subtract(const Duration(days: 6)), today);
+        final today = _dayOf(_now());
+        final r = short ? _range : (_addDays(today, -6), today);
         final d = await _gql(
             r'query($sp:ID,$ids:[ID!],$p:InputDuration){species(id:$sp){detectionCounts(period:$p,group:60,stationIds:$ids)'
             r'{bins{key count}}}}',
@@ -1334,7 +1344,7 @@ class StationFeed extends ChangeNotifier {
 
   /// Calls each day for the thirty days to the day shown (or today).
   Future<List<({DateTime day, int count})>?> trend(StationSpecies s) async {
-    final end = day ?? _dayOf(DateTime.now());
+    final end = day ?? _dayOf(_now());
     final start = end.subtract(const Duration(days: 29));
     try {
       final got = <String, int>{};
@@ -1375,10 +1385,10 @@ class StationFeed extends ChangeNotifier {
         final d = await _gql(
             r'query($ids:[ID!],$sp:ID,$p:InputDuration){detections(stationIds:$ids,speciesId:$sp,period:$p,first:4)'
             r'{nodes{timestamp confidence soundscape{url startTime endTime}}}}',
-            {'ids': [_bwId], 'sp': s.bwId, 'p': _bwPeriod((since ?? DateTime(2015), _dayOf(DateTime.now())))});
+            {'ids': [_bwId], 'sp': s.bwId, 'p': _bwPeriod((since ?? DateTime(2015), _dayOf(_now())))});
         final out = <StationRecording>[];
         for (final n in (((d['detections'] as Map?)?['nodes'] as List?) ?? const [])) {
-          final t = stationTime((n as Map)['timestamp'], DateTime.now());
+          final t = stationTime((n as Map)['timestamp'], _now());
           if (t == null) continue;
           final sc = (n['soundscape'] as Map?) ?? const {};
           final a = (sc['startTime'] as num?)?.toDouble(), b = (sc['endTime'] as num?)?.toDouble();
@@ -1397,7 +1407,7 @@ class StationFeed extends ChangeNotifier {
       final out = <StationRecording>[];
       for (final r in rows.take(4)) {
         if (r is! Map) continue;
-        final day = DateTime.tryParse('${r['date']}') ?? DateTime.now();
+        final day = DateTime.tryParse('${r['date']}') ?? _now();
         final at = stationTime(r['time'], day) ?? day;
         final w = (r['weather'] as Map?) ?? const {};
         final temp = (w['temperature'] as num?)?.round();

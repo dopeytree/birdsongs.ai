@@ -99,10 +99,10 @@ class StationArchive extends ChangeNotifier {
 
   /// The kept calls on [d], oldest first, or null when that day hasn't been
   /// kept yet (or is incomplete and has no saved calls).
-  Future<List<StationCall>?> callsOn(DateTime d) async {
+  Future<List<StationCall>?> callsOn(DateTime d, {bool requireComplete = false}) async {
     await _ready;
     final info = days[ymd(d)];
-    if (info == null || !info.saved) return null;
+    if (info == null || !info.saved || (requireComplete && !info.complete)) return null;
     final f = File('${dir.path}/${ymd(d)}/detections.jsonl');
     if (!await f.exists()) return null;
     return callsFromJsonl(await f.readAsString());

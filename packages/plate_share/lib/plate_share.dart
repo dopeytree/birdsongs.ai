@@ -49,6 +49,22 @@ class PlateShare {
     return ok ?? false;
   }
 
+  /// Shares a local file (e.g. exported CSV or JSON) via the native
+  /// iOS/macOS share sheet.
+  static Future<bool> shareFile(String path, {Rect? from}) async {
+    if (!supported) return false;
+    final ok = await _channel.invokeMethod<bool>('shareFile', {
+      'path': path,
+      if (from != null) ...{
+        'x': from.left,
+        'y': from.top,
+        'w': from.width,
+        'h': from.height,
+      },
+    });
+    return ok ?? false;
+  }
+
   /// Encodes a WAV audio file at [inputPath] into an AAC (.m4a) file at
   /// [outputPath] using Apple's AVFoundation at [bitrate] bps (default 128 kbps).
   /// Returns true on success.

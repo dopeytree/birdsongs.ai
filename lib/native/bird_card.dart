@@ -71,6 +71,12 @@ class BirdFacts {
     return BirdFacts._(sci, common, mine, mine.take(4).toList(), days);
   }
 
+  BirdFacts withoutDeleted(Set<String> deletedUuids) {
+    if (deletedUuids.isEmpty) return this;
+    final kept = [for (final d in heard) if (!deletedUuids.contains(d.uuid)) d];
+    return BirdFacts._(sci, common, kept, kept.take(4).toList(), daysKnown);
+  }
+
   final String sci;
   final String common;
 
@@ -217,7 +223,7 @@ class LocalCard implements CardSource {
   Future<List<CardRecording>> recordings() async => [
         for (final d in facts.latest)
           CardRecording(
-            key: '${d.id}',
+            key: d.uuid,
             at: d.at,
             confidence: d.confidence,
             file: d.hasClip ? clipOf(d) : null,
@@ -284,7 +290,7 @@ class BirdCard extends StatefulWidget {
   final (double, double)? stationPlace;
   final String? stationName;
   final Future<void> Function(Detection d)? onDeleteDetection;
-  final Future<void> Function()? onDeleteSpeciesFromSession;
+  final Future<bool> Function()? onDeleteSpeciesFromSession;
   final Future<void> Function(Detection d, String status)? onReviewDetection;
   final VoidCallback? onIgnoreSpecies;
   final bool Function()? isRecording;
@@ -309,9 +315,9 @@ class _BirdCardState extends State<BirdCard> {
       widget.lib.candidates(widget.source.sci, widget.source.common);
   late final Future<({String text, String url})?> _blurb = widget.lib.blurb(widget.source.sci);
   late final Future<List<(String, String)>> _more = widget.source.moreRows();
-  late final Future<({List<int> hours, String label})?> _hours = widget.source.hours();
-  late final Future<List<({DateTime day, int count})>?> _trend = widget.source.trend();
-  late final Future<List<CardRecording>> _recs = widget.source.recordings();
+  late Future<({List<int> hours, String label})?> _hours = widget.source.hours();
+  late Future<List<({DateTime day, int count})>?> _trend = widget.source.trend();
+  late Future<List<CardRecording>> _recs = widget.source.recordings();
   Future<List<ReferenceClip>>? _refClips;
   Future<File?>? _refSonogram;
   StreamSubscription<Duration>? _at;
@@ -376,11 +382,40 @@ class _BirdCardState extends State<BirdCard> {
     });
   }
 
+  void _deleteTempFile(File? f) {
+    if (f == null) return;
+    unawaited(f.delete().then((_) {}, onError: (_) {}));
+  }
+
+  bool _canPlayAudio() {
+    if (widget.isRecording?.call() == true) {
+      _notifyPlaybackBlocked();
+      return false;
+    }
+    return true;
+  }
+
+  CardSource get _activeSource {
+    final s = widget.source;
+    if (s is LocalCard && _deletedKeys.isNotEmpty) {
+      return LocalCard(
+        s.facts.withoutDeleted(_deletedKeys),
+        clipOf: s.clipOf,
+        spectrogramOf: s.spectrogramOf,
+      );
+    }
+    return s;
+  }
+
   @override
   void dispose() {
     _done?.cancel();
     _at?.cancel();
     _player.dispose();
+    for (final f in _generatedDetSonograms.values) {
+      _deleteTempFile(f);
+    }
+    _generatedDetSonograms.clear();
     super.dispose();
   }
 
@@ -446,7 +481,7 @@ class _BirdCardState extends State<BirdCard> {
     _stopAt = null;
     try {
       final cached = await widget.referenceAudio?.cachedFileFor(clip);
-      if (!mounted) return;
+      if (!mounted || !_canPlayAudio()) return;
       if (cached != null) {
         await _player.play(DeviceFileSource(cached.path));
       } else {
@@ -523,8 +558,8 @@ class _BirdCardState extends State<BirdCard> {
       ),
     );
     if (ok != true || !mounted) return;
-    await onDelete();
-    if (mounted) Navigator.of(context).pop();
+    final removed = await onDelete();
+    if (mounted && removed) Navigator.of(context).pop();
   }
 
   Future<void> _verifyCurrentImage() async {
@@ -781,13 +816,7 @@ class _BirdCardState extends State<BirdCard> {
             darkBackground: _sonographPalette.isDark,
             palette: _sonographPalette,
             showPlayButton: true,
-            canPlay: () {
-              if (widget.isRecording?.call() == true) {
-                _notifyPlaybackBlocked();
-                return false;
-              }
-              return true;
-            },
+            canPlay: _canPlayAudio,
           ),
         ),
       );
@@ -1068,6 +1097,7 @@ class _BirdCardState extends State<BirdCard> {
                           darkBackground: _sonographPalette.isDark,
                           palette: _sonographPalette,
                           showPlayButton: true,
+                          canPlay: _canPlayAudio,
                           onToggleInvert: () => setState(() => _sonographPalette = _sonographPalette.next),
                         );
                       },
@@ -1085,6 +1115,7 @@ class _BirdCardState extends State<BirdCard> {
                         label: '${_playing == 'ref:${clip.url}' ? 'Stop' : 'Play'} reference call ${clip.label}',
                         button: true,
                         excludeSemantics: true,
+                        onTap: () => _playRef(clip),
                         child: Tooltip(
                           message: _playing == 'ref:${clip.url}' ? 'Stop' : 'Play',
                           child: InkWell(
@@ -1260,9 +1291,23 @@ class _BirdCardState extends State<BirdCard> {
       return;
     }
     if (!mounted) return;
-    final remaining = visibleRecs.where((x) => x.key != r.key).toList();
-    setState(() => _deletedKeys.add(r.key));
-    if (remaining.isEmpty) {
+    final generated = _generatedDetSonograms.remove(r.key);
+    _deleteTempFile(generated);
+    setState(() {
+      _deletedKeys.add(r.key);
+      if (_previewDetection?.key == r.key) {
+        _previewDetection = null;
+      }
+      final src = _activeSource;
+      _recs = src.recordings();
+      _hours = src.hours();
+      _trend = src.trend();
+    });
+    final src = _activeSource;
+    final isEmptyNow = src is LocalCard
+        ? src.facts.heard.isEmpty
+        : visibleRecs.every((x) => _deletedKeys.contains(x.key));
+    if (isEmptyNow) {
       unawaited(Navigator.of(context).maybePop());
     }
   }
@@ -1301,8 +1346,10 @@ class _BirdCardState extends State<BirdCard> {
       final name = d.key.hashCode.toUnsigned(32).toRadixString(16);
       final out = File('${Directory.systemTemp.path}/birdcard_det_$name.bmp');
       await out.writeAsBytes(bmp, flush: true);
-      if (mounted) {
+      if (mounted && !_deletedKeys.contains(d.key)) {
         setState(() => _generatedDetSonograms[d.key] = out);
+      } else {
+        _deleteTempFile(out);
       }
     } catch (_) {} finally {
       _generatingDetSonograms.remove(d.key);
@@ -1357,6 +1404,7 @@ class _BirdCardState extends State<BirdCard> {
       art: _art,
       darkBackground: _sonographPalette.isDark,
       palette: _sonographPalette,
+      canPlay: _canPlayAudio,
     ));
   }
 
@@ -1443,6 +1491,7 @@ class _BirdCardState extends State<BirdCard> {
                           darkBackground: _sonographPalette.isDark,
                           palette: _sonographPalette,
                           showPlayButton: true,
+                          canPlay: _canPlayAudio,
                           onToggleInvert: () => setState(() => _sonographPalette = _sonographPalette.next),
                         );
                       }
@@ -1460,6 +1509,7 @@ class _BirdCardState extends State<BirdCard> {
                           darkBackground: _sonographPalette.isDark,
                           palette: _sonographPalette,
                           showPlayButton: true,
+                          canPlay: _canPlayAudio,
                           onToggleInvert: () => setState(() => _sonographPalette = _sonographPalette.next),
                         );
                       }
@@ -1523,6 +1573,10 @@ class _BirdCardState extends State<BirdCard> {
                   label: '${_playing == d.key ? 'Stop' : 'Play'} the recording from ${dayLabel(d.at)} at ${_two(d.at.hour)}:${_two(d.at.minute)}',
                   button: true,
                   excludeSemantics: true,
+                  onTap: () {
+                    hapticTap();
+                    _play(d);
+                  },
                   child: Tooltip(
                     message: _playing == d.key ? 'Stop' : 'Play',
                     child: InkWell(
@@ -1904,13 +1958,13 @@ class _BirdCardState extends State<BirdCard> {
         sci: widget.source.sci,
         common: widget.curation?.commonName(widget.source.sci, widget.source.common) ?? widget.source.common,
         userLocation: widget.geo?.location,
-        onOpenNearby: widget.onOpenNearby,
-        onOpenFullMap: widget.onOpenFullMap,
+        onOpenNearby: kShowGbifBirdData ? widget.onOpenNearby : null,
+        onOpenFullMap: kShowGbifBirdData ? widget.onOpenFullMap : null,
       );
 
   /// Particulars, seasonal likelihood, the two bar charts, and other plates.
   Widget _detailsAndCharts(TextStyle text, {bool includeMap = true}) {
-    final f = widget.source, size = text.fontSize!;
+    final f = _activeSource, size = text.fontSize!;
     final traits = widget.traits;
     final geo = widget.geo;
     Widget buildParticulars(List<(String, String)> extra, List<int>? hoursList) {
@@ -1973,7 +2027,7 @@ class _BirdCardState extends State<BirdCard> {
         else if (cons?.schedule1 == true)
           (
             label: 'Conservation status',
-            value: 'BoCC5 Green list · Schedule 1',
+            value: 'UK Schedule 1',
             icon: Symbols.pulse_alert,
             onTap: openConservationSearch,
           ),

@@ -92,7 +92,8 @@ void main() {
     expect(desktop.top, closeTo((900 - 518.4) / 2, 1e-6));
 
     final compactLandscape = FullScreenSonograph.sonographBandRect(844, 390, bottomReserve: 52);
-    expect(compactLandscape.height, 400.0);
+    expect(compactLandscape.top, greaterThanOrEqualTo(0.0));
+    expect(compactLandscape.height, 338.0);
     expect(compactLandscape.top + compactLandscape.height, lessThanOrEqualTo(390 - 52));
 
     expect(FullScreenSonograph.replayPlayheadX(200), 110.0);
@@ -122,6 +123,11 @@ void main() {
     final mid1 = FullScreenSonograph.clipAtReplayOffset(widths, gaps, 542);
     expect(mid1.index, 1);
     expect(mid1.fraction, closeTo(0.5, 1e-6));
+
+    // Zero gap boundary maps exact start of clip 1 to (index: 1, fraction: 0.0).
+    final zeroGapEdge = FullScreenSonograph.clipAtReplayOffset([300.0, 400.0], [0.0], 300.0);
+    expect(zeroGapEdge.index, 1);
+    expect(zeroGapEdge.fraction, 0.0);
 
     // Past the end -> clamps safely to final clip < 1.0.
     final end = FullScreenSonograph.clipAtReplayOffset(widths, gaps, 2000);

@@ -75,7 +75,7 @@ IconData weatherIcon(String symbol) {
   if (s.contains('rain')) return Symbols.water_drop;
   if (s.startsWith('fog')) return Symbols.foggy;
   if (s.startsWith('cloudy')) return Symbols.cloud;
-  if (s.startsWith('partlycloudy')) return Symbols.partly_cloudy_day;
+  if (s.startsWith('partlycloudy')) return night ? Symbols.partly_cloudy_night : Symbols.partly_cloudy_day;
   // clear sky, fair
   return night ? Symbols.nights_stay : Symbols.wb_sunny;
 }

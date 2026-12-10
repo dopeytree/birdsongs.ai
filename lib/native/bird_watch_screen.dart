@@ -95,6 +95,7 @@ class BirdWatchScreen extends StatefulWidget {
 class _BirdWatchScreenState extends State<BirdWatchScreen> {
   Timer? _tick;
   bool _starting = false;
+  bool _wasActive = false;
   bool _autoClosing = false;
   PlateArt? _blueJayArt;
 
@@ -103,6 +104,7 @@ class _BirdWatchScreenState extends State<BirdWatchScreen> {
   @override
   void initState() {
     super.initState();
+    _wasActive = app.engine.running && widget.watchEndsAt() != null;
     _blueJayArt = widget.blueJayArt;
     if (_blueJayArt == null && widget.blueJayFuture != null) {
       unawaited(widget.blueJayFuture!.then((art) {
@@ -112,7 +114,9 @@ class _BirdWatchScreenState extends State<BirdWatchScreen> {
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       final endsAt = widget.watchEndsAt();
-      if (endsAt != null && !app.engine.running && !_starting && !_autoClosing) {
+      final active = app.engine.running && endsAt != null;
+      if (active) _wasActive = true;
+      if (_wasActive && !active && !_starting && !_autoClosing) {
         // The 1hr timer stopped recording from outside; dismiss so Summary shows.
         _autoClosing = true;
         Navigator.of(context).maybePop();
@@ -129,7 +133,7 @@ class _BirdWatchScreenState extends State<BirdWatchScreen> {
   }
 
   int _sessionSpeciesCount() {
-    final ses = app.store.selected;
+    final ses = app.engine.session ?? app.store.selected;
     if (ses == null) return 0;
     return {
       for (final d in app.store.forPlate(app.settings.plateModel, session: ses))
@@ -250,10 +254,11 @@ class _BirdWatchScreenState extends State<BirdWatchScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
                 ),
-                onPressed: () async {
+                onPressed: () {
                   hapticTap();
-                  await widget.onStopWatch();
+                  _autoClosing = true;
                   if (context.mounted) Navigator.of(context).pop();
+                  unawaited(widget.onStopWatch());
                 },
                 icon: const Icon(Symbols.stop, fill: 1.0, size: 18),
                 label: const Text(

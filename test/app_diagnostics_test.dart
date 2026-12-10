@@ -30,6 +30,20 @@ void main() {
     expect(clean, contains('<user-path>/Documents'));
   });
 
+  test('anonymise scrubs IPv6 addresses without corrupting timestamps', () {
+    const raw =
+        'Connect to http://[fe80::1%en0]:8080/api and 2001:db8:85a3::8a2e:370:7334 and ::1 failed';
+    final clean = AppDiagnostics.anonymise(raw);
+    expect(clean, isNot(contains('fe80')));
+    expect(clean, isNot(contains('2001:db8')));
+    expect(clean, isNot(contains('8080')));
+    expect(clean, contains('http://<ip>/api'));
+    expect(clean, contains('and <ip> and <ip> failed'));
+
+    AppDiagnostics.instance.record('sync', 'failed at 2001:db8::1', now: DateTime.utc(2026, 12, 5, 9, 4, 3));
+    expect(AppDiagnostics.instance.entries.single, '[09:04:03Z] [sync] failed at <ip>');
+  });
+
   test('ring buffer caps at maxEntries and keeps newest events', () {
     final diag = AppDiagnostics.instance;
     for (var i = 0; i < AppDiagnostics.maxEntries + 15; i++) {

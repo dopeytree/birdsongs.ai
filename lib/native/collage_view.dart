@@ -156,6 +156,7 @@ class _CollageViewState extends State<CollageView> {
     for (var i = 0; i < a.length; i++) {
       if (a[i].sci != b[i].sci ||
           a[i].count != b[i].count ||
+          a[i].activeMinutes != b[i].activeMinutes ||
           a[i].last != b[i].last ||
           a[i].displayWeight != b[i].displayWeight) {
         return true;

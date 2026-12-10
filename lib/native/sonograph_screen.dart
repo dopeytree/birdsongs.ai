@@ -272,10 +272,12 @@ class FullScreenSonograph extends StatefulWidget {
     double viewportHeight, {
     double bottomReserve = 52.0,
   }) {
-    final bandH = (viewportWidth * 0.36).clamp(400.0, 520.0);
+    final availH = math.max(0.0, viewportHeight - bottomReserve);
+    final bandH = math.min((viewportWidth * 0.36).clamp(400.0, 520.0), availH);
     final centeredBottom = (viewportHeight + bandH) * 0.5;
     final bottom = math.min(viewportHeight - bottomReserve, centeredBottom);
-    return (top: bottom - bandH, height: bandH);
+    final top = math.max(0.0, bottom - bandH);
+    return (top: top, height: bandH);
   }
 
   /// Fixed centre-left horizontal playhead position for Replay mode (clear of
@@ -299,7 +301,7 @@ class FullScreenSonograph extends StatefulWidget {
         if (offset < cursor) return (index: i, fraction: 0.0);
       }
       final w = clipWidths[i];
-      if (offset <= cursor + w || i == clipWidths.length - 1) {
+      if (offset < cursor + w || i == clipWidths.length - 1) {
         final frac = w > 0 ? ((offset - cursor) / w).clamp(0.0, 0.995).toDouble() : 0.0;
         return (index: i, fraction: frac);
       }
@@ -617,6 +619,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   final List<AudioPlayer?> _players = [null, null];
   final List<StreamSubscription<dynamic>> _playerSubs = [];
   int _playSeq = 0;
+  int _resolveSeq = 0;
   bool _playerBusy = false;
   bool _clipHasWindow = false;
   Timer? _posPollTimer;
@@ -2121,11 +2124,16 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       _showToast('Bird call playback is blocked until recording ends.');
       return;
     }
+    final loadSeq = ++_resolveSeq;
+    final playSeqBefore = _playSeq;
+    final file = await _resolveClipFile(clip);
+    if (_disposed || !mounted || loadSeq != _resolveSeq || playSeqBefore != _playSeq || file == null) {
+      return;
+    }
+    if (widget.app.engine.running || widget.app.engine.starting) return;
     final seq = ++_playSeq;
     _posPollTimer?.cancel();
     final p = _ensureSlot(_activeSlot);
-    final file = await _resolveClipFile(clip);
-    if (_disposed || !mounted || seq != _playSeq || file == null) return;
     final key = clip.key;
     final win = clip.clipWindow;
     final startOff = win != null ? Duration(milliseconds: (win.$1 * 1000).round()) : Duration.zero;

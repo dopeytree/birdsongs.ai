@@ -639,8 +639,13 @@ class _NativePlateState extends State<NativePlate> {
     }
   }
 
+  String _remoteActivityScope(StationFeed f) {
+    final (from, to) = f.range;
+    return '${f.station.id}:${ymd(from)}..${ymd(to)}:${f.light.name}';
+  }
+
   void _ensureRemoteActiveHours(StationFeed f, List<_Row> rows) {
-    final scope = '${f.station.id}:${f.day != null ? ymd(f.day!) : f.span.name}:${f.light.name}';
+    final scope = _remoteActivityScope(f);
     final todo = <StationSpecies>[];
     for (final r in rows) {
       final k = '$scope|${r.sci}';
@@ -1059,7 +1064,7 @@ class _NativePlateState extends State<NativePlate> {
       case 'active':
         double? h;
         if (feed != null) {
-          final scope = '${feed.station.id}:${feed.day != null ? ymd(feed.day!) : feed.span.name}:${feed.light.name}';
+          final scope = _remoteActivityScope(feed);
           final k = '$scope|${r.sci}';
           if (_remoteActiveHour.containsKey(k)) {
             h = _remoteActiveHour[k];
@@ -1123,7 +1128,7 @@ class _NativePlateState extends State<NativePlate> {
       case 'active':
         if (feed != null) {
           _ensureRemoteActiveHours(feed, rows);
-          final scope = '${feed.station.id}:${feed.day != null ? ymd(feed.day!) : feed.span.name}:${feed.light.name}';
+          final scope = _remoteActivityScope(feed);
           double? hourOf(_Row r) {
             final k = '$scope|${r.sci}';
             if (_remoteActiveHour.containsKey(k)) return _remoteActiveHour[k];
@@ -1378,6 +1383,68 @@ class _NativePlateState extends State<NativePlate> {
     return best;
   }
 
+  Future<void> _openStationExport(
+    BuildContext ctx, {
+    required Station station,
+    required String dateLabel,
+    required DateTime start,
+    required List<StationSpecies> species,
+    required List<StationCall>? calls,
+    required (double, double)? place,
+    required Map<String, dynamic>? weather,
+  }) async {
+    if (species.isEmpty && (calls == null || calls.isEmpty)) {
+      _say('Nothing heard in this period yet.');
+      return;
+    }
+    final records = [
+      for (final c in calls ?? const <StationCall>[])
+        EcologicalRecord.fromStationCall(c, station, place: place),
+    ];
+    final hourlySp = List<int>.filled(24, 0);
+    final hourlyCalls = List<int>.filled(24, 0);
+    final hourlyMinBins = List.generate(24, (_) => <int>{});
+    var hasHourly = false;
+    for (final s in species) {
+      if (s.hourly != null && s.hourly!.length == 24) {
+        hasHourly = true;
+        for (var h = 0; h < 24; h++) {
+          if (s.hourly![h] > 0) {
+            hourlySp[h]++;
+            hourlyCalls[h] += s.hourly![h];
+          }
+        }
+      }
+    }
+    for (final c in calls ?? const <StationCall>[]) {
+      hourlyMinBins[c.at.hour].add(c.at.millisecondsSinceEpoch ~/ 60000);
+    }
+    await EcologicalExportDialog.show(
+      ctx,
+      records: records,
+      locationName: station.name,
+      dateLabel: dateLabel,
+      start: start,
+      lat: place?.$1,
+      lon: place?.$2,
+      species: [
+        for (final s in species)
+          ChecklistSpecies(
+            sci: s.sci,
+            common: app.curation.commonName(s.sci, s.common),
+            count: s.count,
+            activeMinutes: s.activeMinutes,
+            isBat: s.isBat,
+          ),
+      ],
+      hourlySpecies: hasHourly ? hourlySp : null,
+      hourlyActiveMinutes: calls != null ? [for (final b in hourlyMinBins) b.length] : null,
+      hourlyCalls: hasHourly ? hourlyCalls : null,
+      weather: weather,
+      verifierName: app.settings.verifierName,
+    );
+  }
+
   Future<void> _openCurrentExport(BuildContext ctx, {Session? localSession}) async {
     final f = localSession != null ? null : _feed;
     if (f != null) {
@@ -1391,55 +1458,15 @@ class _NativePlateState extends State<NativePlate> {
               for (final c in f.dayCalls!)
                 if (!app.settings.isIgnoredSpecies(c.common, c.sci)) c,
             ];
-      if (species.isEmpty && (calls == null || calls.isEmpty)) {
-        _say('Nothing heard in this period yet.');
-        return;
-      }
-      final records = [
-        for (final c in calls ?? const <StationCall>[])
-          EcologicalRecord.fromStationCall(c, f.station, place: f.place),
-      ];
-      final hourlySp = List<int>.filled(24, 0);
-      final hourlyCalls = List<int>.filled(24, 0);
-      final hourlyMinBins = List.generate(24, (_) => <int>{});
-      var hasHourly = false;
-      for (final s in species) {
-        if (s.hourly != null && s.hourly!.length == 24) {
-          hasHourly = true;
-          for (var h = 0; h < 24; h++) {
-            if (s.hourly![h] > 0) {
-              hourlySp[h]++;
-              hourlyCalls[h] += s.hourly![h];
-            }
-          }
-        }
-      }
-      for (final c in calls ?? const <StationCall>[]) {
-        hourlyMinBins[c.at.hour].add(c.at.millisecondsSinceEpoch ~/ 60000);
-      }
-      await EcologicalExportDialog.show(
+      await _openStationExport(
         ctx,
-        records: records,
-        locationName: f.station.name,
+        station: f.station,
         dateLabel: f.dates,
         start: f.day ?? f.range.$1,
-        lat: f.place?.$1,
-        lon: f.place?.$2,
-        species: [
-          for (final s in species)
-            ChecklistSpecies(
-              sci: s.sci,
-              common: app.curation.commonName(s.sci, s.common),
-              count: s.count,
-              activeMinutes: s.activeMinutes,
-              isBat: s.isBat,
-            ),
-        ],
-        hourlySpecies: hasHourly ? hourlySp : null,
-        hourlyActiveMinutes: calls != null ? [for (final b in hourlyMinBins) b.length] : null,
-        hourlyCalls: hasHourly ? hourlyCalls : null,
+        species: species,
+        calls: calls,
+        place: f.place,
         weather: f.weather,
-        verifierName: app.settings.verifierName,
       );
       return;
     }
@@ -1459,10 +1486,15 @@ class _NativePlateState extends State<NativePlate> {
     final hourlyMinBins = List.generate(24, (_) => <int>{});
     final bySci = <String, ({String common, int count, List<Detection> list})>{};
     for (final d in dets) {
-      final h = d.at.hour;
-      hourlySpSets[h].add(d.sci);
-      hourlyCalls[h]++;
-      hourlyMinBins[h].add(d.at.millisecondsSinceEpoch ~/ 60000);
+      hourlyCalls[d.at.hour]++;
+      final endAt = d.endAt != null && d.endAt!.isAfter(d.at) ? d.endAt! : d.at;
+      final startMin = d.at.millisecondsSinceEpoch ~/ 60000;
+      final endMin = endAt.millisecondsSinceEpoch ~/ 60000;
+      for (var bin = startMin; bin <= endMin; bin++) {
+        final h = DateTime.fromMillisecondsSinceEpoch(bin * 60000).hour;
+        hourlySpSets[h].add(d.sci);
+        hourlyMinBins[h].add(bin);
+      }
       final prev = bySci[d.sci];
       if (prev == null) {
         bySci[d.sci] = (
@@ -1581,7 +1613,9 @@ class _NativePlateState extends State<NativePlate> {
       final snapshotDates = f.dates;
       final snapshotWeather = f.weather;
       final snapshotPlace = f.place;
-      final snapshotIsSingleDay = f.day != null || f.span == Span.today;
+      final (rFrom, rTo) = f.range;
+      final snapshotStart = f.day ?? rFrom;
+      final snapshotIsSingleDay = sameDay(rFrom, rTo);
       final snapshotDayCalls = f.dayCalls == null
           ? null
           : [
@@ -1662,7 +1696,16 @@ class _NativePlateState extends State<NativePlate> {
           unawaited(_openStationSummaryWhenReady(f, force: true));
         },
         onOpenCalendar: () => unawaited(_pickDay(forceSummary: true, popExistingSummaryOnPick: true)),
-        onExport: (ctx) => _openCurrentExport(ctx),
+        onExport: (ctx) => _openStationExport(
+          ctx,
+          station: f.station,
+          dateLabel: snapshotDates,
+          start: snapshotStart,
+          species: species,
+          calls: snapshotDayCalls,
+          place: snapshotPlace,
+          weather: snapshotWeather,
+        ),
       );
       return;
     }
@@ -2118,7 +2161,9 @@ class _NativePlateState extends State<NativePlate> {
 
   /// A picture of the plate as it is on screen, without the buttons.
   Future<Uint8List?> _picture() async {
-    final isEqual = app.settings.plateMode == 'equal';
+    final modeIdx = (app.settings.plateMode - 1).clamp(0, plateModes.length - 1);
+    final isEqual = plateModes[modeIdx].key == 'equal';
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     if (isEqual && mounted) {
       setState(() => _capturingPlate = true);
       await WidgetsBinding.instance.endOfFrame;
@@ -2126,7 +2171,7 @@ class _NativePlateState extends State<NativePlate> {
     try {
       final box = _shotKey.currentContext?.findRenderObject();
       if (box is! RenderRepaintBoundary) return null;
-      final ratio = screenshotPixelRatio(box.size, MediaQuery.devicePixelRatioOf(context));
+      final ratio = screenshotPixelRatio(box.size, dpr);
       final image = await box.toImage(pixelRatio: ratio);
       try {
         final png = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -2199,7 +2244,8 @@ class _NativePlateState extends State<NativePlate> {
   Future<void> _openWeather() async {
     final f = _feed;
     final ses = f == null ? app.store.selected : null;
-    final coords = f?.place ?? (ses != null && ses.hasPlace ? (ses.lat!, ses.lon!) : null) ?? app.geo.location;
+    final coordsFromSession = ses != null && ses.hasPlace;
+    final coords = f?.place ?? (coordsFromSession ? (ses.lat!, ses.lon!) : null) ?? app.geo.location;
     final initialWeather = f?.weather ?? ses?.weather;
     final locLabel = [
       if (f != null && _stationPlaceNames[f.station.id] != null) _stationPlaceNames[f.station.id]!,
@@ -2224,7 +2270,7 @@ class _NativePlateState extends State<NativePlate> {
             triedFetch = true;
             fetchWeather(coords.$1, coords.$2, at: f?.day ?? ses?.start).then((w) {
               if (!ctx.mounted) return;
-              if (w != null && ses != null && ses.weather == null) {
+              if (w != null && coordsFromSession && ses.weather == null) {
                 ses.weather = w;
                 unawaited(app.store.saveSession(ses));
               }
@@ -2369,7 +2415,7 @@ class _NativePlateState extends State<NativePlate> {
           await _record();
         }
         if (!mounted || !app.engine.running) return;
-        final ses = app.store.selected;
+        final ses = app.engine.session ?? app.store.selected;
         if (ses != null && !ses.isBirdWatch) {
           ses.isBirdWatch = true;
           unawaited(app.store.saveSession(ses));
@@ -2425,12 +2471,12 @@ class _NativePlateState extends State<NativePlate> {
   /// The bird's card (bird_card.dart), as the web plate's: what is on the
   /// plate (the session's) for the facts and recordings, and everything on
   /// this device for how long the bird has been known here.
-  void _openCard(_Row r, {List<Detection>? heard, bool isSample = false}) {
+  void _openCard(_Row r, {List<Detection>? heard, bool isSample = false, bool forceLocal = false}) {
     final lib = _lib;
     if (lib == null) return;
     final store = app.store, model = app.settings.plateModel;
     final f = _feed;
-    final currentRows = _rows(f == null ? store.selected : null);
+    final currentRows = _rows((f == null || forceLocal) ? store.selected : null);
     final heardSet = {
       for (final d in store.all)
         if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d.sci
@@ -2516,7 +2562,7 @@ class _NativePlateState extends State<NativePlate> {
       );
       return;
     }
-    if (f != null) {
+    if (f != null && !forceLocal) {
       final s = (f.species ?? const <StationSpecies>[]).where((x) => x.sci == r.sci).firstOrNull;
       if (s == null) return;
       BirdCard.show(
@@ -2556,7 +2602,7 @@ class _NativePlateState extends State<NativePlate> {
       for (final d in store.forPlate(model))
         if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d
     ];
-    final cardSession = store.selected;
+    final cardSession = forceLocal ? null : store.selected;
     BirdCard.show(
       context,
       BirdCard(
@@ -2588,6 +2634,7 @@ class _NativePlateState extends State<NativePlate> {
                 if (mounted && removed > 0) {
                   _say('Removed ${r.common} from this session.');
                 }
+                return removed > 0;
               },
         onReviewDetection: (d, status) => store.setReview(
           d,
@@ -2785,6 +2832,13 @@ class _NativePlateState extends State<NativePlate> {
               ? (remoteCand.at.isAfter(localCand.at) ? remoteCand : localCand)
               : (localCand ?? remoteCand),
         };
+        final pickedIsRemote = pickedCand != null &&
+            switch (prefSource) {
+              'local' => false,
+              'remote' => true,
+              _ => remoteCand != null &&
+                  (localCand == null || remoteCand.at.isAfter(localCand.at)),
+            };
         if (pickedCand != null) {
           latestMenuBird = (
             sci: pickedCand.sci,
@@ -2794,7 +2848,11 @@ class _NativePlateState extends State<NativePlate> {
           final targetSci = pickedCand.sci;
           final targetCommon = pickedCand.common;
           final inActivePlate = !showSample ? rows.where((r) => r.sci == targetSci).firstOrNull : null;
-          if (inActivePlate != null) {
+          if (pickedIsRemote && feed != null) {
+            onOpenLatestMenuBird = () => _openCard(
+                  inActivePlate ?? _Row(targetSci, targetCommon),
+                );
+          } else if (!pickedIsRemote && feed == null && inActivePlate != null) {
             onOpenLatestMenuBird = () => _openCard(inActivePlate);
           } else {
             onOpenLatestMenuBird = () {
@@ -2804,7 +2862,7 @@ class _NativePlateState extends State<NativePlate> {
               ];
               final mine = [for (final d in allLocal) if (d.sci == targetSci) d];
               if (mine.isNotEmpty) {
-                _openCard(_Row(targetSci, targetCommon), heard: mine);
+                _openCard(_Row(targetSci, targetCommon), heard: mine, forceLocal: true);
               } else {
                 _openJournal();
               }
@@ -3405,7 +3463,7 @@ class _NativePlateState extends State<NativePlate> {
                               },
                               onOpenWeather: _openWeather,
                               onStartBirdWatch: _openBirdWatch,
-                              watchRemaining: (engine.running &&
+                              watchRemaining: () => (engine.running &&
                                       _watchEndsAt != null &&
                                       _watchEndsAt!.isAfter(DateTime.now()))
                                   ? _watchEndsAt!.difference(DateTime.now())

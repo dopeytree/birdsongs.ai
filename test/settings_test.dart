@@ -386,8 +386,11 @@ void main() {
 
     reloaded.toggleStarred('Erithacus rubecula');
     expect(reloaded.isStarred('Erithacus rubecula'), isFalse);
+    await reloaded.saved;
 
-    final peer = await loadWith({});
+    final peerRoot = Directory('${root.path}/peer')..createSync();
+    await File('${peerRoot.path}/settings.json').writeAsString('{}');
+    final peer = await Settings.load(peerRoot);
     final changed = peer.mergeFromSyncJson({
       'updatedAt': DateTime.now().millisecondsSinceEpoch + 3000,
       'starredSpecies': ['Tyto alba', 'Falco peregrinus'],

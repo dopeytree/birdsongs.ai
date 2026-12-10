@@ -36,6 +36,8 @@ const _mammalGenera = <String>{
   'Sciurus', 'Meles', 'Lutra', 'Mustela', 'Martes', 'Erinaceus', 'Lepus',
   'Oryctolagus', 'Ovis', 'Bos', 'Equus', 'Sus', 'Rattus', 'Mus',
   'Pipistrellus', 'Nyctalus', 'Myotis', 'Plecotus', 'Eptesicus', 'Rhinolophus',
+  'Barbastella', 'Vespertilio', 'Hypsugo', 'Miniopterus', 'Tadarida', 'Lasiurus',
+  'Lasionycteris', 'Perimyotis', 'Corynorhinus',
   'Phoca', 'Halichoerus', 'Tursiops', 'Delphinus',
 };
 
@@ -52,15 +54,15 @@ const _insectGenera = <String>{
 };
 
 final _mammalWords = RegExp(
-  r'\b(bat|bats|deer|fox|foxes|squirrel|badger|otter|cat|dog|sheep|cow|horse|seal|whale|dolphin|mouse|rat|hedgehog|rabbit|hare)\b',
+  r'\b(bat|bats|deer|fox|foxes|squirrel|badger|otter|cat|dog|sheep|cow|horse|seal|whale|dolphin|mouse|rat|hedgehog|rabbit|hare)(?:\s*\([^)]*\))?$',
   caseSensitive: false,
 );
 final _amphibianWords = RegExp(
-  r'\b(frog|frogs|toad|toads|newt|newts|salamander|peeper|bullfrog|treefrog)\b',
+  r'\b(frog|frogs|toad|toads|newt|newts|salamander|peeper|bullfrog|treefrog)(?:\s*\([^)]*\))?$',
   caseSensitive: false,
 );
 final _insectWords = RegExp(
-  r'\b(cricket|crickets|grasshopper|katydid|cicada|bush-cricket|locust|bee|bees|wasp|hornet|mosquito)\b',
+  r'\b(cricket|crickets|grasshopper|katydid|cicada|bush-cricket|locust|bee|bees|wasp|hornet|mosquito)(?:\s*\([^)]*\))?$',
   caseSensitive: false,
 );
 
