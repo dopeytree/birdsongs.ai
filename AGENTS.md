@@ -17,3 +17,11 @@ Multiple AI chats (Antigravity, Claude Code, OpenCode, VS Code) may work on this
 - Check `git status -sb` before editing; if unrelated uncommitted changes exist, stop and ask Ed.
 - Clean up merged worktrees with `git worktree remove ../birdsongs-<branch>`.
 - Never commit `.agents/`, `.harness/`, secrets, `.env`, signing files, `build-log.txt`, or user data.
+
+## EGM (Elephant-Goldfish Model)
+
+EGM artifact directory: .dev/docs
+
+- **Approved specs & pre-EGM doc index:** [docs/designs/SITEMAP.md](docs/designs/SITEMAP.md)
+- **Elephant project context skill:** [_agents/skills/birdsongs_elephant/SKILL.md](_agents/skills/birdsongs_elephant/SKILL.md)
+- Keep scratch briefs, drafts, and Goldfish review reports in `.dev/docs/` (gitignored); commit approved design specs under `docs/designs/`.

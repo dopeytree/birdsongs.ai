@@ -29,6 +29,13 @@ Rules in brief:
   repo is public.
 - Replies: short, plain British English.
 
+## Visual & UI Rules
+
+- **Monochrome ink palette:** Use black `ink` for standard controls, text, active states, chips, icons, export dialogs, period switchers, and delete/ignore actions. Never use orange/red (`madder`) on standard UI controls.
+- **`heartRed` strictly reserved:** Only use `heartRed` (`0xFFC82820`) for heart icons (Field Notes / Heard by me) and live recording indicators.
+- **Close buttons:** Always use a top-right `✕` (`Symbols.close`) icon button instead of `"Close"` or `"Done"` text buttons.
+- **Icon-first minimalism ("less is more"):** Use crisp monochrome icons (with tooltips) instead of text labels wherever the icon is clear (e.g. share, download, custom date range, star/favourites, delete, ignore).
+
 ## Cost (Ed's standing instruction: `docs/cost.md`)
 
 Development has cost too much. So:
@@ -46,3 +53,11 @@ Development has cost too much. So:
   calls: never load `claude-api` here.
 - When a piece of work is done, say so and suggest a new session for the
   next one: long sessions re-send their whole history every turn.
+
+## EGM (Elephant-Goldfish Model)
+
+EGM artifact directory: .dev/docs
+
+- Approved design specs and pre-EGM doc index: `docs/designs/SITEMAP.md`
+- Elephant project context skill: `_agents/skills/birdsongs_elephant/SKILL.md`
+- Scratch briefs, drafts, and review reports go in `.dev/docs/` (gitignored); commit approved specs under `docs/designs/`.

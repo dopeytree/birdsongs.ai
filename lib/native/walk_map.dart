@@ -17,7 +17,7 @@ import 'package:plate_share/plate_share.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/release_flags.dart';
-import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../main.dart' show caps, heartRed, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../settings.dart';
 import '../store/map_pins.dart';
 import '../ui/format.dart' show place;
@@ -189,6 +189,71 @@ class _Kit {
       client.close();
     }
   }
+}
+
+typedef MiniMapKit = ({
+  vt.Theme theme,
+  vt.Theme reserves,
+  vt.TileProviders providers,
+  vt.SpriteAtlas sprites,
+  vt.GlyphSource glyphs,
+});
+
+/// Shared OpenFreeMap vector tile kit for compact summary mini-maps.
+Future<MiniMapKit> loadMiniMapKit() async {
+  final k = await _Kit.load();
+  return (
+    theme: k.base,
+    reserves: k.reserves,
+    providers: k.providers,
+    sprites: k.sprites,
+    glyphs: k.glyphs,
+  );
+}
+
+/// Traces vintage contour lines for a summary mini-map viewport, matching the
+/// main map's interval, zoom, and sepia line weights.
+Future<List<Polyline>> loadMiniMapContours(LatLngBounds b, double zoom) async {
+  if (Platform.environment.containsKey('FLUTTER_TEST')) return const [];
+  if (zoom < 7) return const [];
+  final dx = (b.east - b.west) * .15, dy = (b.north - b.south) * .15;
+  final west = b.west - dx, east = b.east + dx;
+  final south = math.max(-80.0, b.south - dy), north = math.min(80.0, b.north + dy);
+  final z = contourTileZoom(west, south, east, north, zoom);
+  final (minor, major) = contourInterval(zoom);
+  final r = tileRange(west, south, east, north, z);
+  const half = 128;
+  final cols = r.x1 - r.x0 + 1, rows = r.y1 - r.y0 + 1;
+  final w = cols * half, h = rows * half;
+  final heights = Float32List(w * h);
+  await Future.wait([
+    for (var x = r.x0; x <= r.x1; x++)
+      for (var y = r.y0; y <= r.y1; y++)
+        _WalkMapState._demTile(z, x, y).then((img) async {
+          final data = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+          if (data == null) return;
+          final px = data.buffer.asUint8List();
+          final ox = (x - r.x0) * half, oy = (y - r.y0) * half;
+          for (var j = 0; j < half; j++) {
+            for (var i = 0; i < half; i++) {
+              final o = ((j * 2) * img.width + i * 2) * 4;
+              heights[(oy + j) * w + ox + i] = terrarium(px[o], px[o + 1], px[o + 2]);
+            }
+          }
+        }),
+  ]);
+  final traced = await compute(traceContours, ContourJob(heights, w, h, r.x0, r.y0, z, minor, major));
+  final t = ((zoom - 11) / 5).clamp(0.0, 1.0);
+  final minorW = 0.75 + (1.05 - 0.75) * t;
+  final majorW = 1.35 + (2.0 - 1.35) * t;
+  return [
+    for (final c in traced)
+      Polyline(
+        points: [for (var k = 0; k < c.lonLat.length; k += 2) LatLng(c.lonLat[k + 1], c.lonLat[k])],
+        strokeWidth: c.major ? majorW : minorW,
+        color: c.major ? sepia.withValues(alpha: .92) : const Color(0xFF7A5B3A).withValues(alpha: .72),
+      ),
+  ];
 }
 
 /// Approximate box of a bird's name, centred under the heart. Width is
@@ -1393,7 +1458,14 @@ class _WalkMapState extends State<WalkMap> {
                 // madder cross), larger for a species' first.
                 child: SizedBox.square(
                   dimension: size + 8,
-                  child: Center(child: Text('❤️', style: TextStyle(fontSize: first ? 15 : 11, height: 1))),
+                  child: Center(
+                    child: Icon(
+                      Symbols.favorite,
+                      fill: 1.0,
+                      size: first ? 16 : 12,
+                      color: heartRed,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1812,15 +1884,15 @@ class _WalkMapState extends State<WalkMap> {
               if (kit != null)
                 () {
                   final pad = MediaQuery.paddingOf(context);
-                  final topEdge = widget.fullScreen
-                      ? (pad.top > 24 ? math.max(16.0, pad.top - 14.0) : 10.0)
+                  final leftEdge = widget.fullScreen
+                      ? (pad.left > 16 ? math.max(14.0, pad.left - 10.0) : 12.0)
                       : 10.0;
-                  final rightEdge = widget.fullScreen
-                      ? (pad.right > 16 ? math.max(14.0, pad.right - 10.0) : 12.0)
+                  final bottomEdge = widget.fullScreen
+                      ? (pad.bottom > 0 ? 18.0 : 12.0)
                       : 10.0;
                   return Positioned(
-                    right: rightEdge,
-                    top: widget.fullScreen ? topEdge + 50 : 10,
+                    left: leftEdge,
+                    bottom: bottomEdge,
                     child: _ZoomButtons(
                       map: _map,
                       style: widget.settings?.mapButtonStyle ?? 'ink',
@@ -2001,7 +2073,7 @@ class _WalkMapState extends State<WalkMap> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Symbols.travel_explore, size: 15.5, color: madder),
+                      const Icon(Symbols.travel_explore, size: 15.5, color: ink),
                       const SizedBox(width: 5),
                       ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 160),
@@ -2058,7 +2130,7 @@ class _WalkMapState extends State<WalkMap> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Symbols.near_me, size: 12.5, color: _nearbyOpen ? paper : madder),
+                        Icon(Symbols.near_me, size: 12.5, color: _nearbyOpen ? paper : ink),
                         const SizedBox(width: 3),
                         Text(
                           'Nearby',
@@ -2119,7 +2191,7 @@ class _WalkMapState extends State<WalkMap> {
             children: [
               Row(
                 children: [
-                  const Icon(Symbols.near_me, size: 16, color: madder),
+                  const Icon(Symbols.near_me, size: 16, color: ink),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -2457,7 +2529,7 @@ class _WalkMapState extends State<WalkMap> {
                                 if (s.onWalk)
                                   const Padding(
                                     padding: EdgeInsets.only(left: 6),
-                                    child: Icon(Symbols.favorite, fill: 1.0, size: 13, color: madder),
+                                    child: Icon(Symbols.favorite, fill: 1.0, size: 13, color: heartRed),
                                   ),
                               ],
                             ),
@@ -2495,7 +2567,7 @@ class _WalkMapState extends State<WalkMap> {
             children: [
               Row(
                 children: [
-                  const Icon(Symbols.push_pin, fill: 1.0, size: 17, color: madder),
+                  const Icon(Symbols.push_pin, fill: 1.0, size: 17, color: ink),
                   const SizedBox(width: 8),
                   Expanded(
                     child: _editingPinLabel

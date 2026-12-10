@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -6,16 +7,22 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show HapticFeedback, LogicalKeyboardKey;
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:plate_share/plate_share.dart';
 
 import '../app_state.dart';
-import '../main.dart' show caps, ink, madder, paper, rule, sepia, serif;
+import '../engine/place_names.dart' show nearestPlace;
+import '../engine/weather.dart' show fetchWeather;
+import '../main.dart' show caps, heartRed, ink, madder, paper, rule, sepia, serif;
 import '../settings.dart';
 import '../store/detection_store.dart';
+import '../store/ecological_export.dart';
+import '../ui/bird_chime.dart';
 import '../ui/format.dart';
 import '../ui/paper_surface.dart';
 import '../ui/plate_buttons.dart';
+import 'bird_watch_screen.dart';
 import 'song_scribble.dart';
 import 'sonograph_screen.dart';
 import '../ui/settings_button.dart';
@@ -25,17 +32,22 @@ import 'bird_records.dart' show RangeSeason;
 import 'bird_tags.dart';
 import 'codex_screen.dart';
 import 'collage_view.dart';
+import 'conservation_status.dart';
+import 'date_range_dialog.dart';
 import 'day_picker.dart';
 import 'index_view.dart';
 import 'landmarks.dart';
-import 'manual_sighting_dialog.dart';
 import 'passed_view.dart';
 import 'plate_library.dart';
 import 'reference_audio.dart';
+import 'sonograph_grid.dart';
 import 'species_sort.dart';
 import 'species_traits.dart';
 import 'station_feed.dart';
+import 'station_filter.dart';
 import 'walk_map.dart';
+import 'walk_names.dart' show areaOfWalk;
+import 'walk_summary_sheet.dart';
 
 /// The plate drawn by Flutter itself instead of the web page: a first
 /// version, for Listen here. It has the heading, the collage, the Index of
@@ -89,6 +101,13 @@ class _Row {
   final String sci;
   final String common;
   int count = 0;
+  int rawCount = 0;
+  int activeMinutes = 0;
+  int visits = 0;
+  int hoursHeard = 0;
+  bool isBat = false;
+  double? displayWeight;
+  List<String> sources = const [];
   DateTime? last;
 }
 
@@ -159,7 +178,10 @@ class _NativePlateState extends State<NativePlate> {
     final f = _feed;
     final what = f == null
         ? '${ses?.id}'
-        : 'station:${f.station.id}:${f.day != null ? ymd(f.day!) : f.span.name}:${f.light.name}';
+        : () {
+            final (from, to) = f.range;
+            return 'station:${f.station.id}:${f.span.name}:${ymd(from)}:${ymd(to)}:${f.light.name}';
+          }();
     return '$what|${_style.name}|${app.settings.nativeParts ? 'parts' : ''}';
   }
 
@@ -177,72 +199,135 @@ class _NativePlateState extends State<NativePlate> {
       f?.dispose();
       return _feed = null;
     }
-    if (f != null && f.station.id == st.id && f.station.input == st.input) return f;
+    if (f != null && f.station.id == st.id && f.station.input == st.input) {
+      f.updateStation(st);
+      return f;
+    }
     f?.dispose();
     // each day shown kept on the phone, as a session (station_archive.dart)
     // (the back days too, when allowed: a phone asks in the calendar)
     return _feed = StationFeed(st, root: app.store.root, keepPast: () => app.settings.keepPastOf(st) ?? false);
   }
 
-  /// The four periods (Today, Week, Month, All), as the web plate's header
-  /// has them: the one shown in madder italic; [short] on a phone, closer
-  /// together in the corner under the buttons.
+  Future<void> _pickCustomRange(StationFeed f) async {
+    final (from, to) = f.range;
+    final picked = await DateRangeDialog.show(
+      context,
+      initialStart: from,
+      initialEnd: to,
+      firstDate: f.since,
+      lastDate: DateTime.now(),
+      hasData: f.archive == null ? null : (d) => (f.archive!.dayOf(d)?.calls ?? 0) > 0,
+    );
+    if (picked == null || !mounted) return;
+    f.setCustomRange(picked.start, picked.end);
+  }
+
+  /// The periods (Today, Week, Month, All, Custom), as the plate's header
+  /// has them: monochrome black ink, active word italic, Custom shown as
+  /// the calendar-range icon.
   Widget _spanRow(StationFeed f, {bool short = false}) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final s in Span.values) ...[
-            if (s != Span.values.first) SizedBox(width: short ? 12 : 25.6),
-            Semantics(
-              button: true,
-              selected: f.day == null && f.span == s,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => f.setSpan(s),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(vertical: short ? 6 : 1.6),
-                  child: Text(s.short,
-                      style: TextStyle(
-                        fontFamily: serif,
-                        fontSize: short ? 15 : 16,
-                        fontStyle: f.day == null && f.span == s ? FontStyle.italic : FontStyle.normal,
-                        color: f.day == null && f.span == s ? madder : sepia,
-                      )),
+            if (s != Span.values.first) SizedBox(width: short ? 10 : 22),
+            () {
+              final selected = f.day == null && f.span == s;
+              final color = selected ? ink : ink.withValues(alpha: 0.72);
+              return Semantics(
+                button: true,
+                label: s == Span.custom ? 'Choose custom date range' : s.label,
+                selected: selected,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => s == Span.custom ? _pickCustomRange(f) : f.setSpan(s),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: short ? 6 : 1.6),
+                    child: s == Span.custom
+                        ? Tooltip(
+                            message: 'Custom date range',
+                            child: Icon(
+                              Symbols.date_range,
+                              size: short ? 16 : 17,
+                              color: color,
+                            ),
+                          )
+                        : Text(
+                            s.short,
+                            style: TextStyle(
+                              fontFamily: serif,
+                              fontSize: short ? 15 : 16,
+                              fontStyle: FontStyle.italic,
+                              color: selected ? ink : ink.withValues(alpha: 0.62),
+                              decoration: selected ? TextDecoration.underline : null,
+                              decorationColor: ink,
+                            ),
+                          ),
+                  ),
                 ),
-              ),
-            ),
+              );
+            }(),
           ],
         ],
       );
 
   /// On a phone in remote mode: the active period as a single tappable word
   /// under the weather that cycles Today → Week → Month → All (or returns to
-  /// Today from a single picked past day).
+  /// Today from a single picked past day / Custom), paired with a Custom range icon.
   Widget _spanCycle(StationFeed f, TextStyle sub) {
     final isPickedPastDay = f.day != null && !sameDay(f.day!, DateTime.now());
     final activeSpan = f.day == null ? f.span : (isPickedPastDay ? null : Span.today);
     final label = activeSpan?.short ?? 'Day';
     final next = activeSpan?.next ?? Span.today;
-    return Semantics(
-      button: true,
-      label: 'Period: ${activeSpan?.label ?? f.showing}. Tap for ${next.label}',
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          hapticTap();
-          f.setSpan(next);
-        },
-        child: Padding(
-          padding: const EdgeInsets.only(top: 2, bottom: 4, right: 16),
-          child: Text(
-            label,
-            style: sub.copyWith(
-              color: activeSpan != null ? madder : sepia,
-              height: 1.35,
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Semantics(
+          button: true,
+          label: 'Period: ${activeSpan?.label ?? f.showing}. Tap for ${next.label}',
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              hapticTap();
+              f.setSpan(next);
+            },
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 4, right: 8),
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontFamily: serif,
+                  fontSize: 15,
+                  fontStyle: FontStyle.italic,
+                  color: ink,
+                  height: 1.35,
+                ),
+              ),
             ),
           ),
         ),
-      ),
+        Semantics(
+          button: true,
+          label: 'Choose custom date range',
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              hapticTap();
+              _pickCustomRange(f);
+            },
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 2, 12, 4),
+              child: Icon(
+                Symbols.date_range,
+                size: 16,
+                color: activeSpan == Span.custom ? ink : ink.withValues(alpha: 0.72),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -251,6 +336,7 @@ class _NativePlateState extends State<NativePlate> {
   Future<void> _stationsTap(BuildContext context) async {
     final s = app.settings;
     final current = s.mode == AppMode.station ? s.station?.id : null;
+    final activeStation = s.mode == AppMode.station ? s.station : null;
     final picked = await showModernMenu<String>(
       anchorContext: context,
       minWidth: 210,
@@ -263,6 +349,12 @@ class _NativePlateState extends State<NativePlate> {
             subtitle: st.kind,
             selected: st.id == current,
           ),
+        if (activeStation != null)
+          const ModernMenuItem(
+            value: 'edit_current',
+            icon: Symbols.tune,
+            label: 'Station filters',
+          ),
         const ModernMenuItem(
           value: '+',
           icon: Symbols.add,
@@ -271,6 +363,10 @@ class _NativePlateState extends State<NativePlate> {
       ],
     );
     if (picked == null || !mounted) return;
+    if (picked == 'edit_current' && activeStation != null) {
+      if (context.mounted) await editStation(context, s, station: activeStation);
+      return;
+    }
     if (picked == '+') {
       if (context.mounted) await editStation(context, s);
       return;
@@ -281,7 +377,7 @@ class _NativePlateState extends State<NativePlate> {
       x.plateMode = defaultPlateMode;
       x.nativeSizeBy = 'calls';
     });
-    _resetHomeFilters();
+    _resetHomeFilters(forRemote: true);
   }
 
   /// Look for the plates of [rows] not asked for yet.
@@ -308,29 +404,6 @@ class _NativePlateState extends State<NativePlate> {
     }
   }
 
-  /// The view button: the next of the plate's views, a to g, as on the web
-  /// plate (Settings.plateMode, shared by both). Stepping onto a, f or g
-  /// also sets how the collage is sized, as the web plate does.
-  void _nextMode() {
-    hapticTap();
-    final s = app.settings;
-    final next = s.plateMode % plateModes.length + 1;
-    final mode = plateModes[next - 1];
-    if (_sortOpen || _indexSortOpen || _zoomTier != 1.0 || _zoomScale != 1.0) {
-      setState(() {
-        _sortOpen = false;
-        _indexSortOpen = false;
-        _zoomTier = 1.0;
-        _zoomScale = 1.0;
-      });
-    }
-    if (next == defaultPlateMode) _resetHomeFilters();
-    s.update((x) {
-      x.plateMode = next;
-      if (mode.sizeBy != null) x.nativeSizeBy = mode.sizeBy!;
-    });
-  }
-
   AppState get app => widget.app;
 
   int _seenPlateChoicesRev = 0;
@@ -338,9 +411,12 @@ class _NativePlateState extends State<NativePlate> {
   @override
   void initState() {
     super.initState();
+    _homeSort = _defaultHomeSort();
+    _homeSortAsc = false;
     _seenPlateChoicesRev = app.icloud.plateChoicesRevision;
     app.icloud.addListener(_onIcloudChanged);
     app.settings.addListener(_onSettingsChanged);
+    PlateShare.setNotificationTapHandler(_openCardBySci);
     PlateLibrary.open(dataDir: app.dataDir).then((lib) {
       lib.curation = app.curation;
       lib.codexServerUrl = app.settings.codexServerBase;
@@ -360,6 +436,9 @@ class _NativePlateState extends State<NativePlate> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.onLoaded?.call();
       unawaited(app.geo.ensureToday());
+      if (app.settings.recordWeather) {
+        unawaited(app.store.backfillWeather(fetchWeather));
+      }
     });
   }
 
@@ -398,10 +477,13 @@ class _NativePlateState extends State<NativePlate> {
 
   @override
   void dispose() {
+    PlateShare.setNotificationTapHandler(null);
     app.icloud.removeListener(_onIcloudChanged);
     app.settings.removeListener(_onSettingsChanged);
     _landmarks.dispose();
     _noteTimer?.cancel();
+    _watchTimer?.cancel();
+    _watchTick?.cancel();
     _feed?.dispose();
     _lib?.close();
     _traits?.dispose();
@@ -416,16 +498,32 @@ class _NativePlateState extends State<NativePlate> {
           if (!app.settings.isIgnoredSpecies(s.common, s.sci))
             _Row(s.sci, s.common)
               ..count = s.count
+              ..rawCount = s.rawCount
+              ..activeMinutes = s.activeMinutes
+              ..visits = s.visits
+              ..hoursHeard = distinctClockHoursOf(s.hourly)
+              ..isBat = s.isBat
+              ..displayWeight = s.displayWeight
+              ..sources = s.sources
               ..last = s.last
       ];
     }
     if (ses == null) return [];
     final by = <String, _Row>{};
+    final detsBySci = <String, List<Detection>>{};
     for (final d in app.store.forPlate(app.settings.plateModel, session: ses)) {
       if (app.settings.isIgnoredSpecies(d.common, d.sci)) continue;
       final r = by[d.sci] ??= _Row(d.sci, d.common);
       r.count++;
+      r.rawCount++;
       if (r.last == null || d.at.isAfter(r.last!)) r.last = d.at;
+      detsBySci.putIfAbsent(d.sci, () => []).add(d);
+    }
+    for (final e in detsBySci.entries) {
+      final r = by[e.key]!;
+      r.activeMinutes = activeMinutesForDetections(e.value);
+      final times = [for (final d in e.value) d.at];
+      r.visits = countBouts(times);
     }
     return by.values.toList()
       ..sort((a, b) => b.count != a.count ? b.count - a.count : a.common.compareTo(b.common));
@@ -437,17 +535,23 @@ class _NativePlateState extends State<NativePlate> {
   VoidCallback? _noteDo;
   bool _noteShown = false;
   Timer? _noteTimer;
+  Timer? _watchTimer;
+  Timer? _watchTick;
+  DateTime? _watchEndsAt;
 
-  /// Tap the top-left heading to hide it; tap that corner again to reshow it.
-  bool _headingHidden = false;
+  /// When opening Finds or Map from Summary, closing it re-opens Summary.
+  bool _returnToSummaryFromFinds = false;
+  SonographGridMode _findsSonographMode = SonographGridMode.off;
+  Session? _summaryReturnSession;
+
+  /// Reverse-geocoded place names and nature/woodland areas for remote stations (by station id).
+  final Map<String, String> _stationPlaceNames = {};
+  final Map<String, String> _stationPlaceAreas = {};
 
   /// Resolution multiplier & live zoom scale for high-res decoding and crisp
   /// zoom-scaled labels on collages.
   double _zoomTier = 1.0;
   double _zoomScale = 1.0;
-
-  /// Shared TapRegion group for Index of Species filter trigger + panel.
-  static const _indexFilterTapGroup = Object();
 
   /// The classic five-species Birdsong sample plate (assets/web/index.html),
   /// shown whenever there are no recordings yet (fresh install, empty session,
@@ -469,21 +573,31 @@ class _NativePlateState extends State<NativePlate> {
     ];
   }
 
-  /// Whether the sort slide-out is open on No pecking order or Index of Species.
-  bool _sortOpen = false;
+  /// Whether the shared centred filter & sort modal is open.
   bool _indexSortOpen = false;
+  bool _capturingPlate = false;
 
-  /// Per-view filter state for Home (View 1 + Index of Species). Home always
-  /// starts with filters off on launch, return Home, Local/Remote switch, or
-  /// Calendar selection, while No pecking order keeps its own saved settings.
-  String _homeSort = 'family';
-  bool _homeSortAsc = true;
+  /// Shared filter state across Home (View 1 + Index of Species) and No
+  /// pecking order. Resets cleanly on launch, return Home, Local/Remote switch,
+  /// or Calendar selection.
+  String _homeCountBy = 'visits';
+  String _homeSort = 'recent';
+  bool _homeSortAsc = false;
   bool _homeLabels = false;
+  bool _findsLabels = false;
   String _homeSearch = '';
   final Set<String> _homeTags = {};
-  String _equalSearch = '';
-  final Set<String> _equalTags = {};
-  bool _pickedFromCalendar = false;
+
+  String _defaultHomeSort([bool? isRemote]) =>
+      (isRemote ?? (app.settings.mode == AppMode.station)) ? 'visits' : 'recent';
+
+  bool get _isHomeFilterDefault =>
+      _homeCountBy == 'visits' &&
+      _homeSort == _defaultHomeSort() &&
+      !_homeSortAsc &&
+      !_homeLabels &&
+      _homeSearch.trim().isEmpty &&
+      _homeTags.isEmpty;
 
   /// Cached dominant plumage colour key per species (for Colour sort).
   final Map<String, double> _colourKey = {};
@@ -535,7 +649,7 @@ class _NativePlateState extends State<NativePlate> {
         _remoteActiveLoading.remove(k);
         final mean = res == null ? null : circularMeanHour(res.hours);
         _remoteActiveHour[k] = mean;
-        if (mounted && (app.settings.equalSort == 'active' || _homeSort == 'active')) setState(() {});
+        if (mounted && _homeSort == 'active') setState(() {});
       }).catchError((Object e) {
         debugPrint('activeHour ${sp.sci}: $e');
         _remoteActiveLoading.remove(k);
@@ -559,31 +673,14 @@ class _NativePlateState extends State<NativePlate> {
     return out;
   }
 
-  void _selectEqualSort(String key) {
-    final opt = speciesSortOptions.firstWhere(
-      (o) => o.key == key,
-      orElse: () => speciesSortOptions.first,
-    );
-    app.settings.update((x) {
-      x.equalSort = opt.key;
-      x.equalSortAsc = opt.defaultAsc;
-    });
-  }
-
-  void _flipEqualSort() => app.settings.update((x) => x.equalSortAsc = !x.equalSortAsc);
-
-  /// Resets No pecking order filters to defaults: Labels off, sort by Species ascending, search & tags cleared.
-  void _resetEqualFilters() {
-    if (_equalSearch.isNotEmpty || _equalTags.isNotEmpty) {
-      setState(() {
-        _equalSearch = '';
-        _equalTags.clear();
-      });
-    }
-    app.settings.update((x) {
-      x.equalLabels = false;
-      x.equalSort = 'family';
-      x.equalSortAsc = true;
+  void _selectHomeCountBy(String mode) {
+    setState(() {
+      _homeCountBy = mode;
+      if (mode == 'visits' && _homeSort == 'calls') {
+        _homeSort = 'visits';
+      } else if (mode == 'calls' && _homeSort == 'visits') {
+        _homeSort = 'calls';
+      }
     });
   }
 
@@ -595,31 +692,113 @@ class _NativePlateState extends State<NativePlate> {
     setState(() {
       _homeSort = opt.key;
       _homeSortAsc = opt.defaultAsc;
+      if (opt.key == 'visits' || opt.key == 'calls') {
+        _homeCountBy = opt.key;
+      }
+    });
+  }
+
+  void _toggleHomePreset(FilterPreset preset) {
+    final active = _homeCountBy == preset.countBy &&
+        _homeSort == preset.sortKey &&
+        _homeSortAsc == preset.ascending &&
+        _homeTags.length == preset.tagIds.length &&
+        _homeTags.containsAll(preset.tagIds);
+    setState(() {
+      if (active) {
+        _homeTags.clear();
+        _homeCountBy = 'visits';
+        _homeSort = _defaultHomeSort();
+        _homeSortAsc = false;
+      } else {
+        _homeCountBy = preset.countBy;
+        _homeSort = preset.sortKey;
+        _homeSortAsc = preset.ascending;
+        _homeTags
+          ..clear()
+          ..addAll(preset.tagIds);
+      }
     });
   }
 
   void _flipHomeSort() => setState(() => _homeSortAsc = !_homeSortAsc);
 
-  /// Resets Home (View 1 + Index of Species) filters to off: no labels, sort
-  /// by Species ascending, search & tags cleared, and closes the filter panel.
-  void _resetHomeFilters() {
+  /// Resets Home (View 1 + Index of Species) filters to the active mode's
+  /// default (`Count = Visits`, sorted by `Latest` locally or `Visits` on a
+  /// remote station), clears labels/search/tags, and closes the filter modal.
+  void _resetHomeFilters({bool? forRemote, bool notify = false}) {
     if (!mounted) return;
-    if (_homeSort != 'family' || !_homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTags.isNotEmpty || _indexSortOpen) {
+    final defSort = _defaultHomeSort(forRemote);
+    if (_homeCountBy != 'visits' ||
+        _homeSort != defSort ||
+        _homeSortAsc ||
+        _homeLabels ||
+        _homeSearch.isNotEmpty ||
+        _homeTags.isNotEmpty ||
+        _findsSonographMode != SonographGridMode.off ||
+        _indexSortOpen) {
       setState(() {
-        _homeSort = 'family';
-        _homeSortAsc = true;
+        _homeCountBy = 'visits';
+        _homeSort = defSort;
+        _homeSortAsc = false;
         _homeLabels = false;
+        _findsLabels = false;
+        _findsSonographMode = SonographGridMode.off;
         _homeSearch = '';
         _homeTags.clear();
         _indexSortOpen = false;
       });
     }
+    if (notify) _say('Filter: Reset', seconds: 2);
+  }
+
+  void _cycleHomeFilter(Set<String> presentTagIds) {
+    final isRemote = app.settings.mode == AppMode.station;
+    final defSort = _defaultHomeSort(isRemote);
+    final defLabel = isRemote ? 'Visits' : 'Visits · Latest';
+    final cycle = <({String label, String countBy, String sortKey, bool asc, Set<String> tags})>[
+      (label: defLabel, countBy: 'visits', sortKey: defSort, asc: false, tags: const {}),
+      (label: 'Calls', countBy: 'calls', sortKey: 'calls', asc: false, tags: const {}),
+      if (!isRemote)
+        (label: 'Visits', countBy: 'visits', sortKey: 'visits', asc: false, tags: const {}),
+      if (isRemote)
+        (label: 'Visits · Latest', countBy: 'visits', sortKey: 'recent', asc: false, tags: const {}),
+      (label: 'Wingspan', countBy: 'visits', sortKey: 'wingspan', asc: false, tags: const {}),
+      (label: 'Weight', countBy: 'visits', sortKey: 'weight', asc: false, tags: const {}),
+      if (presentTagIds.contains('bocc_red'))
+        (label: 'Endangered', countBy: 'visits', sortKey: 'visits', asc: false, tags: const {'bocc_red'}),
+      if (presentTagIds.contains('bats'))
+        (label: 'Bats', countBy: 'visits', sortKey: 'visits', asc: false, tags: const {'bats'}),
+      if (presentTagIds.contains('owls'))
+        (label: 'Owls', countBy: 'visits', sortKey: 'visits', asc: false, tags: const {'owls'}),
+      if (presentTagIds.contains('nocturnal'))
+        (label: 'Nocturnal', countBy: 'visits', sortKey: 'visits', asc: false, tags: const {'nocturnal'}),
+    ];
+    final cur = cycle.indexWhere((e) =>
+        _homeCountBy == e.countBy &&
+        _homeSort == e.sortKey &&
+        _homeSortAsc == e.asc &&
+        _homeTags.length == e.tags.length &&
+        _homeTags.containsAll(e.tags) &&
+        _homeSearch.trim().isEmpty);
+    final nextIdx = (cur + 1) % cycle.length;
+    final next = cycle[nextIdx];
+    setState(() {
+      _homeCountBy = next.countBy;
+      _homeSort = next.sortKey;
+      _homeSortAsc = next.asc;
+      _homeSearch = '';
+      _homeTags
+        ..clear()
+        ..addAll(next.tags);
+    });
+    _say(nextIdx == 0 ? 'Filter: Reset' : 'Filter: ${next.label}', seconds: 2);
   }
 
   /// Tags present among [rows] (plus any currently selected tags so the user
   /// can always toggle them off).
   List<BirdTag> _availableTagsFor(List<_Row> rows, Set<String> heardSet, {Set<String> keepTagIds = const {}}) {
-    final present = <String>{...keepTagIds};
+    final present = <String>{'starred', ...keepTagIds};
     for (final r in rows) {
       for (final t in tagsForSpecies(
         sci: r.sci,
@@ -627,6 +806,7 @@ class _NativePlateState extends State<NativePlate> {
         trait: _traits?.of(r.sci),
         likelihoodToday: app.geo.likelihoodToday(r.sci),
         heardByMe: heardSet.contains(r.sci),
+        starred: app.settings.isStarred(r.sci),
       )) {
         present.add(t.id);
       }
@@ -647,6 +827,7 @@ class _NativePlateState extends State<NativePlate> {
             trait: _traits?.of(r.sci),
             likelihoodToday: app.geo.likelihoodToday(r.sci),
             heardByMe: heardSet.contains(r.sci),
+            starred: app.settings.isStarred(r.sci),
           ));
     }
     final q = query.trim().toLowerCase();
@@ -671,6 +852,59 @@ class _NativePlateState extends State<NativePlate> {
     ];
   }
 
+  void _openDiscoveredBirdsMap() {
+    final entries = app.journal.activeEntries(app.settings);
+    final byUuid = <String, Session>{
+      for (final s in app.store.sessions) s.uuid: s,
+    };
+    final fallbackCoords = <String, ({double lat, double lon, DateTime when})>{};
+    for (final d in app.store.all) {
+      final lat = d.lat ?? (d.sessionUuid == null ? null : byUuid[d.sessionUuid!]?.lat);
+      final lon = d.lon ?? (d.sessionUuid == null ? null : byUuid[d.sessionUuid!]?.lon);
+      if (lat == null || lon == null) continue;
+      final prev = fallbackCoords[d.sci];
+      if (prev == null || d.at.isAfter(prev.when)) {
+        fallbackCoords[d.sci] = (lat: lat, lon: lon, when: d.at);
+      }
+    }
+
+    final birds = <WalkBird>[];
+    final rows = <_Row>[];
+    for (final e in entries) {
+      final common = app.curation.commonName(e.sci, e.common);
+      final row = _Row(e.sci, common)
+        ..count = e.count
+        ..last = e.lastSeenAt;
+      rows.add(row);
+      final fb = fallbackCoords[e.sci];
+      final lat = e.lat ?? fb?.lat;
+      final lon = e.lon ?? fb?.lon;
+      if (lat != null && lon != null) {
+        birds.add(WalkBird(e.sci, common, LatLng(lat, lon), e.lastSeenAt));
+      }
+    }
+    birds.sort((a, b) => a.when.compareTo(b.when));
+
+    final center = birds.isNotEmpty
+        ? birds.last.at
+        : (app.geo.location != null ? LatLng(app.geo.location!.$1, app.geo.location!.$2) : null);
+    final walk = Walk(
+      key: 'journal:${birds.length}',
+      trail: const [],
+      birds: birds,
+      live: false,
+      start: entries.isEmpty
+          ? DateTime.now()
+          : entries.map((e) => e.firstSeenAt).reduce((a, b) => a.isBefore(b) ? a : b),
+      place: center,
+    );
+    _mapFullScreen(
+      () => walk,
+      rows,
+      catalogSpecies: [for (final r in rows) (sci: r.sci, common: r.common)],
+    );
+  }
+
   void _openJournal() {
     final lib = _lib;
     final traits = _traits;
@@ -683,6 +917,8 @@ class _NativePlateState extends State<NativePlate> {
       traits: traits,
       stationPlace: f?.place,
       stationName: f?.station.name,
+      onOpenDiscoveredMap: _openDiscoveredBirdsMap,
+      onExport: _openCurrentExport,
       onOpenSpeciesMap: (sci, common, {required bool nearby, required RangeSeason season, required List<({String sci, String common})> catalog}) {
         final rows = _rows(f == null ? app.store.selected : null);
         _openSpeciesOnMap(
@@ -697,18 +933,21 @@ class _NativePlateState extends State<NativePlate> {
     );
   }
 
-  /// Tapping a Bird Tag on a BirdCard loads matching species into No pecking
-  /// order when present in the active view.
+  /// Tapping a Bird Tag on a BirdCard opens Field Notes for `Heard by me`,
+  /// or loads matching species into No pecking order when present in this view.
   void _handleTagTap(BirdTag tag, List<_Row> currentRows, Set<String> heardSet) {
+    if (tag.id == 'heard') {
+      _openJournal();
+      return;
+    }
     final matches = _filterByQuery(currentRows, '', tagIds: {tag.id}, heardSet: heardSet);
     if (matches.isNotEmpty) {
       final equalIdx = plateModes.indexWhere((m) => m.key == 'equal') + 1;
       setState(() {
-        _equalTags
+        _homeTags
           ..clear()
           ..add(tag.id);
-        _equalSearch = '';
-        _sortOpen = false;
+        _homeSearch = '';
         _indexSortOpen = false;
         _zoomTier = 1.0;
         _zoomScale = 1.0;
@@ -790,12 +1029,58 @@ class _NativePlateState extends State<NativePlate> {
         key = best * 10.0 + (lumSum / count);
       }
       _colourKey[sci] = key;
-      if (mounted && (app.settings.equalSort == 'colour' || _homeSort == 'colour')) setState(() {});
+      if (mounted && _homeSort == 'colour') setState(() {});
     } catch (e) {
       debugPrint('colour $sci: $e');
       _colourKey[sci] = 999;
     } finally {
       _colourLoading.remove(sci);
+    }
+  }
+
+  String? _indexValueLabel(_Row r, {StationFeed? feed, Map<String, double>? localHours}) {
+    switch (_homeSort) {
+      case 'wingspan':
+        final w = _traits?.of(r.sci)?.wingspanCm;
+        return w != null ? formatWingspan(w) : '—';
+      case 'weight':
+        final g = _traits?.of(r.sci)?.massGrams;
+        return g != null ? formatWeight(g) : '—';
+      case 'recent':
+        return r.last != null ? clock(r.last!) : '—';
+      case 'active':
+        double? h;
+        if (feed != null) {
+          final scope = '${feed.station.id}:${feed.day != null ? ymd(feed.day!) : feed.span.name}:${feed.light.name}';
+          final k = '$scope|${r.sci}';
+          if (_remoteActiveHour.containsKey(k)) {
+            h = _remoteActiveHour[k];
+          } else if (r.last != null) {
+            h = r.last!.hour + r.last!.minute / 60.0;
+          }
+        } else {
+          h = localHours?[r.sci];
+        }
+        if (h == null) return '—';
+        final mins = ((h % 24) * 60).round() % (24 * 60);
+        return '${(mins ~/ 60).toString().padLeft(2, '0')}:${(mins % 60).toString().padLeft(2, '0')}';
+      case 'likely':
+        final p = app.geo.likelihoodToday(r.sci);
+        return p != null ? '${(p * 100).round()}%' : '—';
+      case 'rare':
+        final b = boccStatusOf(r.sci);
+        if (b == BoccStatus.red) return 'Red';
+        if (b == BoccStatus.amber) return 'Amber';
+        return switch (_traits?.of(r.sci)?.iucnRank) {
+          5 => 'CR',
+          4 => 'EN',
+          3 => 'VU',
+          2 => 'NT',
+          1 => 'LC',
+          _ => null,
+        };
+      default:
+        return null;
     }
   }
 
@@ -880,6 +1165,15 @@ class _NativePlateState extends State<NativePlate> {
       case 'likely':
         out.sort((a, b) => cmpOptNum(
             app.geo.likelihoodToday(a.sci), app.geo.likelihoodToday(b.sci), a.common, b.common));
+      case 'visits':
+        out.sort((a, b) {
+          final va = a.visits > 0 ? a.visits : a.count;
+          final vb = b.visits > 0 ? b.visits : b.count;
+          final c = va.compareTo(vb);
+          if (c != 0) return c * dir;
+          final cc = a.count.compareTo(b.count);
+          return cc != 0 ? cc * dir : a.common.toLowerCase().compareTo(b.common.toLowerCase());
+        });
       default: // 'calls'
         out.sort((a, b) {
           final c = a.count.compareTo(b.count);
@@ -906,14 +1200,22 @@ class _NativePlateState extends State<NativePlate> {
   // ---- the walk on a map, in place of the collage --------------------------
 
   void _goHome() {
-    if (_sortOpen || _indexSortOpen || _zoomTier != 1.0 || _zoomScale != 1.0 ||
-        _homeSort != 'family' || !_homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTags.isNotEmpty) {
+    if (app.settings.mode == AppMode.listen && app.store.sessions.isNotEmpty) {
+      app.store.select(app.store.sessions.last);
+    } else if (_feed != null && (_feed!.day != null || _feed!.span != Span.today)) {
+      _feed!.setSpan(Span.today);
+    }
+    final defSort = _defaultHomeSort();
+    if (_indexSortOpen || _zoomTier != 1.0 || _zoomScale != 1.0 ||
+        _homeCountBy != 'visits' ||
+        _homeSort != defSort || _homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTags.isNotEmpty) {
       setState(() {
-        _sortOpen = false;
         _indexSortOpen = false;
-        _homeSort = 'family';
-        _homeSortAsc = true;
+        _homeCountBy = 'visits';
+        _homeSort = defSort;
+        _homeSortAsc = false;
         _homeLabels = false;
+        _findsLabels = false;
         _homeSearch = '';
         _homeTags.clear();
         _zoomTier = 1.0;
@@ -942,14 +1244,17 @@ class _NativePlateState extends State<NativePlate> {
       }
     }
     if (best != null) app.store.select(best);
-    if (_sortOpen || _indexSortOpen || _zoomTier != 1.0 || _zoomScale != 1.0 ||
-        _homeSort != 'family' || !_homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTags.isNotEmpty) {
+    final defSort = _defaultHomeSort(false);
+    if (_indexSortOpen || _zoomTier != 1.0 || _zoomScale != 1.0 ||
+        _homeCountBy != 'visits' ||
+        _homeSort != defSort || _homeSortAsc || _homeLabels || _homeSearch.isNotEmpty || _homeTags.isNotEmpty) {
       setState(() {
-        _sortOpen = false;
         _indexSortOpen = false;
-        _homeSort = 'family';
-        _homeSortAsc = true;
+        _homeCountBy = 'visits';
+        _homeSort = defSort;
+        _homeSortAsc = false;
         _homeLabels = false;
+        _findsLabels = false;
         _homeSearch = '';
         _homeTags.clear();
         _zoomTier = 1.0;
@@ -961,6 +1266,14 @@ class _NativePlateState extends State<NativePlate> {
       x.plateMode = defaultPlateMode;
       x.nativeSizeBy = 'time';
     });
+    if (best != null && app.settings.autoShowSummary) {
+      final target = best;
+      Future<void>.microtask(() {
+        if (mounted && app.store.selected?.uuid == target.uuid) {
+          unawaited(_openFieldSummary(localSession: target));
+        }
+      });
+    }
   }
 
   /// Opens the full-screen sonograph (landscape on phones). For local sessions
@@ -981,28 +1294,464 @@ class _NativePlateState extends State<NativePlate> {
             : (app.engine.running ? SonographViewMode.live : SonographViewMode.replay),
         artOf: (sci) => _art[sci],
         onOpenCalendar: _pickDay,
-        onOpenSpecies: (sci) {
-          final row = _rows(_feed == null ? app.store.selected : null).where((r) => r.sci == sci).firstOrNull;
-          if (row != null) _openCard(row);
-        },
+        onExport: _openCurrentExport,
+        traits: _traits,
+        onOpenSpecies: _openCardBySci,
       ),
     ));
   }
 
-  Future<void> _logManualSighting() =>
-      LogSightingDialog.show(context, app: app, initialSession: app.store.selected);
+  void _openCardBySci(String sci) {
+    final cleanSci = sci.trim();
+    if (!mounted || cleanSci.isEmpty) return;
+    if (_lib == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _lib != null) _openCardBySci(cleanSci);
+      });
+      return;
+    }
+    final ses = _feed == null ? app.store.selected : null;
+    final hit = _rows(ses).where((r) => r.sci == cleanSci).firstOrNull;
+    if (hit != null) {
+      final dets = ses == null ? null : app.store.forPlate(app.settings.plateModel, session: ses);
+      _openCard(hit, heard: dets);
+      return;
+    }
+    final allMatches = [
+      for (final d in app.store.all)
+        if (d.sci == cleanSci) d,
+    ]..sort((a, b) => b.at.compareTo(a.at));
+    if (allMatches.isNotEmpty) {
+      final latest = allMatches.first;
+      final row = _Row(cleanSci, latest.common)
+        ..count = allMatches.length
+        ..last = latest.at;
+      _openCard(row, heard: allMatches);
+      return;
+    }
+    final j = app.journal.entries[cleanSci];
+    final common = app.curation.commonName(cleanSci, j?.common ?? cleanSci);
+    _openCard(_Row(cleanSci, common), isSample: j == null);
+  }
+
+  void _openFinds({bool returnToSummary = false, Session? summarySession}) {
+    final idx = plateModes.indexWhere((m) => m.key == 'equal');
+    if (idx < 0) return;
+    _returnToSummaryFromFinds = returnToSummary;
+    _summaryReturnSession = returnToSummary ? summarySession : null;
+    app.settings.update((x) {
+      x.plateMode = idx + 1;
+      x.nativeSizeBy = 'equal';
+    });
+  }
+
+  ({String sci, String common})? _rarestOf(Iterable<({String sci, String common, int count})> items) {
+    final list = items.toList();
+    if (list.isEmpty) return null;
+    ({String sci, String common})? best;
+    var bestScore = double.infinity;
+    var bestCalls = 1 << 30;
+    for (final it in list) {
+      var score = _traits?.of(it.sci)?.rarityScore;
+      if (score == null) {
+        final bocc = boccStatusOf(it.sci);
+        if (bocc == BoccStatus.red) {
+          score = 100.0;
+        } else if (bocc == BoccStatus.amber) {
+          score = 200.0;
+        } else {
+          score = 500.0;
+        }
+      }
+      if (score < bestScore || (score == bestScore && it.count < bestCalls)) {
+        bestScore = score;
+        bestCalls = it.count;
+        best = (sci: it.sci, common: it.common);
+      }
+    }
+    return best;
+  }
+
+  Future<void> _openCurrentExport(BuildContext ctx, {Session? localSession}) async {
+    final f = localSession != null ? null : _feed;
+    if (f != null) {
+      final species = f.species ?? const <StationSpecies>[];
+      final calls = f.dayCalls == null
+          ? null
+          : [
+              for (final c in f.dayCalls!)
+                if (!app.settings.isIgnoredSpecies(c.common, c.sci)) c,
+            ];
+      final records = [
+        for (final c in calls ?? const <StationCall>[])
+          EcologicalRecord.fromStationCall(c, f.station, place: f.place),
+      ];
+      final hourlySp = List<int>.filled(24, 0);
+      final hourlyCalls = List<int>.filled(24, 0);
+      final hourlyMinBins = List.generate(24, (_) => <int>{});
+      for (final s in species) {
+        if (s.hourly != null && s.hourly!.length == 24) {
+          for (var h = 0; h < 24; h++) {
+            if (s.hourly![h] > 0) {
+              hourlySp[h]++;
+              hourlyCalls[h] += s.hourly![h];
+            }
+          }
+        }
+      }
+      for (final c in calls ?? const <StationCall>[]) {
+        hourlyMinBins[c.at.hour].add(c.at.millisecondsSinceEpoch ~/ 60000);
+      }
+      await EcologicalExportDialog.show(
+        ctx,
+        records: records,
+        locationName: f.station.name,
+        dateLabel: f.dates,
+        start: f.day ?? DateTime.now(),
+        lat: f.place?.$1,
+        lon: f.place?.$2,
+        species: [
+          for (final s in species)
+            (
+              sci: s.sci,
+              common: app.curation.commonName(s.sci, s.common),
+              count: s.count,
+              activeMinutes: s.activeMinutes,
+            ),
+        ],
+        hourlySpecies: hourlySp,
+        hourlyActiveMinutes: [for (final b in hourlyMinBins) b.length],
+        hourlyCalls: hourlyCalls,
+        weather: f.weather,
+        verifierName: app.settings.verifierName,
+      );
+      return;
+    }
+
+    final ses = localSession ?? app.store.selected;
+    if (ses == null) {
+      _say('Nothing recorded yet.');
+      return;
+    }
+    final dets = [
+      for (final d in app.store.forPlate(app.settings.plateModel, session: ses))
+        if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d,
+    ];
+    final records = [for (final d in dets) EcologicalRecord.fromLocal(d, ses)];
+    final hourlySpSets = List.generate(24, (_) => <String>{});
+    final hourlyCalls = List<int>.filled(24, 0);
+    final hourlyMinBins = List.generate(24, (_) => <int>{});
+    final bySci = <String, ({String common, int count, List<Detection> list})>{};
+    for (final d in dets) {
+      final h = d.at.hour;
+      hourlySpSets[h].add(d.sci);
+      hourlyCalls[h]++;
+      hourlyMinBins[h].add(d.at.millisecondsSinceEpoch ~/ 60000);
+      final prev = bySci[d.sci];
+      if (prev == null) {
+        bySci[d.sci] = (
+          common: app.curation.commonName(d.sci, d.common),
+          count: 1,
+          list: [d],
+        );
+      } else {
+        prev.list.add(d);
+        bySci[d.sci] = (common: prev.common, count: prev.count + 1, list: prev.list);
+      }
+    }
+    final end = ses.end ?? (dets.isEmpty ? ses.start : dets.map((d) => d.at).reduce((a, b) => a.isAfter(b) ? a : b));
+    final path = [for (final p in ses.track) (p.lat, p.lon)];
+    await EcologicalExportDialog.show(
+      ctx,
+      records: records,
+      locationName: ses.placeName ?? 'Local walk',
+      dateLabel: day(ses.start),
+      start: ses.start,
+      duration: end.difference(ses.start),
+      distanceKm: path.length >= 2 ? trackDistanceKm(ses.track) : null,
+      lat: ses.lat,
+      lon: ses.lon,
+      species: [
+        for (final e in bySci.entries)
+          (
+            sci: e.key,
+            common: e.value.common,
+            count: e.value.count,
+            activeMinutes: activeMinutesForDetections(e.value.list),
+          ),
+      ],
+      hourlySpecies: [for (final s in hourlySpSets) s.length],
+      hourlyActiveMinutes: [for (final b in hourlyMinBins) b.length],
+      hourlyCalls: hourlyCalls,
+      weather: ses.weather,
+      verifierName: app.settings.verifierName,
+    );
+  }
+
+  ({String sci, String common, String reason, File? file, String? url, File? audioFile, String? audioUrl})?
+      _pickFeaturedRemoteSonograph(
+    FieldNoteSummary summary,
+    List<StationCall>? calls,
+  ) {
+    if (calls == null || calls.isEmpty) return null;
+    final candidates = <({String sci, String common, String reason})>[
+      for (final s in summary.redListSpecies) (sci: s.sci, common: s.common, reason: 'Red-listed'),
+      for (final s in summary.amberListSpecies) (sci: s.sci, common: s.common, reason: 'Amber-listed'),
+      if (summary.rarestSpecies != null)
+        (sci: summary.rarestSpecies!.sci, common: summary.rarestSpecies!.common, reason: 'Rarest'),
+    ];
+    for (final c in candidates) {
+      for (final call in calls) {
+        if (call.sci == c.sci && call.spectrogramUrl != null && call.spectrogramUrl!.isNotEmpty) {
+          return (
+            sci: c.sci,
+            common: c.common,
+            reason: c.reason,
+            file: null,
+            url: call.spectrogramUrl,
+            audioFile: null,
+            audioUrl: call.audioUrl,
+          );
+        }
+      }
+    }
+    return null;
+  }
+
+  ({String sci, String common, String reason, File? file, String? url, File? audioFile, String? audioUrl})?
+      _pickFeaturedLocalSonograph(
+    FieldNoteSummary summary,
+    List<Detection> dets,
+  ) {
+    final candidates = <({String sci, String common, String reason})>[
+      for (final s in summary.redListSpecies) (sci: s.sci, common: s.common, reason: 'Red-listed'),
+      for (final s in summary.amberListSpecies) (sci: s.sci, common: s.common, reason: 'Amber-listed'),
+      if (summary.rarestSpecies != null)
+        (sci: summary.rarestSpecies!.sci, common: summary.rarestSpecies!.common, reason: 'Rarest'),
+    ];
+    for (final c in candidates) {
+      for (final d in dets) {
+        if (d.sci == c.sci && d.hasClip) {
+          final file = app.store.spectrogramFileOf(d);
+          if (file.existsSync()) {
+            final clipFile = app.store.clipFileOf(d);
+            return (
+              sci: c.sci,
+              common: c.common,
+              reason: c.reason,
+              file: file,
+              url: null,
+              audioFile: clipFile.existsSync() ? clipFile : null,
+              audioUrl: null,
+            );
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  Future<void> _openFieldSummary({Session? localSession}) async {
+    final f = localSession != null ? null : _feed;
+    if (f != null) {
+      final species = [
+        for (final s in f.species ?? const <StationSpecies>[])
+          if (!app.settings.isIgnoredSpecies(s.common, s.sci)) s,
+      ];
+      if (species.isEmpty) {
+        _say('Nothing heard in this period yet.');
+        return;
+      }
+      var stationPlaceName = _stationPlaceNames[f.station.id];
+      var stationPlaceArea = _stationPlaceAreas[f.station.id];
+      if (f.place != null && (stationPlaceName == null || stationPlaceArea == null)) {
+        if (stationPlaceName == null) {
+          final resolved = await nearestPlace(f.place!.$1, f.place!.$2);
+          if (!mounted) return;
+          if (resolved != null) {
+            _stationPlaceNames[f.station.id] = resolved;
+            stationPlaceName = resolved;
+          }
+        }
+        if (stationPlaceArea == null) {
+          final resolvedArea = await areaOfWalk([f.place!]);
+          if (!mounted) return;
+          if (resolvedArea != null) {
+            _stationPlaceAreas[f.station.id] = resolvedArea;
+            stationPlaceArea = resolvedArea;
+          }
+        }
+      }
+      final calls = f.dayCalls == null
+          ? null
+          : [
+              for (final c in f.dayCalls!)
+                if (!app.settings.isIgnoredSpecies(c.common, c.sci)) c,
+            ];
+      final rarest = _rarestOf([
+        for (final s in species)
+          (sci: s.sci, common: app.curation.commonName(s.sci, s.common), count: s.count),
+      ]);
+      final summary = FieldNoteSummary.fromStationDay(
+        station: f.station,
+        dateLabel: f.dates,
+        species: species,
+        calls: calls,
+        weather: f.weather,
+        stationPlace: f.place,
+        placeName: stationPlaceName,
+        placeArea: stationPlaceArea,
+        rarestSpecies: rarest,
+        isSingleDay: f.day != null || f.span == Span.today,
+        displayName: (sci, fallback) => app.curation.commonName(sci, fallback),
+      );
+      final featuredSonograph = _pickFeaturedRemoteSonograph(summary, calls);
+      if (!mounted) return;
+      await WalkSummarySheet.show(
+        context,
+        summary: summary,
+        artOf: (sci) => _art[sci],
+        loadArt: _lib == null ? null : (sci, common) => _lib!.plateFor(sci, common, _style),
+        featuredSonograph: featuredSonograph,
+        loadSonograph: featuredSonograph != null
+            ? null
+            : (sci) async {
+                final sp = species.where((s) => s.sci == sci).firstOrNull;
+                if (sp == null) return null;
+                final recs = await f.recordings(sp);
+                final match = recs
+                    .where((r) => r.spectrogramUrl != null && r.spectrogramUrl!.isNotEmpty)
+                    .firstOrNull;
+                if (match == null) return null;
+                return (file: null, url: match.spectrogramUrl, audioFile: null, audioUrl: match.audioUrl);
+              },
+        onOpenSpecies: (sci) {
+          final row = _rows(null).where((r) => r.sci == sci).firstOrNull;
+          if (row != null) _openCard(row);
+        },
+        onOpenMap: () => unawaited(_openMap(f, _rows(null))),
+        onOpenFinds: () => _openFinds(returnToSummary: true),
+        canStepPrev: f.canStepBack,
+        canStepNext: f.canStepOn,
+        onStepPrev: () {
+          f.stepDay(-1);
+          unawaited(_openStationSummaryWhenReady(f, force: true));
+        },
+        onStepNext: () {
+          f.stepDay(1);
+          unawaited(_openStationSummaryWhenReady(f, force: true));
+        },
+        onOpenCalendar: () => unawaited(_pickDay(forceSummary: true, popExistingSummaryOnPick: true)),
+        onExport: (ctx) => _openCurrentExport(ctx),
+      );
+      return;
+    }
+
+    final ses = localSession ?? app.store.selected;
+    if (ses == null) {
+      _say('Nothing recorded yet.');
+      return;
+    }
+    final dets = [
+      for (final d in app.store.forPlate(app.settings.plateModel, session: ses))
+        if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d,
+    ];
+    if (dets.isEmpty) {
+      _say('No species recorded in this walk yet.');
+      return;
+    }
+    var sessionChanged = false;
+    if (ses.hasPlace && (ses.placeName == null || ses.placeName!.isEmpty)) {
+      final resolved = await nearestPlace(ses.lat!, ses.lon!);
+      if (!mounted) return;
+      if (resolved != null && resolved.isNotEmpty) {
+        ses.placeName = resolved;
+        sessionChanged = true;
+      }
+    }
+    if (ses.hasPlace && ses.placeArea == null) {
+      final path = ses.track.isNotEmpty ? [for (final p in ses.track) (p.lat, p.lon)] : [(ses.lat!, ses.lon!)];
+      final resolvedArea = await areaOfWalk(path);
+      if (!mounted) return;
+      if (resolvedArea != null) {
+        ses.placeArea = resolvedArea;
+        sessionChanged = true;
+      }
+    }
+    if (ses.hasPlace && ses.weather == null && app.settings.recordWeather) {
+      final w = await fetchWeather(ses.lat!, ses.lon!, at: ses.start);
+      if (!mounted) return;
+      if (w != null) {
+        ses.weather = w;
+        sessionChanged = true;
+      }
+    }
+    if (sessionChanged) unawaited(app.store.saveSession(ses));
+    final sesCounts = <String, ({String common, int count})>{};
+    for (final d in dets) {
+      final prev = sesCounts[d.sci];
+      sesCounts[d.sci] = prev == null
+          ? (common: app.curation.commonName(d.sci, d.common), count: 1)
+          : (common: prev.common, count: prev.count + 1);
+    }
+    final rarest = _rarestOf([
+      for (final e in sesCounts.entries) (sci: e.key, common: e.value.common, count: e.value.count),
+    ]);
+    final sesIndex = app.store.sessions.indexOf(ses);
+    final sesCount = app.store.sessions.length;
+    final summary = FieldNoteSummary.fromLocalSession(
+      session: ses,
+      detections: dets,
+      journal: app.journal,
+      sessionNumber: sesIndex >= 0 ? sesIndex + 1 : null,
+      rarestSpecies: rarest,
+      displayName: (sci, fallback) => app.curation.commonName(sci, fallback),
+    );
+    final featuredSonograph = _pickFeaturedLocalSonograph(summary, dets);
+    if (!mounted) return;
+    await WalkSummarySheet.show(
+      context,
+      summary: summary,
+      artOf: (sci) => _art[sci],
+      loadArt: _lib == null ? null : (sci, common) => _lib!.plateFor(sci, common, _style),
+      featuredSonograph: featuredSonograph,
+      onOpenSpecies: (sci) {
+        final row = _rows(ses).where((r) => r.sci == sci).firstOrNull;
+        if (row != null) _openCard(row, heard: dets);
+      },
+      onOpenMap: () => unawaited(_openMap(null, _rows(ses))),
+      onOpenFinds: () => _openFinds(returnToSummary: true, summarySession: ses),
+      canStepPrev: sesIndex > 0,
+      canStepNext: sesIndex >= 0 && sesIndex < sesCount - 1,
+      onStepPrev: () {
+        app.store.step(-1);
+        final next = app.store.selected;
+        if (next != null) unawaited(_openFieldSummary(localSession: next));
+      },
+      onStepNext: () {
+        app.store.step(1);
+        final next = app.store.selected;
+        if (next != null) unawaited(_openFieldSummary(localSession: next));
+      },
+      onOpenCalendar: () => unawaited(_pickDay(forceSummary: true, popExistingSummaryOnPick: true)),
+      onExport: (ctx) => _openCurrentExport(ctx, localSession: ses),
+    );
+  }
 
   /// The map step of the view cycle (and Quick Launch -> Map): opens the walk
   /// or station in full-screen map mode, zoomed close to the trail. Closing
-  /// returns to View 1.
-  Future<void> _openMap(StationFeed? feed, List<_Row> rows) async {
+  /// returns to View 1, or back to Summary when opened from Summary.
+  Future<void> _openMap(
+    StationFeed? feed,
+    List<_Row> rows, {
+    bool returnToSummary = false,
+    Session? summarySession,
+  }) async {
     final store = app.store;
     if (feed == null && store.selected == null) {
-      _goHome();
       return;
     }
     if (app.settings.showMap) app.settings.update((x) => x.showMap = false);
-    _pickedFromCalendar = false;
     await _mapFullScreen(
       () => feed != null
           ? Walk.station(feed.station.name, feed.place)
@@ -1012,14 +1761,16 @@ class _NativePlateState extends State<NativePlate> {
                   ignore: app.settings.isIgnoredSpecies)),
       rows,
     );
-    if (mounted && !_pickedFromCalendar) _goHome();
+    if (returnToSummary && mounted) {
+      unawaited(_openFieldSummary(localSession: summarySession));
+    }
   }
 
   /// The calendar button (day_picker.dart): picking a session or station day
   /// always opens the default view (Local or Remote) with Index of Species
   /// expanded and Home filters reset to off. Returns true when a day/session
   /// was selected.
-  Future<bool> _pickDay() async {
+  Future<bool> _pickDay({bool forceSummary = false, bool popExistingSummaryOnPick = false}) async {
     final f = _feed;
     if (f != null) {
       // a station: any day since its records began
@@ -1036,13 +1787,18 @@ class _NativePlateState extends State<NativePlate> {
         ),
       );
       if (picked == null || !mounted) return false;
+      if (popExistingSummaryOnPick) {
+        await Navigator.of(context).maybePop();
+        if (!mounted) return false;
+      }
       f.setDay(picked);
       setState(() {
-        _sortOpen = false;
         _indexSortOpen = false;
-        _homeSort = 'family';
-        _homeSortAsc = true;
+        _homeCountBy = 'visits';
+        _homeSort = 'visits';
+        _homeSortAsc = false;
         _homeLabels = false;
+        _findsLabels = false;
         _homeSearch = '';
         _homeTags.clear();
         _zoomTier = 1.0;
@@ -1053,6 +1809,9 @@ class _NativePlateState extends State<NativePlate> {
         x.nativeSizeBy = 'calls';
         x.nativeIndexFolded = false;
       });
+      if (forceSummary || app.settings.autoShowSummary) {
+        unawaited(_openStationSummaryWhenReady(f, force: forceSummary));
+      }
       return true;
     }
     final store = app.store;
@@ -1069,13 +1828,18 @@ class _NativePlateState extends State<NativePlate> {
       ),
     );
     if (picked == null || !mounted) return false;
+    if (popExistingSummaryOnPick) {
+      await Navigator.of(context).maybePop();
+      if (!mounted) return false;
+    }
     store.select(picked);
     setState(() {
-      _sortOpen = false;
       _indexSortOpen = false;
-      _homeSort = 'family';
-      _homeSortAsc = true;
+      _homeCountBy = 'visits';
+      _homeSort = 'recent';
+      _homeSortAsc = false;
       _homeLabels = false;
+      _findsLabels = false;
       _homeSearch = '';
       _homeTags.clear();
       _zoomTier = 1.0;
@@ -1086,7 +1850,37 @@ class _NativePlateState extends State<NativePlate> {
       x.nativeSizeBy = 'time';
       x.nativeIndexFolded = false;
     });
+    if (forceSummary || app.settings.autoShowSummary) {
+      Future<void>.microtask(() {
+        if (mounted && app.store.selected?.uuid == picked.uuid) {
+          unawaited(_openFieldSummary(localSession: picked));
+        }
+      });
+    }
     return true;
+  }
+
+  Future<void> _openStationSummaryWhenReady(StationFeed f, {bool force = false}) async {
+    if (f.loading) {
+      final done = Completer<void>();
+      void onFeed() {
+        if (!f.loading && !done.isCompleted) done.complete();
+      }
+
+      f.addListener(onFeed);
+      try {
+        await done.future.timeout(const Duration(seconds: 6), onTimeout: () {});
+      } finally {
+        f.removeListener(onFeed);
+      }
+    }
+    if (!mounted || _feed != f || (!force && !app.settings.autoShowSummary)) return;
+    final hasSpecies = (f.species ?? const <StationSpecies>[]).any(
+      (s) => !app.settings.isIgnoredSpecies(s.common, s.sci),
+    );
+    if (hasSpecies) {
+      await _openFieldSummary();
+    }
   }
 
   /// A cross on the map: the bird's card, from this session's row when it
@@ -1143,7 +1937,8 @@ class _NativePlateState extends State<NativePlate> {
     Future<Uint8List?> mapPicture() async {
       final box = mapShotKey.currentContext?.findRenderObject();
       if (box is! RenderRepaintBoundary) return null;
-      final image = await box.toImage(pixelRatio: MediaQuery.devicePixelRatioOf(context));
+      final ratio = screenshotPixelRatio(box.size, MediaQuery.devicePixelRatioOf(context));
+      final image = await box.toImage(pixelRatio: ratio);
       try {
         final png = await image.toByteData(format: ui.ImageByteFormat.png);
         return png?.buffer.asUint8List();
@@ -1197,18 +1992,6 @@ class _NativePlateState extends State<NativePlate> {
               builder: (context, _) {
                 final passed =
                     app.settings.mapExtras ? (_landmarks.walk?.passed ?? const <Passed>[]) : const <Passed>[];
-                final btnStyle = app.settings.mapButtonStyle;
-                final isMadder = btnStyle == 'madder';
-                final isInk = btnStyle == 'ink';
-                final btnBg = isMadder
-                    ? madder
-                    : isInk
-                        ? paper.withValues(alpha: 0.85)
-                        : paper.withValues(alpha: 0.94);
-                final btnFg = isMadder ? paper : (isInk ? ink : madder);
-                final btnShape = isMadder
-                    ? const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(4)))
-                    : const CircleBorder(side: BorderSide(color: rule));
                 return Stack(children: [
                   Positioned.fill(
                     child: RepaintBoundary(
@@ -1243,74 +2026,18 @@ class _NativePlateState extends State<NativePlate> {
                     final pad = MediaQuery.paddingOf(context);
                     final topEdge = pad.top > 24 ? math.max(16.0, pad.top - 14.0) : 10.0;
                     final bottomEdge = pad.bottom > 0 ? 18.0 : 12.0;
-                    final leftEdge = pad.left > 16 ? math.max(14.0, pad.left - 10.0) : 12.0;
                     final rightEdge = pad.right > 16 ? math.max(14.0, pad.right - 10.0) : 12.0;
                     return Positioned.fill(
                       child: Stack(
                         children: [
-                          // Top-right menu button on the map (always visible in all views).
+                          // Top-right close button on the map: returns straight back to the
+                          // active mode's main view (Local or Remote).
                           Positioned(
                             right: rightEdge,
                             top: topEdge,
-                            child: SettingsButton(
-                              app: app,
-                              color: ink,
-                              onGoHome: () => Navigator.of(context).maybePop(),
-                              onOpenMap: () {},
-                              onOpenCalendar: () async {
-                                final picked = await _pickDay();
-                                if (picked && context.mounted) {
-                                  _pickedFromCalendar = true;
-                                  Navigator.of(context).maybePop();
-                                }
-                              },
-                              onOpenJournal: () {
-                                Navigator.of(context).maybePop();
-                                _openJournal();
-                              },
-                              onOpenBestSession: () {
-                                _openBestSession();
-                                Navigator.of(context).maybePop();
-                              },
+                            child: PageCloseButton(
+                              onClose: () => Navigator.of(context).maybePop(),
                             ),
-                          ),
-                          // Bottom-left icon on the map: closes the map and returns
-                          // to View 1 (Most recent on Local / Most heard on Remote).
-                          Positioned(
-                            left: leftEdge,
-                            bottom: bottomEdge,
-                            child: () {
-                              final isRemote = app.settings.mode == AppMode.station;
-                              final backIcon =
-                                  isRemote ? Symbols.view_quilt : Symbols.auto_awesome_mosaic;
-                              final backTip = isRemote ? 'Most heard' : 'Recent ramblings';
-                              return isInk
-                                  ? IconButton(
-                                      constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-                                      padding: EdgeInsets.zero,
-                                      iconSize: 22,
-                                      tooltip: backTip,
-                                      icon: Icon(backIcon, color: ink),
-                                      onPressed: () => Navigator.of(context).maybePop(),
-                                    )
-                                  : Material(
-                                      color: btnBg,
-                                      elevation: 2,
-                                      shadowColor: const Color(0x4D3C280A),
-                                      shape: btnShape,
-                                      clipBehavior: Clip.antiAlias,
-                                      child: InkWell(
-                                        onTap: () => Navigator.of(context).maybePop(),
-                                        child: SizedBox(
-                                          width: 38,
-                                          height: 38,
-                                          child: Center(
-                                            child: Icon(backIcon, size: 21, color: btnFg),
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                            }(),
                           ),
                           // Bottom-right share button on the map (modern style matching filter menu).
                           if (PlateShare.supported)
@@ -1322,6 +2049,7 @@ class _NativePlateState extends State<NativePlate> {
                                 tooltip: 'Share or save the map',
                                 onShare: shareMap,
                                 onSave: saveMap,
+                                onExport: () => unawaited(_openCurrentExport(context)),
                               ),
                             ),
                         ],
@@ -1362,14 +2090,24 @@ class _NativePlateState extends State<NativePlate> {
 
   /// A picture of the plate as it is on screen, without the buttons.
   Future<Uint8List?> _picture() async {
-    final box = _shotKey.currentContext?.findRenderObject();
-    if (box is! RenderRepaintBoundary) return null;
-    final image = await box.toImage(pixelRatio: MediaQuery.devicePixelRatioOf(context));
+    final isEqual = app.settings.plateMode == 'equal';
+    if (isEqual && mounted) {
+      setState(() => _capturingPlate = true);
+      await WidgetsBinding.instance.endOfFrame;
+    }
     try {
-      final png = await image.toByteData(format: ui.ImageByteFormat.png);
-      return png?.buffer.asUint8List();
+      final box = _shotKey.currentContext?.findRenderObject();
+      if (box is! RenderRepaintBoundary) return null;
+      final ratio = screenshotPixelRatio(box.size, MediaQuery.devicePixelRatioOf(context));
+      final image = await box.toImage(pixelRatio: ratio);
+      try {
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        return png?.buffer.asUint8List();
+      } finally {
+        image.dispose();
+      }
     } finally {
-      image.dispose();
+      if (isEqual && mounted) setState(() => _capturingPlate = false);
     }
   }
 
@@ -1404,7 +2142,20 @@ class _NativePlateState extends State<NativePlate> {
     final engine = app.engine;
     if (engine.starting) return;
     if (engine.running) {
+      _watchTimer?.cancel();
+      _watchTimer = null;
+      _watchTick?.cancel();
+      _watchTick = null;
+      _watchEndsAt = null;
+      final ended = app.store.selected;
       await engine.stop();
+      if (!mounted || ended == null) return;
+      final hasBirds = app.store
+          .forPlate(app.settings.plateModel, session: ended)
+          .any((d) => !app.settings.isIgnoredSpecies(d.common, d.sci));
+      if (hasBirds && app.settings.autoShowSummary) {
+        unawaited(_openFieldSummary(localSession: ended));
+      }
       return;
     }
     HapticFeedback.mediumImpact();
@@ -1415,6 +2166,215 @@ class _NativePlateState extends State<NativePlate> {
         action: noModel ? 'Models' : null,
         onAction: noModel ? widget.openSettings : null,
         seconds: 6);
+  }
+
+  Future<void> _openWeather() async {
+    final f = _feed;
+    final ses = f == null ? app.store.selected : null;
+    final coords = f?.place ?? (ses != null && ses.hasPlace ? (ses.lat!, ses.lon!) : null) ?? app.geo.location;
+    final initialWeather = f?.weather ?? ses?.weather;
+    final locLabel = [
+      if (f != null && _stationPlaceNames[f.station.id] != null) _stationPlaceNames[f.station.id]!,
+      if (ses?.placeName != null && ses!.placeName!.isNotEmpty) ses.placeName!,
+      if (coords != null) place(coords.$1, coords.$2),
+    ].firstWhere((s) => s.isNotEmpty, orElse: () => 'Location unavailable');
+
+    Map<String, dynamic>? current = initialWeather;
+    var loading = current == null && coords != null;
+    var triedFetch = false;
+
+    String compass(double deg) {
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[((deg % 360) / 45).round() % 8];
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          if (loading && !triedFetch && coords != null) {
+            triedFetch = true;
+            fetchWeather(coords.$1, coords.$2, at: f?.day ?? ses?.start).then((w) {
+              if (!ctx.mounted) return;
+              if (w != null && ses != null && ses.weather == null) {
+                ses.weather = w;
+                unawaited(app.store.saveSession(ses));
+              }
+              setDialogState(() {
+                current = w;
+                loading = false;
+              });
+            }).catchError((_) {
+              if (ctx.mounted) setDialogState(() => loading = false);
+            });
+          }
+
+          final w = current;
+          final sym = w?['symbol'] as String?;
+          final summaryText = weatherWords(w);
+          final ws = (w?['windSpeedMs'] as num?)?.toDouble();
+          final wd = (w?['windDirectionDeg'] as num?)?.toDouble();
+          final hum = (w?['humidityPercent'] as num?)?.toDouble();
+          final clouds = (w?['cloudCoverPercent'] as num?)?.toInt();
+          final pressure = (w?['pressureHpa'] as num?)?.toDouble();
+          final precip = (w?['precipitationMm'] as num?)?.toDouble();
+          final obsRaw = w?['observedAt'] as String?;
+          final obsTime = obsRaw == null ? null : DateTime.tryParse(obsRaw)?.toLocal();
+          final src = w?['source'] as String?;
+
+          Widget metricRow(String label, String value) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    Text(label, style: const TextStyle(fontFamily: caps, fontSize: 12, color: sepia)),
+                    const Spacer(),
+                    Text(value, style: const TextStyle(fontFamily: serif, fontSize: 15, color: ink)),
+                  ],
+                ),
+              );
+
+          return AlertDialog(
+            backgroundColor: paper,
+            title: Row(
+              children: [
+                Icon(sym != null ? weatherIcon(sym) : Symbols.partly_cloudy_day, color: ink, size: 22),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text('Weather', style: TextStyle(fontFamily: caps, fontSize: 17, color: ink)),
+                ),
+                if (coords != null && !loading)
+                  IconButton(
+                    tooltip: 'Refresh weather',
+                    icon: const Icon(Symbols.refresh, size: 19, color: ink),
+                    onPressed: () {
+                      hapticTap();
+                      setDialogState(() {
+                        loading = true;
+                        triedFetch = false;
+                      });
+                    },
+                  ),
+              ],
+            ),
+            content: SizedBox(
+              width: 340,
+              child: loading
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: ink)),
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          locLabel,
+                          style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13.5, color: sepia),
+                        ),
+                        const SizedBox(height: 10),
+                        if (w == null || summaryText.isEmpty)
+                          Text(
+                            coords == null
+                                ? 'No location available for a weather lookup.'
+                                : 'Weather unavailable right now.',
+                            style: const TextStyle(fontFamily: serif, fontSize: 15, color: ink),
+                          )
+                        else ...[
+                          Text(summaryText, style: const TextStyle(fontFamily: serif, fontSize: 22, color: ink)),
+                          const SizedBox(height: 10),
+                          Divider(height: 1, color: rule.withValues(alpha: 0.6)),
+                          const SizedBox(height: 8),
+                          if (ws != null)
+                            metricRow(
+                              'Wind',
+                              '${(ws * 3.6).round()} km/h${wd == null ? '' : ' ${compass(wd)}'}',
+                            ),
+                          if (hum != null) metricRow('Humidity', '${hum.round()}%'),
+                          if (clouds != null) metricRow('Cloud cover', '$clouds%'),
+                          if (precip != null) metricRow('Precipitation', '${precip.toStringAsFixed(1)} mm/h'),
+                          if (pressure != null) metricRow('Pressure', '${pressure.round()} hPa'),
+                          if (obsTime != null) metricRow('Observed', '${day(obsTime)} · ${clock(obsTime)}'),
+                          if (src != null && src.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              src,
+                              style: const TextStyle(
+                                fontFamily: serif,
+                                fontStyle: FontStyle.italic,
+                                fontSize: 11.5,
+                                color: sepia,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Close', style: TextStyle(fontFamily: caps, color: ink)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openBirdWatch() {
+    return BirdWatchScreen.open(
+      context,
+      app: app,
+      watchEndsAt: () => _watchEndsAt,
+      blueJayArt: _art['Cyanocitta cristata'],
+      blueJayFuture: _lib?.plateFor('Cyanocitta cristata', 'Blue Jay', _style),
+      onStartWatch: () async {
+        if (app.settings.mode != AppMode.listen) {
+          app.settings.update((x) {
+            x.mode = AppMode.listen;
+            x.plateMode = defaultPlateMode;
+            x.nativeSizeBy = 'time';
+          });
+        }
+        if (!app.engine.running) {
+          await _record();
+        }
+        if (!mounted || !app.engine.running) return;
+        final ses = app.store.selected;
+        if (ses != null && !ses.isBirdWatch) {
+          ses.isBirdWatch = true;
+          unawaited(app.store.saveSession(ses));
+        }
+        _watchTimer?.cancel();
+        _watchTick?.cancel();
+        _watchEndsAt = DateTime.now().add(const Duration(hours: 1));
+        _watchTick = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (!mounted) return;
+          setState(() {});
+        });
+        _watchTimer = Timer(const Duration(hours: 1), () async {
+          _watchEndsAt = null;
+          _watchTimer = null;
+          _watchTick?.cancel();
+          _watchTick = null;
+          if (!mounted) return;
+          if (app.engine.running) {
+            final ended = app.store.selected;
+            // Stop recording completely BEFORE playing the gentle cuckoo chime.
+            await app.engine.stop();
+            await BirdChime.playCuckoo();
+            if (!mounted) return;
+            _say('Hour complete.');
+            if (ended != null) {
+              unawaited(_openFieldSummary(localSession: ended));
+            }
+          }
+        });
+        setState(() {});
+      },
+      onStopWatch: _record,
+    );
   }
 
   // The pill's sensors half: show the remote station last shown, always
@@ -1470,6 +2430,35 @@ class _NativePlateState extends State<NativePlate> {
       }
     }
 
+    void openDetectionSonograph(CardRecording rec, SonographPalette palette) {
+      final commonName = app.curation.commonName(r.sci, r.common);
+      Navigator.of(context).push(PageRouteBuilder<void>(
+        fullscreenDialog: true,
+        transitionDuration: const Duration(milliseconds: 200),
+        reverseTransitionDuration: const Duration(milliseconds: 160),
+        transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
+        pageBuilder: (_, __, ___) => FullScreenSonograph(
+          app: app,
+          artOf: (s) => _art[s],
+          initialMode: SonographViewMode.replay,
+          initialPalette: palette,
+          focusClip: SonographFocusClip(
+            key: rec.key,
+            sci: r.sci,
+            common: commonName,
+            at: rec.at,
+            confidence: rec.confidence,
+            detection: rec.detection,
+            audioFile: rec.file,
+            audioUrl: rec.url,
+            clipWindow: rec.clip,
+            spectrogramFile: rec.spectrogramFile,
+            spectrogramUrl: rec.spectrogramUrl,
+          ),
+        ),
+      ));
+    }
+
     if (isSample) {
       BirdCard.show(
         context,
@@ -1483,6 +2472,10 @@ class _NativePlateState extends State<NativePlate> {
           curation: app.curation,
           referenceAudio: refAudio,
           heardByMe: heardSet.contains(r.sci),
+          isStarred: app.settings.isStarred(r.sci),
+          onToggleStar: () => app.settings.toggleStarred(r.sci),
+          isRecording: () => app.engine.running || app.engine.starting,
+          onOpenDetectionSonograph: openDetectionSonograph,
           stationPlace: f?.place,
           stationName: f?.station.name,
           onSelectTag: onTag,
@@ -1510,6 +2503,10 @@ class _NativePlateState extends State<NativePlate> {
           curation: app.curation,
           referenceAudio: refAudio,
           heardByMe: heardSet.contains(r.sci),
+          isStarred: app.settings.isStarred(r.sci),
+          onToggleStar: () => app.settings.toggleStarred(r.sci),
+          isRecording: () => app.engine.running || app.engine.starting,
+          onOpenDetectionSonograph: openDetectionSonograph,
           stationPlace: f.place,
           stationName: f.station.name,
           onSelectTag: onTag,
@@ -1547,10 +2544,29 @@ class _NativePlateState extends State<NativePlate> {
         curation: app.curation,
         referenceAudio: refAudio,
         heardByMe: heardSet.contains(r.sci),
+        isStarred: app.settings.isStarred(r.sci),
+        onToggleStar: () => app.settings.toggleStarred(r.sci),
+        isRecording: () => app.engine.running || app.engine.starting,
+        onOpenDetectionSonograph: openDetectionSonograph,
         onSelectTag: onTag,
         onOpenNearby: openNearby,
         onOpenFullMap: openFullMap,
         onDeleteDetection: (d) => store.deleteDetection(d),
+        onDeleteSpeciesFromSession: store.selected == null
+            ? null
+            : () async {
+                final ses = store.selected;
+                if (ses == null) return;
+                final removed = await store.deleteSpeciesFromSession(ses, r.sci);
+                if (mounted && removed > 0) {
+                  _say('Removed ${r.common} from this session.');
+                }
+              },
+        onReviewDetection: (d, status) => store.setReview(
+          d,
+          status,
+          reviewedBy: app.settings.verifierName,
+        ),
         onIgnoreSpecies: ignoreSpecies,
         onChosen: (art) {
           if (mounted) setState(() => _art[r.sci] = art);
@@ -1581,7 +2597,7 @@ class _NativePlateState extends State<NativePlate> {
         if (_lastAppMode != null && _lastAppMode != curMode) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (!mounted) return;
-            _resetHomeFilters();
+            _resetHomeFilters(forRemote: curMode == AppMode.station);
             if (app.settings.plateMode != defaultPlateMode) {
               app.settings.update((x) {
                 x.plateMode = defaultPlateMode;
@@ -1610,13 +2626,61 @@ class _NativePlateState extends State<NativePlate> {
           for (final d in store.all)
             if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d.sci
         };
-        final activeQuery = equal ? _equalSearch : (spotlight ? '' : _homeSearch);
-        final activeTagIds = equal ? _equalTags : (spotlight ? const <String>{} : _homeTags);
+        final activeQuery = spotlight ? '' : _homeSearch;
+        final activeTagIds = spotlight ? const <String>{} : _homeTags;
         final filteredDisplay = _filterByQuery(displayRows, activeQuery, tagIds: activeTagIds, heardSet: heardSet);
         final onPlate = equal ? filteredDisplay : filteredDisplay.take(maxOnPlate).toList();
         _ensure(displayRows.take(equal ? displayRows.length : maxOnPlate).toList());
-        final homeTags = _availableTagsFor(rows, heardSet, keepTagIds: _homeTags);
-        final equalTags = _availableTagsFor(displayRows, heardSet, keepTagIds: _equalTags);
+        final homeTags = _availableTagsFor(equal ? displayRows : rows, heardSet, keepTagIds: _homeTags);
+        final homeTagIdsPresent = {for (final t in homeTags) t.id};
+        final homePresets = <FilterPreset>[
+          const FilterPreset(
+            id: 'visits_top',
+            label: 'Visits',
+            countBy: 'visits',
+            sortKey: 'visits',
+            ascending: false,
+            icon: Symbols.repeat,
+          ),
+          if (homeTagIdsPresent.contains('bats'))
+            const FilterPreset(
+              id: 'visits_bats',
+              label: 'Visits · Bats',
+              countBy: 'visits',
+              sortKey: 'visits',
+              ascending: false,
+              tagIds: {'bats'},
+              speciesTagId: 'bats',
+            ),
+          if (homeTagIdsPresent.contains('bocc_red'))
+            const FilterPreset(
+              id: 'visits_endangered',
+              label: 'Visits · Endangered',
+              countBy: 'visits',
+              sortKey: 'visits',
+              ascending: false,
+              tagIds: {'bocc_red'},
+              icon: Symbols.pulse_alert,
+            ),
+          if (homeTagIdsPresent.contains('owls'))
+            const FilterPreset(
+              id: 'visits_owls',
+              label: 'Visits · Owls',
+              countBy: 'visits',
+              sortKey: 'visits',
+              ascending: false,
+              tagIds: {'owls'},
+              speciesTagId: 'owls',
+            ),
+          const FilterPreset(
+            id: 'visits_wingspan',
+            label: 'Visits · Wingspan',
+            countBy: 'visits',
+            sortKey: 'wingspan',
+            ascending: false,
+            icon: Symbols.arrow_range,
+          ),
+        ];
         final sampleMessage = !showSample
             ? null
             : feed != null
@@ -1639,6 +2703,85 @@ class _NativePlateState extends State<NativePlate> {
             latest = r.last;
             newest = r.sci;
             newestCommon = r.common;
+          }
+        }
+        ({String sci, String common, PlateArt? art})? latestMenuBird;
+        VoidCallback? onOpenLatestMenuBird;
+        final prefSource = app.settings.menuLatestBirdSource;
+        ({String sci, String common, DateTime at})? localCand;
+        if (prefSource == 'local' || prefSource == 'blend') {
+          if (!showSample && feed == null && newest != null && latest != null) {
+            localCand = (sci: newest, common: newestCommon ?? newest, at: latest);
+          } else {
+            Detection? latestLocal;
+            for (final d in store.forPlate(app.settings.plateModel)) {
+              if (app.settings.isIgnoredSpecies(d.common, d.sci)) continue;
+              if (latestLocal == null || d.at.isAfter(latestLocal.at)) latestLocal = d;
+            }
+            if (latestLocal != null) {
+              localCand = (
+                sci: latestLocal.sci,
+                common: app.curation.commonName(latestLocal.sci, latestLocal.common),
+                at: latestLocal.at,
+              );
+            } else {
+              final jEntries = app.journal.activeEntries(app.settings);
+              if (jEntries.isNotEmpty) {
+                final le = jEntries.reduce((a, b) => b.lastSeenAt.isAfter(a.lastSeenAt) ? b : a);
+                localCand = (
+                  sci: le.sci,
+                  common: app.curation.commonName(le.sci, le.common),
+                  at: le.lastSeenAt,
+                );
+              }
+            }
+          }
+        }
+        ({String sci, String common, DateTime at})? remoteCand;
+        if ((prefSource == 'remote' || prefSource == 'blend') && feed != null) {
+          for (final s in feed.species ?? const <StationSpecies>[]) {
+            if (app.settings.isIgnoredSpecies(s.common, s.sci)) continue;
+            if (s.last == null) continue;
+            if (remoteCand == null || s.last!.isAfter(remoteCand.at)) {
+              remoteCand = (
+                sci: s.sci,
+                common: app.curation.commonName(s.sci, s.common),
+                at: s.last!,
+              );
+            }
+          }
+        }
+        final pickedCand = switch (prefSource) {
+          'local' => localCand,
+          'remote' => remoteCand,
+          _ => (localCand != null && remoteCand != null)
+              ? (remoteCand.at.isAfter(localCand.at) ? remoteCand : localCand)
+              : (localCand ?? remoteCand),
+        };
+        if (pickedCand != null) {
+          latestMenuBird = (
+            sci: pickedCand.sci,
+            common: pickedCand.common,
+            art: _art[pickedCand.sci],
+          );
+          final targetSci = pickedCand.sci;
+          final targetCommon = pickedCand.common;
+          final inActivePlate = !showSample ? rows.where((r) => r.sci == targetSci).firstOrNull : null;
+          if (inActivePlate != null) {
+            onOpenLatestMenuBird = () => _openCard(inActivePlate);
+          } else {
+            onOpenLatestMenuBird = () {
+              final allLocal = [
+                for (final d in store.forPlate(app.settings.plateModel))
+                  if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d,
+              ];
+              final mine = [for (final d in allLocal) if (d.sci == targetSci) d];
+              if (mine.isNotEmpty) {
+                _openCard(_Row(targetSci, targetCommon), heard: mine);
+              } else {
+                _openJournal();
+              }
+            };
           }
         }
         // Historical data (ended local sessions, past remote days, or multi-day
@@ -1684,10 +2827,17 @@ class _NativePlateState extends State<NativePlate> {
               );
         final filteredIndexRows = _filterByQuery(rows, _homeSearch, tagIds: _homeTags, heardSet: heardSet);
         final sortedIndex = _sortRows(filteredIndexRows, sort: _homeSort, asc: _homeSortAsc, ses: ses, feed: feed);
+        final localHours = feed == null && _homeSort == 'active' ? _localActiveHours(ses) : null;
         IndexView index(double width, double screen, {bool inline = false}) => IndexView(
               entries: [
                 for (final r in sortedIndex)
-                  IndexEntry(r.sci, r.common, r.count, noPlate: _art.containsKey(r.sci) && _art[r.sci] == null),
+                  IndexEntry(
+                    r.sci,
+                    r.common,
+                    (_homeCountBy == 'visits' || _homeSort == 'visits') && r.visits > 0 ? r.visits : r.count,
+                    valueLabel: _indexValueLabel(r, feed: feed, localHours: localHours),
+                    noPlate: _art.containsKey(r.sci) && _art[r.sci] == null,
+                  ),
               ],
               width: width,
               fit: fit,
@@ -1704,44 +2854,15 @@ class _NativePlateState extends State<NativePlate> {
               canNext: feed?.canStepOn ?? (i >= 0 && i < n - 1),
               onStep: feed?.stepDay ?? store.step,
               onOpen: (e) => _openCard(rows.firstWhere((r) => r.sci == e.sci)),
-              onOpenCalendar: _pickDay,
-              onOpenSonograph: _openSonograph,
-              onLogSighting: feed == null ? _logManualSighting : null,
+              onOpenSummary: null,
               filterOpen: _indexSortOpen,
-              filterTapGroupId: _indexFilterTapGroup,
-              onToggleFilter: () => setState(() => _indexSortOpen = !_indexSortOpen),
-              sortBar: inline
-                  ? null
-                  : SpeciesSortBar(
-                      open: _indexSortOpen,
-                      sortKey: _homeSort,
-                      ascending: _homeSortAsc,
-                      showLabels: _homeLabels || app.settings.nativeAllNameTickets,
-                      onToggleLabels: () {
-                        if (app.settings.nativeAllNameTickets) {
-                          app.settings.update((x) => x.nativeAllNameTickets = false);
-                          setState(() => _homeLabels = false);
-                        } else {
-                          setState(() => _homeLabels = !_homeLabels);
-                        }
-                      },
-                      searchQuery: _homeSearch,
-                      onSearchChanged: (v) => setState(() => _homeSearch = v),
-                      availableTags: homeTags,
-                      selectedTagIds: _homeTags,
-                      onToggleTag: (id) => setState(() {
-                        if (!_homeTags.remove(id)) _homeTags.add(id);
-                      }),
-                      showLikely: app.geo.ready,
-                      onReset: _resetHomeFilters,
-                      centered: true,
-                      showTrigger: false,
-                      tapRegionGroupId: _indexFilterTapGroup,
-                      onToggleOpen: () => setState(() => _indexSortOpen = !_indexSortOpen),
-                      onClose: () => setState(() => _indexSortOpen = false),
-                      onSelect: _selectHomeSort,
-                      onFlipDirection: _flipHomeSort,
-                    ),
+              onToggleFilter: null,
+              onCycleFilter: () => _cycleHomeFilter(homeTagIdsPresent),
+              onResetFilter: _isHomeFilterDefault ? null : () => _resetHomeFilters(notify: true),
+              showLabels: _homeLabels || app.settings.nativeAllNameTickets,
+              onToggleLabels: null,
+              headingStyleIndex: app.settings.indexCountMarker,
+              sortBar: null,
             );
         return Stack(
           children: [
@@ -1749,8 +2870,10 @@ class _NativePlateState extends State<NativePlate> {
             RepaintBoundary(
               key: _shotKey,
               child: PaperBackground(
-                child: Padding(
-                  padding: platePad,
+                child: Stack(
+                  children: [
+                    Padding(
+                      padding: platePad,
                   child: spotlight
                       ? _spotlight(displayRows, showSample ? null : newest,
                           isSample: showSample, sampleMessage: sampleMessage)
@@ -1770,27 +2893,28 @@ class _NativePlateState extends State<NativePlate> {
                                 if (showHeading)
                                   Padding(
                                     padding: EdgeInsets.fromLTRB(headSide, headTop, headSide, 0),
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () => setState(() => _headingHidden = !_headingHidden),
-                                      child: ConstrainedBox(
-                                        constraints: const BoxConstraints(minWidth: 160, minHeight: 56),
-                                        child: AnimatedOpacity(
-                                          opacity: _headingHidden ? 0.0 : 1.0,
-                                          duration: const Duration(milliseconds: 220),
-                                          child: IgnorePointer(
-                                            ignoring: _headingHidden,
-                                            child: _heading(ses, i, n, all.length, calls, outer.maxWidth - headSide,
-                                                totals: mode.key != 'index',
-                                                feed: feed,
-                                                mobilePeriod: feed != null &&
-                                                    showTopRight &&
-                                                    MediaQuery.sizeOf(context).width < 900),
-                                          ),
+                                    child: MouseRegion(
+                                      cursor: SystemMouseCursors.click,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () {
+                                          hapticTap();
+                                          unawaited(_openFieldSummary());
+                                        },
+                                        child: ConstrainedBox(
+                                          constraints: const BoxConstraints(minWidth: 160, minHeight: 56),
+                                          child: _heading(ses, i, n, all.length, calls, outer.maxWidth - headSide,
+                                              totals: mode.key != 'index',
+                                              feed: feed,
+                                              mobilePeriod: feed != null &&
+                                                  showTopRight &&
+                                                  MediaQuery.sizeOf(context).width < 900),
                                         ),
                                       ),
                                     ),
                                   )
+                                else if (equal)
+                                  SizedBox(height: (mediaPad.top > 24 ? mediaPad.top + 4.0 : cornerTop) + 40.0)
                                 else if (!equal)
                                   const SizedBox(height: _buttonsTop),
                                 Expanded(
@@ -1814,7 +2938,8 @@ class _NativePlateState extends State<NativePlate> {
                   final side = (box.maxWidth * (fit ? .03 : .04)).clamp(16.0, fit ? 32.0 : 48.0);
                   final plateSide = (box.maxWidth * .02).clamp(8.0, 32.0);
                   return SingleChildScrollView(
-                    physics: _holdFor != null && (_holdFor == _showingFor(ses) || _holdFor == 'map')
+                    physics: (_holdFor != null && (_holdFor == _showingFor(ses) || _holdFor == 'map')) ||
+                            (equal && _findsSonographMode != SonographGridMode.off)
                         ? const NeverScrollableScrollPhysics()
                         : null,
                     // room at both ends so the first and last lines sit clear of the fades
@@ -1862,13 +2987,8 @@ class _NativePlateState extends State<NativePlate> {
                                   const SizedBox(height: 8),
                                   TextButton(
                                     onPressed: () => setState(() {
-                                      if (equal) {
-                                        _equalSearch = '';
-                                        _equalTags.clear();
-                                      } else {
-                                        _homeSearch = '';
-                                        _homeTags.clear();
-                                      }
+                                      _homeSearch = '';
+                                      _homeTags.clear();
                                     }),
                                     child: const Text('Clear filters'),
                                   ),
@@ -1883,37 +3003,124 @@ class _NativePlateState extends State<NativePlate> {
                           Padding(
                             key: _plateKey,
                             padding: equal
-                                ? const EdgeInsets.fromLTRB(8, 8, 8, 8)
+                                ? EdgeInsets.only(top: (mediaPad.top > 24 ? mediaPad.top + 4.0 : cornerTop) + 46.0)
                                 : EdgeInsets.fromLTRB(plateSide, 3.2, plateSide, 8.8),
-                            child: Stack(
-                              alignment: Alignment.bottomCenter,
-                              children: [
-                                _collage(
-                                  ses,
-                                  onPlate,
-                                  marked,
-                                  equal ? math.max(100.0, box.maxWidth - 16) : box.maxWidth - 2 * plateSide,
-                                  equal
-                                      ? math.max(140.0, box.maxHeight - 16)
-                                      : _plateHeight(box.maxWidth, box.maxHeight) - 12,
-                                  sizeBy: equal
-                                      ? 'equal'
-                                      : (feed != null ? 'calls' : 'time'),
-                                  isSample: showSample,
-                                  searchQuery: activeQuery,
-                                  tagIds: activeTagIds,
-                                ),
-                                if (sampleMessage != null)
-                                  Positioned(
-                                    left: 12,
-                                    right: 12,
-                                    bottom: equal ? 56 : 8,
-                                    child: Center(
-                                      child: _sampleBanner(sampleMessage),
+                            child: (equal && _findsSonographMode != SonographGridMode.off)
+                                ? ClipRect(
+                                    child: SizedBox(
+                                      width: box.maxWidth,
+                                      height: math.max(
+                                        200.0,
+                                        box.maxHeight - ((mediaPad.top > 24 ? mediaPad.top + 4.0 : cornerTop) + 46.0),
+                                      ),
+                                      child: () {
+                                        final fallbacks = <String, File>{};
+                                        final fallbackAudioFiles = <String, File>{};
+                                        final localDets = (!showSample && feed == null && ses != null)
+                                            ? app.store.forPlate(app.settings.plateModel, session: ses)
+                                            : null;
+                                        if (localDets != null) {
+                                          for (final d in localDets) {
+                                            if (d.hasClip && !fallbacks.containsKey(d.sci)) {
+                                              fallbacks[d.sci] = app.store.spectrogramFileOf(d);
+                                              fallbackAudioFiles[d.sci] = app.store.clipFileOf(d);
+                                            }
+                                          }
+                                        }
+                                        return SonographSpeciesGrid(
+                                          items: [
+                                            for (final r in onPlate)
+                                              SonographGridItem(
+                                                sci: r.sci,
+                                                common: r.common,
+                                                fallbackFile: fallbacks[r.sci],
+                                                fallbackAudioFile: fallbackAudioFiles[r.sci],
+                                              ),
+                                          ],
+                                          referenceAudio: ReferenceAudio.forDir(app.dataDir),
+                                          curation: app.curation,
+                                          artOf: (sci) => _art[sci],
+                                          loadArt: _lib == null ? null : (sci, common) => _lib!.plateFor(sci, common, _style),
+                                          showLabels: _findsLabels || app.settings.nativeAllNameTickets,
+                                          darkBackground: _findsSonographMode.palette?.isDark ?? true,
+                                          palette: _findsSonographMode.palette,
+                                          topPadding: 8,
+                                          bottomPadding: 64,
+                                          onTapItem: (it) {
+                                            final match = onPlate.where((r) => r.sci == it.sci).firstOrNull;
+                                            if (match != null) {
+                                              _openCard(
+                                                match,
+                                                heard: localDets,
+                                                isSample: showSample,
+                                              );
+                                            }
+                                          },
+                                        );
+                                      }(),
                                     ),
-                                  ),
-                              ],
-                            ),
+                                  )
+                                : (equal
+                                    ? ClipRect(
+                                        child: Padding(
+                                          padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                                          child: Stack(
+                                            alignment: Alignment.bottomCenter,
+                                            children: [
+                                              _collage(
+                                                ses,
+                                                onPlate,
+                                                marked,
+                                                math.max(100.0, box.maxWidth - 16),
+                                                math.max(
+                                                  140.0,
+                                                  box.maxHeight -
+                                                      ((mediaPad.top > 24 ? mediaPad.top + 4.0 : cornerTop) + 46.0) -
+                                                      12,
+                                                ),
+                                                sizeBy: 'equal',
+                                                isSample: showSample,
+                                                searchQuery: activeQuery,
+                                                tagIds: activeTagIds,
+                                              ),
+                                              if (sampleMessage != null)
+                                                Positioned(
+                                                  left: 12,
+                                                  right: 12,
+                                                  bottom: 56,
+                                                  child: Center(
+                                                    child: _sampleBanner(sampleMessage),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      )
+                                    : Stack(
+                                        alignment: Alignment.bottomCenter,
+                                        children: [
+                                          _collage(
+                                            ses,
+                                            onPlate,
+                                            marked,
+                                            box.maxWidth - 2 * plateSide,
+                                            _plateHeight(box.maxWidth, box.maxHeight) - 12,
+                                            sizeBy: feed != null ? 'calls' : 'time',
+                                            isSample: showSample,
+                                            searchQuery: activeQuery,
+                                            tagIds: activeTagIds,
+                                          ),
+                                          if (sampleMessage != null)
+                                            Positioned(
+                                              left: 12,
+                                              right: 12,
+                                              bottom: 8,
+                                              child: Center(
+                                                child: _sampleBanner(sampleMessage),
+                                              ),
+                                            ),
+                                        ],
+                                      )),
                           ),
                         // The page's caption, under the plate; not when it is
                         // fitted on one screen (body.fit #caption) or on No pecking order.
@@ -1960,58 +3167,97 @@ class _NativePlateState extends State<NativePlate> {
                             ),
                           );
                         }),
+                    ),
+                    if (equal)
+                      Positioned(
+                        top: mediaPad.top > 24 ? mediaPad.top + 4.0 : cornerTop,
+                        left: 0,
+                        right: 0,
+                        height: 38,
+                        child: const Center(
+                          child: AdaptiveContrast(
+                            child: Text(
+                              'Finds',
+                              style: TextStyle(
+                                fontFamily: caps,
+                                fontSize: 19,
+                                letterSpacing: 1.4,
+                                color: adaptiveInkSource,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (equal && _capturingPlate)
+                      Positioned(
+                        left: cornerLeft + 4,
+                        top: cornerTop + 8,
+                        child: const AdaptiveContrast(
+                          child: Text(
+                            'BIRDSONGS.AI',
+                            style: TextStyle(
+                              fontFamily: caps,
+                              fontSize: 13.5,
+                              letterSpacing: 1.8,
+                              color: adaptiveInkSource,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
             Positioned.fill(
               child: Stack(
                 children: [
-                // Tap anywhere outside the No pecking order filter panel to close it.
-                if (equal && _sortOpen)
-                  Positioned.fill(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _sortOpen = false),
-                    ),
-                  ),
-                // Top-left frosted-paper filter bar on No pecking order (icon +
-                // live species count automatically invert colour over bird art).
+                // Top-left adaptive trigger on No pecking order (opens the
+                // shared centred filter & sort modal).
                 if (equal)
                   Positioned(
                     left: cornerLeft,
                     top: cornerTop,
                     right: cornerRight + 52,
                     child: SpeciesSortBar(
-                      open: _sortOpen,
-                      sortKey: app.settings.equalSort,
-                      ascending: app.settings.equalSortAsc,
+                      open: false,
+                      sortKey: _homeSort,
+                      ascending: _homeSortAsc,
                       itemCount: onPlate.length,
-                      showLabels: app.settings.equalLabels || app.settings.nativeAllNameTickets,
-                      onToggleLabels: () => app.settings.update((x) {
-                        if (x.nativeAllNameTickets) {
-                          x.nativeAllNameTickets = false;
-                          x.equalLabels = false;
+                      showLabels: _findsLabels || app.settings.nativeAllNameTickets,
+                      onToggleLabels: () {
+                        if (app.settings.nativeAllNameTickets) {
+                          app.settings.update((x) => x.nativeAllNameTickets = false);
+                          setState(() => _findsLabels = false);
                         } else {
-                          x.equalLabels = !x.equalLabels;
+                          setState(() => _findsLabels = !_findsLabels);
                         }
-                      }),
-                      searchQuery: _equalSearch,
-                      onSearchChanged: (v) => setState(() => _equalSearch = v),
-                      availableTags: equalTags,
-                      selectedTagIds: _equalTags,
-                      onToggleTag: (id) => setState(() {
-                        if (!_equalTags.remove(id)) _equalTags.add(id);
-                      }),
-                      showLikely: app.geo.ready,
-                      onReset: _resetEqualFilters,
-                      adaptiveTrigger: true,
-                      onToggleOpen: () => setState(() => _sortOpen = !_sortOpen),
-                      onClose: () => setState(() => _sortOpen = false),
-                      onSelect: (key) {
-                        _selectEqualSort(key);
-                        setState(() => _sortOpen = false);
                       },
-                      onFlipDirection: _flipEqualSort,
+                      searchQuery: _homeSearch,
+                      onSearchChanged: (v) => setState(() => _homeSearch = v),
+                      availableTags: homeTags,
+                      selectedTagIds: _homeTags,
+                      onToggleTag: (id) => setState(() {
+                        if (!_homeTags.remove(id)) _homeTags.add(id);
+                      }),
+                      showLikely: false,
+                      onReset: () => _resetHomeFilters(notify: true),
+                      adaptiveTrigger: true,
+                      extraTriggerAction: SonographModeButton(
+                        mode: _findsSonographMode,
+                        adaptive: true,
+                        onTap: () {
+                          final next = _findsSonographMode.next;
+                          setState(() {
+                            _findsSonographMode = next;
+                            if (next != SonographGridMode.off) _findsLabels = true;
+                          });
+                          _say(next.notificationLabel, seconds: 2);
+                        },
+                      ),
+                      onToggleOpen: () => setState(() => _indexSortOpen = !_indexSortOpen),
+                      onClose: () => setState(() => _indexSortOpen = false),
+                      onSelect: _selectHomeSort,
+                      onFlipDirection: _flipHomeSort,
                     ),
                   ),
                 // Top-right controls: either horizontal [Record/Stations] [Pill] [Menu]
@@ -2021,72 +3267,130 @@ class _NativePlateState extends State<NativePlate> {
                 Positioned(
                   right: cornerRight,
                   top: topInset,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (verticalPill)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: _HeartCounter(
-                            count: app.journal.activeCount(app.settings),
-                            beatToken: _heartBeatToken,
-                            adaptiveContrast: equal,
-                            onTap: _openJournal,
-                          ),
+                  child: (equal || spotlight)
+                      ? PageCloseButton(
+                          adaptiveContrast: equal,
+                          onClose: () {
+                            final reopenSummary = _returnToSummaryFromFinds;
+                            final returnSes = _summaryReturnSession;
+                            _returnToSummaryFromFinds = false;
+                            _summaryReturnSession = null;
+                            if (_indexSortOpen ||
+                                _findsSonographMode != SonographGridMode.off ||
+                                _findsLabels ||
+                                _zoomTier != 1.0 ||
+                                _zoomScale != 1.0) {
+                              setState(() {
+                                _indexSortOpen = false;
+                                _findsSonographMode = SonographGridMode.off;
+                                _findsLabels = false;
+                                _zoomTier = 1.0;
+                                _zoomScale = 1.0;
+                              });
+                            }
+                            app.settings.update((x) {
+                              x.plateMode = defaultPlateMode;
+                              x.nativeSizeBy = x.mode == AppMode.station ? 'calls' : 'time';
+                            });
+                            if (reopenSummary && mounted) {
+                              unawaited(_openFieldSummary(localSession: returnSes));
+                            }
+                          },
                         )
-                      else if (showTopRight) ...[
-                        // record in Listen here, or while a session records
-                        if (feed == null || engine.running || engine.starting)
-                          RecordButton(recording: engine.running, busy: engine.starting, onTap: _record),
-                        // on a station: the list of stations, to choose or add one
-                        if (feed != null)
-                          Builder(
-                            builder: (bc) => IconButton(
-                              tooltip: 'Stations',
-                              constraints: const BoxConstraints.tightFor(
-                                  width: SourcePill.rowHeight, height: SourcePill.rowHeight),
-                              icon: const Icon(Symbols.cell_tower, size: 20, color: ink),
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            if (verticalPill)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: _HeartCounter(
+                                  count: app.journal.activeCount(app.settings),
+                                  beatToken: _heartBeatToken,
+                                  adaptiveContrast: false,
+                                  onTap: _openJournal,
+                                ),
+                              )
+                            else if (showTopRight) ...[
+                              // record in Listen here, or while a session records
+                              if (feed == null || engine.running || engine.starting)
+                                RecordButton(recording: engine.running, busy: engine.starting, onTap: _record),
+                              // on a station: the list of stations, to choose or add one
+                              if (feed != null)
+                                Builder(
+                                  builder: (bc) => IconButton(
+                                    tooltip: 'Stations',
+                                    constraints: const BoxConstraints.tightFor(
+                                        width: SourcePill.rowHeight, height: SourcePill.rowHeight),
+                                    icon: const Icon(Symbols.cell_tower, size: 20, color: ink),
+                                    color: ink,
+                                    onPressed: () {
+                                      hapticTap();
+                                      _stationsTap(bc);
+                                    },
+                                  ),
+                                ),
+                              SizedBox(
+                                height: SourcePill.rowHeight,
+                                child: Center(
+                                  child: SourcePill(
+                                    listen: feed == null,
+                                    stationName: app.settings.station?.name,
+                                    onListen: () {
+                                      _resetHomeFilters();
+                                      app.settings.update((x) {
+                                        x.mode = AppMode.listen;
+                                        x.plateMode = defaultPlateMode;
+                                        x.nativeSizeBy = 'time';
+                                      });
+                                    },
+                                    onRemote: _toRemote,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            SettingsButton(
+                              app: app,
                               color: ink,
-                              onPressed: () {
-                                hapticTap();
-                                _stationsTap(bc);
+                              adaptiveContrast: false,
+                              onGoHome: _goHome,
+                              onOpenMap: () => _openMap(feed, rows),
+                              onOpenCalendar: _pickDay,
+                              onOpenSonograph: _openSonograph,
+                              onOpenJournal: _openJournal,
+                              onOpenSpotlight: () {
+                                final idx = plateModes.indexWhere((m) => m.key == 'spotlight');
+                                if (idx >= 0) app.settings.update((x) => x.plateMode = idx + 1);
                               },
-                            ),
-                          ),
-                        SizedBox(
-                          height: SourcePill.rowHeight,
-                          child: Center(
-                            child: SourcePill(
-                              listen: feed == null,
-                              stationName: app.settings.station?.name,
-                              onListen: () {
-                                _resetHomeFilters();
-                                app.settings.update((x) {
-                                  x.mode = AppMode.listen;
-                                  x.plateMode = defaultPlateMode;
-                                  x.nativeSizeBy = 'time';
-                                });
+                              onOpenGallery: _openFinds,
+                              onOpenBestSession: _openBestSession,
+                              onOpenSummary: _openFieldSummary,
+                              onOpenFilters: () => setState(() => _indexSortOpen = true),
+                              filtersActive: !_isHomeFilterDefault,
+                              labelsOn: _homeLabels || app.settings.nativeAllNameTickets,
+                              onToggleLabels: () {
+                                if (app.settings.nativeAllNameTickets) {
+                                  app.settings.update((x) => x.nativeAllNameTickets = false);
+                                  setState(() => _homeLabels = false);
+                                } else {
+                                  setState(() => _homeLabels = !_homeLabels);
+                                }
                               },
-                              onRemote: _toRemote,
+                              onOpenWeather: _openWeather,
+                              onStartBirdWatch: _openBirdWatch,
+                              watchRemaining: (engine.running &&
+                                      _watchEndsAt != null &&
+                                      _watchEndsAt!.isAfter(DateTime.now()))
+                                  ? _watchEndsAt!.difference(DateTime.now())
+                                  : null,
+                              latestBird: latestMenuBird,
+                              loadLatestArt: _lib == null
+                                  ? null
+                                  : (sci, common) => _lib!.plateFor(sci, common, _style),
+                              onOpenLatestBird: onOpenLatestMenuBird,
                             ),
-                          ),
+                          ],
                         ),
-                      ],
-                      SettingsButton(
-                        app: app,
-                        color: ink,
-                        adaptiveContrast: equal,
-                        onGoHome: _goHome,
-                        onOpenMap: () => _openMap(feed, rows),
-                        onOpenCalendar: _pickDay,
-                        onOpenSonograph: _openSonograph,
-                        onLogSighting: feed == null ? _logManualSighting : null,
-                        onOpenJournal: _openJournal,
-                        onOpenBestSession: _openBestSession,
-                      ),
-                    ],
-                  ),
                 ),
                 // Vertical source pill + record dot / stations stacked under Menu
                 // when [Settings.verticalSourcePill] is enabled; otherwise the
@@ -2136,14 +3440,14 @@ class _NativePlateState extends State<NativePlate> {
                       ),
                     ),
                   )
-                else if (!verticalPill)
+                else if (!verticalPill && !equal && !spotlight)
                   Positioned(
                     right: cornerRight + 8,
                     top: topInset + SourcePill.rowHeight,
                     child: _HeartCounter(
                       count: app.journal.activeCount(app.settings),
                       beatToken: _heartBeatToken,
-                      adaptiveContrast: equal,
+                      adaptiveContrast: false,
                       onTap: _openJournal,
                     ),
                   ),
@@ -2157,38 +3461,24 @@ class _NativePlateState extends State<NativePlate> {
                     height: SourcePill.rowHeight,
                     child: Center(child: _spanRow(feed)),
                   ),
-                // Single bottom-left view cycle button (order: 1 -> 3 -> 4 -> 2 -> 1);
-                // auto-inverts over bird art on No pecking order.
-                Positioned(
-                  left: cornerLeft,
-                  bottom: cornerBottom,
-                  child: () {
-                    final iconData = switch (mode.key) {
-                      'time' => Symbols.interests,
-                      'spotlight' => Symbols.grid_view,
-                      _ => Symbols.map,
-                    };
-                    final glyph = Icon(iconData, color: equal ? adaptiveInkSource : ink);
-                    return IconButton(
+                // Bottom-left Sonograph trigger on the main view.
+                if (!equal)
+                  Positioned(
+                    left: cornerLeft,
+                    bottom: cornerBottom,
+                    child: IconButton(
                       constraints: const BoxConstraints.tightFor(width: 40, height: 40),
                       padding: EdgeInsets.zero,
                       iconSize: 22,
-                      tooltip: switch (mode.key) {
-                        'time' => 'Latest & most heard',
-                        'spotlight' => 'No pecking order',
-                        _ => 'The walk on a map',
-                      },
-                      icon: equal ? AdaptiveContrast(child: glyph) : glyph,
+                      tooltip: 'Sonograph',
+                      icon: const Icon(Symbols.graphic_eq, color: ink),
                       color: ink,
-                      onPressed: equal
-                          ? () {
-                              hapticTap();
-                              _openMap(feed, rows);
-                            }
-                          : _nextMode,
-                    );
-                  }(),
-                ),
+                      onPressed: () {
+                        hapticTap();
+                        _openSonograph();
+                      },
+                    ),
+                  ),
                 // The folded index's heading, on a row of its own just above
                 // the buttons along the bottom.
                 if (foldedInline)
@@ -2223,7 +3513,7 @@ class _NativePlateState extends State<NativePlate> {
                               final row = rows.where((r) => r.sci == newest).firstOrNull;
                               if (row != null) _openCard(row);
                             },
-                      onTapScope: feed == null ? _openSonograph : null,
+                      onTapScope: _openSonograph,
                     ),
                   ),
                 // Share or save, out of the way at the bottom right (auto-inverts on No pecking order).
@@ -2237,27 +3527,112 @@ class _NativePlateState extends State<NativePlate> {
                       adaptiveContrast: equal,
                       onShare: _share,
                       onSave: _save,
+                      onExport: () => unawaited(_openCurrentExport(context)),
+                    ),
+                  ),
+                if (_indexSortOpen && !spotlight)
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _indexSortOpen = false),
+                      child: ColoredBox(
+                        color: const Color(0x522A241C),
+                        child: Center(
+                          child: GestureDetector(
+                            onTap: () {},
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: 520,
+                                  maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+                                ),
+                                child: SingleChildScrollView(
+                                  child: SpeciesSortBar(
+                                    open: true,
+                                    modal: true,
+                                    modalTitle: 'Filters',
+                                    countBy: _homeCountBy,
+                                    onSelectCountBy: _selectHomeCountBy,
+                                    presets: homePresets,
+                                    onTogglePreset: _toggleHomePreset,
+                                    sortKey: _homeSort,
+                                    ascending: _homeSortAsc,
+                                    showLabels: (equal ? _findsLabels : _homeLabels) || app.settings.nativeAllNameTickets,
+                                    onToggleLabels: () {
+                                      if (app.settings.nativeAllNameTickets) {
+                                        app.settings.update((x) => x.nativeAllNameTickets = false);
+                                        setState(() {
+                                          if (equal) {
+                                            _findsLabels = false;
+                                          } else {
+                                            _homeLabels = false;
+                                          }
+                                        });
+                                      } else {
+                                        setState(() {
+                                          if (equal) {
+                                            _findsLabels = !_findsLabels;
+                                          } else {
+                                            _homeLabels = !_homeLabels;
+                                          }
+                                        });
+                                      }
+                                    },
+                                    searchQuery: _homeSearch,
+                                    onSearchChanged: (v) => setState(() => _homeSearch = v),
+                                    availableTags: homeTags,
+                                    selectedTagIds: _homeTags,
+                                    onToggleTag: (id) => setState(() {
+                                      if (!_homeTags.remove(id)) _homeTags.add(id);
+                                    }),
+                                    showLikely: false,
+                                    onReset: () => _resetHomeFilters(notify: true),
+                                    centered: false,
+                                    showTrigger: false,
+                                    onToggleOpen: () => setState(() => _indexSortOpen = false),
+                                    onClose: () => setState(() => _indexSortOpen = false),
+                                    onSelect: _selectHomeSort,
+                                    onFlipDirection: _flipHomeSort,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 if (_note != null)
-                  Positioned(
-                    left: cornerLeft,
-                    right: cornerRight,
-                    top: rowTop,
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: AnimatedOpacity(
+                        opacity: _noteShown ? 1 : 0,
+                        duration: const Duration(milliseconds: 250),
+                        child: const ColoredBox(color: Color(0x3D2A241C)),
+                      ),
+                    ),
+                  ),
+                if (_note != null)
+                  Positioned.fill(
                     child: IgnorePointer(
                       ignoring: !_noteShown,
                       child: AnimatedOpacity(
                         opacity: _noteShown ? 1 : 0,
                         duration: const Duration(milliseconds: 250),
-                        child: PlateNote(
-                          text: _note!,
-                          action: _noteAction,
-                          onAction: _noteDo == null
-                              ? null
-                              : () {
-                                  setState(() => _noteShown = false);
-                                  _noteDo!();
-                                },
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: cornerLeft),
+                          child: PlateNote(
+                            alignment: Alignment.center,
+                            text: _note!,
+                            action: _noteAction,
+                            onAction: _noteDo == null
+                                ? null
+                                : () {
+                                    setState(() => _noteShown = false);
+                                    _noteDo!();
+                                  },
+                          ),
                         ),
                       ),
                     ),
@@ -2297,8 +3672,8 @@ class _NativePlateState extends State<NativePlate> {
             ? (feed != null && feed.canLight ? 124.0 : 80.0)
             : 96.0;
     final tag = feed != null
-        ? '#${feed.station.name.toLowerCase()}'
-        : (n > 0 && i >= 0 ? '#${i + 1}' : null);
+        ? feed.station.name
+        : (n > 0 && i >= 0 ? '${i + 1}' : null);
     final weather = feed != null ? feed.weather : ses?.weather;
     final temp = (weather?['temperatureC'] as num?)?.round();
     final sky = weather?['symbol'] as String?;
@@ -2308,19 +3683,86 @@ class _NativePlateState extends State<NativePlate> {
     final when = feed != null
         ? feed.dates
         : ses == null
-        ? 'Nothing recorded yet — tap record to listen.'
-        : ses.live
-            ? 'Listening now, since ${clock(ses.start)}.'
-            : span(ses.start, ses.end ?? ses.start);
-    final dateLine = tag != null ? '$tag  $when' : when;
-    // a station: where it is, when it says, as a session's place line
-    final where = feed != null
-        ? (feed.place == null ? '' : place(feed.place!.$1, feed.place!.$2))
-        : ses == null
-        ? ''
-        : ses.hasPlace
-            ? place(ses.lat!, ses.lon!)
-            : (ses.live ? '' : 'Place unknown');
+            ? 'Nothing recorded yet — tap record to listen.'
+            : day(ses.start);
+    final showTag = tag != null;
+    final showWhen = app.settings.nativeShowDate;
+    final watchActive = feed == null &&
+        app.engine.running &&
+        _watchEndsAt != null &&
+        _watchEndsAt!.isAfter(DateTime.now());
+    if (watchActive) {
+      final rem = _watchEndsAt!.difference(DateTime.now());
+      final remSec = math.max(0, rem.inSeconds);
+      final mm = (remSec ~/ 60).toString().padLeft(2, '0');
+      final ss = (remSec % 60).toString().padLeft(2, '0');
+      return MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            hapticTap();
+            unawaited(_openBirdWatch());
+          },
+          child: Column(
+            key: _headKey,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: math.max(120, width - row1Title)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    const Icon(Symbols.self_improvement, size: 22, color: ink),
+                    const SizedBox(width: 8),
+                    Text(
+                      '$mm:$ss',
+                      style: TextStyle(
+                        fontFamily: capsOn ? caps : serif,
+                        fontSize: ((width + 16) * .022).clamp(22.0, 29.0),
+                        letterSpacing: 1.0,
+                        color: ink,
+                        height: 1.05,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 3.2),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: math.max(120, width - row2Meta)),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Image.asset(
+                      'assets/icons/species/species.png',
+                      width: 17,
+                      height: 17,
+                      color: ink,
+                      colorBlendMode: BlendMode.srcIn,
+                      filterQuality: FilterQuality.high,
+                      errorBuilder: (_, __, ___) => const Icon(Symbols.flutter_dash, size: 17, color: ink),
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        species > 0
+                            ? 'Hour · ${species}x species'
+                            : 'Hour · listening quietly…',
+                        style: sub,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Column(
       key: _headKey,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2349,21 +3791,67 @@ class _NativePlateState extends State<NativePlate> {
         ),
         const SizedBox(height: 3.2),
         ],
-        if (app.settings.nativeShowDate || (app.settings.nativeShowTitle && tag != null))
+        if (showWhen || (app.settings.nativeShowTitle && showTag))
           ConstrainedBox(
             constraints: BoxConstraints(maxWidth: math.max(120, width - row1Title)),
-            child: Text(app.settings.nativeShowDate ? dateLine : tag!, style: sub),
+            child: Text.rich(
+              TextSpan(
+                style: sub,
+                children: [
+                  if (showTag) ...[
+                    WidgetSpan(
+                      alignment: PlaceholderAlignment.middle,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(
+                          feed != null ? Symbols.sensors : Symbols.mic,
+                          size: (sub.fontSize ?? 14) + 1.5,
+                          weight: 500,
+                          color: ink,
+                        ),
+                      ),
+                    ),
+                    TextSpan(text: tag, style: sub.copyWith(color: ink)),
+                    if (showWhen) const TextSpan(text: ' · '),
+                  ],
+                  if (showWhen) TextSpan(text: when),
+                ],
+              ),
+            ),
           ),
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: math.max(120, width - row2Meta)),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // the place and weather, unless Date is switched off
-              // (Settings > Display > Date)
-              if (app.settings.nativeShowDate) ...[
-              if (where.isNotEmpty) Text(where, style: sub),
-              if (temp != null || sky != null)
+              if (app.settings.nativeShowDate && species > 0)
+                () {
+                  final rate = totals && app.settings.nativeTotals && feed == null && ses != null
+                      ? speciesPerHour(species, (ses.end ?? DateTime.now()).difference(ses.start))
+                      : null;
+                  final rateSuffix = rate == null ? '' : ' · ${formatRatePerHour(rate)}';
+                  final speciesLine = (totals && app.settings.nativeTotals)
+                      ? '${species}x species from ${thousands(calls)} ${calls == 1 ? 'call' : 'calls'}$rateSuffix.'
+                      : '${species}x species';
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Image.asset(
+                        'assets/icons/species/species.png',
+                        width: 17,
+                        height: 17,
+                        color: ink,
+                        colorBlendMode: BlendMode.srcIn,
+                        filterQuality: FilterQuality.high,
+                        errorBuilder: (_, __, ___) => Icon(Symbols.flutter_dash, size: 17, color: ink),
+                      ),
+                      const SizedBox(width: 5),
+                      Flexible(child: Text(speciesLine, style: sub)),
+                    ],
+                  );
+                }(),
+              if (app.settings.nativeShowDate && (temp != null || sky != null))
                 Tooltip(
                   message: weatherWords(weather),
                   child: Row(
@@ -2378,13 +3866,9 @@ class _NativePlateState extends State<NativePlate> {
                     ],
                   ),
                 ),
-              ],
               if (feed != null && mobilePeriod) _spanCycle(feed, sub),
               if (app.settings.nativeShowDate && feed != null && feed.lightNote != null && feed.light != Light.all)
                 Text(feed.lightNote!, style: sub.copyWith(color: sepia)),
-              if (totals && app.settings.nativeTotals && species > 0)
-                Text('$species species from ${thousands(calls)} ${calls == 1 ? 'call' : 'calls'}.',
-                    style: sub),
             ],
           ),
         ),
@@ -2466,18 +3950,55 @@ class _NativePlateState extends State<NativePlate> {
       }
       _revealed = showing;
     }
-    final ordered = sizeBy == 'equal'
-        ? _sortRows(ready, sort: app.settings.equalSort, asc: app.settings.equalSortAsc, ses: ses, feed: _feed)
-        : ready;
-    final showTickets = sizeBy == 'equal'
-        ? (app.settings.equalLabels || app.settings.nativeAllNameTickets)
-        : (_homeLabels || app.settings.nativeAllNameTickets);
+    final ordered = _sortRows(ready, sort: _homeSort, asc: _homeSortAsc, ses: ses, feed: _feed);
+    final preserveLocalTime = sizeBy == 'time' && _homeSort == 'recent' && !_homeSortAsc;
+    final effectiveSizeBy = sizeBy == 'equal'
+        ? 'equal'
+        : (preserveLocalTime ? 'time' : 'calls');
+    double? collageWeight(_Row r, int index, int total) {
+      if (effectiveSizeBy == 'equal' || effectiveSizeBy == 'time') return r.displayWeight;
+      if (!_homeSortAsc) {
+        switch (_homeSort) {
+          case 'visits':
+            return (r.visits > 0 ? r.visits : r.count).toDouble();
+          case 'calls':
+            return r.displayWeight ?? r.count.toDouble();
+          case 'wingspan':
+            return _traits?.of(r.sci)?.wingspanCm ?? 0.5;
+          case 'weight':
+            final g = _traits?.of(r.sci)?.massGrams;
+            return g != null && g > 0 ? math.sqrt(g) : 0.5;
+          case 'likely':
+            final p = app.geo.likelihoodToday(r.sci);
+            return p != null ? math.max(0.5, p * 100) : 0.5;
+        }
+      }
+      // Ascending sorts (smallest / lightest / fewest / oldest) and qualitative
+      // sorts (Latest, Active, Rarity, Name, Species, Region, Colour, Artist)
+      // promote `ordered.first` into the largest centre hero spot.
+      if (_homeSort == 'recent' && !_homeSortAsc && _homeCountBy == 'visits') {
+        return (r.visits > 0 ? r.visits : r.count).toDouble();
+      }
+      return (total - index).toDouble();
+    }
+
+    final showTickets = (sizeBy == 'equal' ? _findsLabels : _homeLabels) || app.settings.nativeAllNameTickets;
     final deepMaxScale = math.max(14.0, math.sqrt(ordered.length) * 2.0);
     final collage = CollageView(
-      birds: [for (final r in ordered) CollageBird(r.sci, r.common, r.count, r.last)],
+      birds: [
+        for (var idx = 0; idx < ordered.length; idx++)
+          CollageBird(
+            ordered[idx].sci,
+            ordered[idx].common,
+            ordered[idx].count,
+            ordered[idx].last,
+            displayWeight: collageWeight(ordered[idx], idx, ordered.length),
+            activeMinutes: ordered[idx].activeMinutes,
+          )
+      ],
       art: _art,
       size: Size(width, height),
-      sizeBy: sizeBy,
+      sizeBy: effectiveSizeBy,
       markAt: app.settings.nativeMarkAt,
       newest: newest,
       live: isSample ? const <String>{} : app.engine.liveSpecies,
@@ -2496,7 +4017,7 @@ class _NativePlateState extends State<NativePlate> {
       // A new session or style is a new collage: nothing glides across from
       // the one before, and it starts unzoomed. High-res optical zoom + pan
       // work identically on both the home collage and No pecking order.
-      key: ValueKey('$showing|$sizeBy'),
+      key: ValueKey('$showing|$effectiveSizeBy|$_homeCountBy|$_homeSort|$_homeSortAsc'),
       size: Size(width, height),
       allPlatforms: true,
       maxScale: deepMaxScale,
@@ -2514,12 +4035,13 @@ class _NativePlateState extends State<NativePlate> {
     );
   }
 
-  /// Modern translucent share / save popover matching [SpeciesSortBar].
+  /// Modern translucent share / save / export popover matching [SpeciesSortBar].
   Widget _shareMenu({
     required Key key,
     required String tooltip,
     required VoidCallback onShare,
     required VoidCallback onSave,
+    VoidCallback? onExport,
     bool adaptiveContrast = false,
   }) {
     final glyph = Icon(Symbols.ios_share, color: adaptiveContrast ? adaptiveInkSource : ink);
@@ -2536,14 +4058,17 @@ class _NativePlateState extends State<NativePlate> {
           hapticTap();
           final picked = await showModernMenu<String>(
             anchorContext: bc,
-            minWidth: 176,
-            items: const [
-              ModernMenuItem(value: 'share', icon: Symbols.ios_share, label: 'Share'),
-              ModernMenuItem(value: 'save', icon: Symbols.photo_library, label: 'Save to Photos'),
+            minWidth: 184,
+            items: [
+              const ModernMenuItem(value: 'share', icon: Symbols.ios_share, label: 'Share'),
+              const ModernMenuItem(value: 'save', icon: Symbols.photo_library, label: 'Save to Photos'),
+              if (onExport != null)
+                const ModernMenuItem(value: 'export', icon: Symbols.download, label: 'Export data'),
             ],
           );
           if (picked == 'share') onShare();
           if (picked == 'save') onSave();
+          if (picked == 'export') onExport?.call();
         },
       ),
     );
@@ -2564,7 +4089,12 @@ class _NativePlateState extends State<NativePlate> {
         ),
       );
     }
-    final mostHeard = rows.first;
+    var mostHeard = rows.first;
+    for (final r in rows.skip(1)) {
+      final rw = r.displayWeight ?? r.count.toDouble();
+      final mw = mostHeard.displayWeight ?? mostHeard.count.toDouble();
+      if (rw > mw) mostHeard = r;
+    }
     final latestRow = rows.firstWhere((x) => x.sci == newest, orElse: () => rows.first);
     _ensure([latestRow, mostHeard]);
 
@@ -2574,7 +4104,11 @@ class _NativePlateState extends State<NativePlate> {
         : last == null
             ? ''
             : (sameDay(last, DateTime.now()) ? clock(last) : '${dayMonth(last)}, ${clock(last)}');
-    final mostDetail = isSample ? '${calls(mostHeard.count)} (sample)' : '${calls(mostHeard.count)} this session';
+    final mostDetail = isSample
+        ? '${calls(mostHeard.count)} (sample)'
+        : (mostHeard.activeMinutes > 0 && mostHeard.displayWeight != null
+            ? '${mostHeard.activeMinutes} active min · ${calls(mostHeard.count)}'
+            : '${calls(mostHeard.count)} this session');
 
     return LayoutBuilder(
       builder: (context, box) {
@@ -2734,8 +4268,6 @@ class _HeartCounter extends StatefulWidget {
 }
 
 class _HeartCounterState extends State<_HeartCounter> with SingleTickerProviderStateMixin {
-  static const _heartRed = Color(0xFFC82820);
-
   late final AnimationController _anim = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2000),
@@ -2796,7 +4328,7 @@ class _HeartCounterState extends State<_HeartCounter> with SingleTickerProviderS
               builder: (context, _) {
                 final beating = _anim.isAnimating;
                 final useAdaptive = widget.adaptiveContrast && !beating;
-                final glyphColor = beating ? _heartRed : (useAdaptive ? adaptiveInkSource : ink);
+                final glyphColor = useAdaptive && !beating ? adaptiveInkSource : heartRed;
                 final textColor = useAdaptive ? adaptiveInkSource : ink;
                 final content = Row(
                   mainAxisSize: MainAxisSize.min,
@@ -2807,7 +4339,7 @@ class _HeartCounterState extends State<_HeartCounter> with SingleTickerProviderS
                         scale: beating ? _scale.value : 1.0,
                         child: Icon(
                           Symbols.favorite,
-                          fill: beating ? 1.0 : 0.0,
+                          fill: 1.0,
                           size: 16,
                           color: glyphColor,
                         ),
@@ -2836,17 +4368,7 @@ class _HeartCounterState extends State<_HeartCounter> with SingleTickerProviderS
 
 /// A picture for MET Norway's weather symbol ("partlycloudy_day",
 /// "lightrainshowers_night", ...), from Google's Material Symbols pack.
-IconData weatherIcon(String symbol) {
-  final s = symbol.toLowerCase(), night = s.endsWith('_night');
-  if (s.contains('thunder')) return Symbols.thunderstorm;
-  if (s.contains('snow') || s.contains('sleet')) return Symbols.ac_unit;
-  if (s.contains('rain')) return Symbols.water_drop;
-  if (s.startsWith('fog')) return Symbols.foggy;
-  if (s.startsWith('cloudy')) return Symbols.cloud;
-  if (s.startsWith('partlycloudy')) return Symbols.partly_cloudy_day;
-  // clear sky, fair
-  return night ? Symbols.nights_stay : Symbols.wb_sunny;
-}
+/// Moved to [ui/format.dart] so both plates and summaries can share it.
 
 /// A bird's card from a remote station: the particulars its list gave,
 /// then what the station says when asked (station_feed.dart).
@@ -2862,15 +4384,23 @@ class _StationCard implements CardSource {
   String get common => s.common;
 
   @override
-  List<(String, String)> get rows => [
-        ('Heard', calls(s.count)),
-        if (s.first != null) ('First heard', whenHeard(s.first!)),
-        if (s.last != null) ('Last heard', whenHeard(s.last!)),
-        if (s.maxConf > 0) ('Surest identification', inHundred(s.maxConf)),
-        if (s.avgConf > 0) ('Usual confidence', inHundred(s.avgConf)),
-        if (s.daysKnown > 0)
-          ('Known at this station', s.daysKnown == 1 ? 'since yesterday' : 'for ${thousands(s.daysKnown)} days'),
-      ];
+  List<(String, String)> get rows {
+    final hours = distinctClockHoursOf(s.hourly);
+    return [
+      ('Heard', calls(s.count)),
+      if (s.rawCount > s.count) ('Raw hits', thousands(s.rawCount)),
+      if (s.activeMinutes > 0)
+        ('Active minutes', s.activeMinutes == 1 ? '1 min' : '${thousands(s.activeMinutes)} min'),
+      if (hours > 1) ('Hours heard', '$hours of 24 h'),
+      if (s.visits > 1 && s.visits < s.count)
+        ('Visits', thousands(s.visits)),
+      if (s.first != null) ('First heard', whenHeard(s.first!)),
+      if (s.maxConf > 0) ('Surest identification', inHundred(s.maxConf)),
+      if (s.avgConf > 0) ('Usual confidence', inHundred(s.avgConf)),
+      if (s.daysKnown > 0)
+        ('Known at this station', s.daysKnown == 1 ? 'since yesterday' : 'for ${thousands(s.daysKnown)} days'),
+    ];
+  }
 
   @override
   Future<List<(String, String)>> moreRows() => feed.particulars(s);

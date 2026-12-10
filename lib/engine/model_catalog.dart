@@ -147,6 +147,15 @@ final geomodel = ModelSpec(
   note: 'Drops species unlikely at your latitude and longitude this week.',
 );
 
+/// Silero VAD v5.1.2 (MIT licence, ~2.2 MB) — dedicated voice activity
+/// detection ONNX model matching BirdNET-Go to skip saving audio clips
+/// containing human speech while still recording bird detections.
+final sileroVadModel = ModelFile(
+  'https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/src/silero_vad/data/silero_vad.onnx',
+  'silero_vad_v5.onnx',
+  2327524,
+);
+
 final catalog = <ModelSpec>[
   ModelSpec(
     id: 'bnl-v3-10k',

@@ -44,6 +44,7 @@ class Detection {
     this.clipExt = 'wav',
     this.reviewStatus = 'unreviewed',
     this.reviewedAt,
+    this.reviewedBy,
     this.source = 'auto',
     this.evidence,
     this.note,
@@ -91,6 +92,9 @@ class Detection {
   /// When [reviewStatus] was last changed by the user.
   DateTime? reviewedAt;
 
+  /// Optional verifier name or initials recorded at review time.
+  String? reviewedBy;
+
   /// How this record originated: `'auto'` (classifier) or `'manual'` (user logged).
   String source;
 
@@ -128,6 +132,7 @@ class Detection {
           ],
         'reviewStatus': reviewStatus,
         if (reviewedAt != null) 'reviewedAt': _utc(reviewedAt!),
+        if (reviewedBy != null && reviewedBy!.trim().isNotEmpty) 'reviewedBy': reviewedBy!.trim(),
         if (source != 'auto') 'source': source,
         if (evidence != null && evidence!.isNotEmpty) 'evidence': evidence,
         if (note != null && note!.trim().isNotEmpty) 'note': note!.trim(),
@@ -159,6 +164,7 @@ class Detection {
         clipExt: (j['clip'] as String?)?.endsWith('.m4a') == true ? 'm4a' : 'wav',
         reviewStatus: (j['reviewStatus'] as String?) ?? 'unreviewed',
         reviewedAt: j['reviewedAt'] is String ? _local(j['reviewedAt'] as String) : null,
+        reviewedBy: (j['reviewedBy'] as String?)?.trim(),
         source: (j['source'] as String?) ?? 'auto',
         evidence: j['evidence'] as String?,
         note: j['note'] as String?,
@@ -226,6 +232,7 @@ class Session {
     this.placeName,
     this.placeArea,
     this.checkpoint = false,
+    this.isBirdWatch = false,
   })  : uuid = uuid ?? newUuid(),
         utcOffsetMinutes = utcOffsetMinutes ?? start.timeZoneOffset.inMinutes;
 
@@ -273,6 +280,9 @@ class Session {
   /// True while a session is actively recording (cleared on clean stop or
   /// crash-recovery on next launch).
   bool checkpoint;
+
+  /// True when started via the timed 1-hour meditative Bird Watch survey.
+  bool isBirdWatch;
 
   /// Where the phone went while listening, oldest first (track.jsonl).
   /// Recorded about every 30 seconds while moving, and at each detection.
@@ -323,6 +333,7 @@ class Session {
         if (placeArea != null) 'placeArea': placeArea,
         if (placeArea != null) 'placeAreaRule': placeAreaRule,
         if (checkpoint) 'checkpoint': true,
+        if (isBirdWatch) 'birdWatch': true,
         'summary': {
           'detections': inside.length,
           'species': {for (final d in inside) d.sci}.length,
@@ -341,6 +352,7 @@ class Session {
         locationSource: j['locationSource'] as String?,
         stopReason: j['stopReason'] as String?,
         checkpoint: j['checkpoint'] == true,
+        isBirdWatch: j['birdWatch'] == true,
         settings: Map<String, dynamic>.from(j['settings'] as Map? ?? const {}),
         models: [
           for (final m in (j['models'] as List? ?? const []))
@@ -883,6 +895,35 @@ class DetectionStore extends ChangeNotifier {
     }
   }
 
+  bool _backfillingWeather = false;
+
+  /// Backfill missing weather snapshots for past/recent sessions that have GPS
+  /// coordinates but `weather == null`, newest first. [lookUp] is engine/weather.dart fetchWeather.
+  Future<void> backfillWeather(
+    Future<Map<String, dynamic>?> Function(double lat, double lon, {DateTime? at}) lookUp,
+  ) async {
+    if (_backfillingWeather) return;
+    _backfillingWeather = true;
+    try {
+      var consecutiveMisses = 0;
+      for (final x in sessions.reversed.toList()) {
+        if (!x.hasPlace || x.weather != null) continue;
+        final w = await lookUp(x.lat!, x.lon!, at: x.start);
+        if (w != null) {
+          consecutiveMisses = 0;
+          x.weather = w;
+          await saveSession(x);
+        } else {
+          consecutiveMisses++;
+          if (consecutiveMisses >= 3) return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    } finally {
+      _backfillingWeather = false;
+    }
+  }
+
   /// Record a change to a session (its place or weather found).
   Future<void> saveSession(Session x) async {
     _touch(x);
@@ -1000,18 +1041,22 @@ class DetectionStore extends ChangeNotifier {
   }
 
   /// Update a detection's review status (`unreviewed`, `correct`, `wrong`,
-  /// `unsure`), stamp [Detection.reviewedAt], optionally update its [note] or
-  /// [evidence], persist, and reconcile [JournalStore].
+  /// `unsure`), stamp [Detection.reviewedAt], optionally update its [note],
+  /// [evidence], or [reviewedBy], persist, and reconcile [JournalStore].
   Future<void> setReview(
     Detection d,
     String reviewStatus, {
     String? note,
     String? evidence,
+    String? reviewedBy,
   }) async {
     d.reviewStatus = reviewStatus;
     d.reviewedAt = DateTime.now();
     if (note != null) d.note = note.trim().isEmpty ? null : note.trim();
     if (evidence != null) d.evidence = evidence;
+    if (reviewedBy != null) {
+      d.reviewedBy = reviewedBy.trim().isEmpty ? null : reviewedBy.trim();
+    }
     final x = sessionOf(d);
     if (x != null) _touch(x);
     notifyListeners();
@@ -1041,6 +1086,35 @@ class DetectionStore extends ChangeNotifier {
     if (ses != null) _touch(ses);
     notifyListeners();
     onReconcileJournal?.call();
+  }
+
+  /// Permanently delete every detection of [sci] (and its saved clip/spectrogram
+  /// files) from [ses] only, dropping [ses] if it becomes empty and isn't live,
+  /// and reconciling [JournalStore]. Returns the number of detections removed.
+  Future<int> deleteSpeciesFromSession(Session ses, String sci) async {
+    final victims = inSession(ses).where((d) => d.sci == sci).toList();
+    if (victims.isEmpty) return 0;
+    final victimUuids = {for (final d in victims) d.uuid};
+    final files = <File>[
+      for (final d in victims)
+        if (d.hasClip) ...[clipFileOf(d), spectrogramFileOf(d)],
+    ];
+    all.removeWhere((x) => victimUuids.contains(x.uuid));
+    for (final f in files) {
+      try {
+        if (await f.exists()) await f.delete();
+      } on FileSystemException {
+        // Best-effort cleanup of local clip/spectrogram files.
+      }
+    }
+    if (!ses.live && inSession(ses).isEmpty) {
+      await deleteSession(ses);
+      return victims.length;
+    }
+    _touch(ses);
+    notifyListeners();
+    onReconcileJournal?.call();
+    return victims.length;
   }
 
   /// Where a detection's clip and spectrogram go, inside its session folder.
