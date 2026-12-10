@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -35,7 +34,6 @@ class Detection {
     required this.common,
     required this.confidence,
     required this.at,
-    this.endAt,
     String? uuid,
     this.sessionUuid,
     this.windowSeconds,
@@ -43,11 +41,6 @@ class Detection {
     this.hasClip = false,
     this.clipExt = 'wav',
     this.reviewStatus = 'unreviewed',
-    this.reviewedAt,
-    this.reviewedBy,
-    this.source = 'auto',
-    this.evidence,
-    this.note,
     this.lat,
     this.lon,
   }) : uuid = uuid ?? newUuid();
@@ -60,24 +53,11 @@ class Detection {
   final String sci;
   final String common;
   double confidence;
-
-  /// When it was first heard: the end of the initial window the model listened to.
+  /// When it was heard: the end of the window the model listened to.
   final DateTime at;
-
-  /// When a continuous bout of consecutive windows ended (null for single-window
-  /// detections or legacy records).
-  DateTime? endAt;
 
   /// How long that window was, so it began [windowSeconds] before [at].
   double? windowSeconds;
-
-  /// Effective bout duration: `[at .. endAt]` when merged across consecutive
-  /// windows, otherwise [windowSeconds] (defaulting to 3 s).
-  Duration get duration {
-    final e = endAt;
-    if (e != null && e.isAfter(at)) return e.difference(at);
-    return Duration(milliseconds: ((windowSeconds ?? 3.0) * 1000).round());
-  }
 
   /// The model's best scores for that window, highest first (top 5).
   List<RankedScore> scores;
@@ -88,21 +68,6 @@ class Detection {
 
   /// unreviewed, correct, wrong or unsure.
   String reviewStatus;
-
-  /// When [reviewStatus] was last changed by the user.
-  DateTime? reviewedAt;
-
-  /// Optional verifier name or initials recorded at review time.
-  String? reviewedBy;
-
-  /// How this record originated: `'auto'` (classifier) or `'manual'` (user logged).
-  String source;
-
-  /// Optional observation evidence: `'heard'`, `'seen'`, or `'heard_and_seen'`.
-  String? evidence;
-
-  /// Optional short field note attached to this detection.
-  String? note;
 
   /// Where it was heard: the phone's latest position fix at the time, for
   /// the map. Null when location was off or no fix had come in yet.
@@ -119,7 +84,6 @@ class Detection {
         'uuid': uuid,
         if (sessionUuid != null) 'sessionUuid': sessionUuid,
         'timestamp': _utc(at),
-        if (endAt != null) 'endTimestamp': _utc(endAt!),
         if (windowSeconds != null) 'windowSeconds': windowSeconds,
         'scientificName': sci,
         'commonName': common,
@@ -131,11 +95,6 @@ class Detection {
               {'scientificName': s.sci, 'confidence': double.parse(s.confidence.toStringAsFixed(4))}
           ],
         'reviewStatus': reviewStatus,
-        if (reviewedAt != null) 'reviewedAt': _utc(reviewedAt!),
-        if (reviewedBy != null && reviewedBy!.trim().isNotEmpty) 'reviewedBy': reviewedBy!.trim(),
-        if (source != 'auto') 'source': source,
-        if (evidence != null && evidence!.isNotEmpty) 'evidence': evidence,
-        if (note != null && note!.trim().isNotEmpty) 'note': note!.trim(),
         if (lat != null) 'latitude': lat,
         if (lon != null) 'longitude': lon,
         if (hasClip) 'clip': clipPath,
@@ -151,7 +110,6 @@ class Detection {
         common: j['commonName'] as String,
         confidence: (j['confidence'] as num).toDouble(),
         at: _local(j['timestamp'] as String),
-        endAt: j['endTimestamp'] is String ? _local(j['endTimestamp'] as String) : null,
         windowSeconds: (j['windowSeconds'] as num?)?.toDouble(),
         scores: [
           for (final s in (j['scores'] as List? ?? const []))
@@ -163,11 +121,6 @@ class Detection {
         hasClip: j['clip'] != null,
         clipExt: (j['clip'] as String?)?.endsWith('.m4a') == true ? 'm4a' : 'wav',
         reviewStatus: (j['reviewStatus'] as String?) ?? 'unreviewed',
-        reviewedAt: j['reviewedAt'] is String ? _local(j['reviewedAt'] as String) : null,
-        reviewedBy: (j['reviewedBy'] as String?)?.trim(),
-        source: (j['source'] as String?) ?? 'auto',
-        evidence: j['evidence'] as String?,
-        note: j['note'] as String?,
         lat: (j['latitude'] as num?)?.toDouble(),
         lon: (j['longitude'] as num?)?.toDouble(),
       );
@@ -231,8 +184,6 @@ class Session {
     this.locationSource,
     this.placeName,
     this.placeArea,
-    this.checkpoint = false,
-    this.isBirdWatch = false,
   })  : uuid = uuid ?? newUuid(),
         utcOffsetMinutes = utcOffsetMinutes ?? start.timeZoneOffset.inMinutes;
 
@@ -276,13 +227,6 @@ class Session {
 
   /// Folder name under sessions/, set when first written.
   String? folder;
-
-  /// True while a session is actively recording (cleared on clean stop or
-  /// crash-recovery on next launch).
-  bool checkpoint;
-
-  /// True when started via the timed 1-hour meditative Bird Watch survey.
-  bool isBirdWatch;
 
   /// Where the phone went while listening, oldest first (track.jsonl).
   /// Recorded about every 30 seconds while moving, and at each detection.
@@ -332,8 +276,6 @@ class Session {
         if (placeName != null) 'placeName': placeName,
         if (placeArea != null) 'placeArea': placeArea,
         if (placeArea != null) 'placeAreaRule': placeAreaRule,
-        if (checkpoint) 'checkpoint': true,
-        if (isBirdWatch) 'birdWatch': true,
         'summary': {
           'detections': inside.length,
           'species': {for (final d in inside) d.sci}.length,
@@ -351,8 +293,6 @@ class Session {
         lon: (j['longitude'] as num?)?.toDouble(),
         locationSource: j['locationSource'] as String?,
         stopReason: j['stopReason'] as String?,
-        checkpoint: j['checkpoint'] == true,
-        isBirdWatch: j['birdWatch'] == true,
         settings: Map<String, dynamic>.from(j['settings'] as Map? ?? const {}),
         models: [
           for (final m in (j['models'] as List? ?? const []))
@@ -570,33 +510,20 @@ class DetectionStore extends ChangeNotifier {
     return j;
   }
 
-  /// Optional callback invoked after a session deletion or review change so
-  /// [JournalStore] can reconcile local lifetime entries immediately.
-  VoidCallback? onReconcileJournal;
-
-  /// A session left open (or still carrying `checkpoint: true`) by a crash or
-  /// force-quit ends at its latest detection or track point.
+  /// A session left open by a crash or a force-quit ends at its last call.
   Future<void> _closeInterrupted() async {
-    for (final x in sessions.where((x) => x.live || x.checkpoint).toList()) {
+    for (final x in sessions.where((x) => x.live).toList()) {
       final inside = inSession(x);
-      if (inside.isEmpty && x.live) {
+      if (inside.isEmpty) {
         // Nothing heard before the app stopped: leave no empty folder.
         sessions.remove(x);
         final dir = dirOf(x);
         if (await dir.exists()) await dir.delete(recursive: true);
         continue;
       }
-      var lastAt = x.end ?? x.start;
-      for (final d in inside) {
-        final t = d.endAt ?? d.at;
-        if (t.isAfter(lastAt)) lastAt = t;
-      }
-      for (final p in x.track) {
-        if (p.at.isAfter(lastAt)) lastAt = p.at;
-      }
-      x.end = lastAt;
-      x.stopReason ??= 'interrupted';
-      x.checkpoint = false;
+      inside.sort((a, b) => a.at.compareTo(b.at));
+      x.end = inside.last.at;
+      x.stopReason = 'interrupted';
       await _write(x);
     }
   }
@@ -693,33 +620,15 @@ class DetectionStore extends ChangeNotifier {
 
   // ---- writing --------------------------------------------------------------
 
-  static const int _isolateEncodeThreshold = 200;
-
-  static String _encodeJsonLines(List<Map<String, dynamic>> rows) {
-    final sb = StringBuffer();
-    for (final r in rows) {
-      sb
-        ..write(jsonEncode(r))
-        ..write('\n');
-    }
-    return sb.toString();
-  }
-
   Future<void> _write(Session x) async {
     final dir = dirOf(x);
     await dir.create(recursive: true);
     final inside = inSession(x);
-    final detMaps = [for (final d in inside) d.toJson()];
-    final detText = detMaps.length >= _isolateEncodeThreshold
-        ? await Isolate.run(() => _encodeJsonLines(detMaps))
-        : _encodeJsonLines(detMaps);
-    await _writeAtomic(File('${dir.path}/detections.jsonl'), detText);
+    await _writeAtomic(File('${dir.path}/detections.jsonl'),
+        inside.map((d) => '${jsonEncode(d.toJson())}\n').join());
     if (x.track.isNotEmpty) {
-      final trackMaps = [for (final p in x.track) p.toJson()];
-      final trackText = trackMaps.length >= _isolateEncodeThreshold
-          ? await Isolate.run(() => _encodeJsonLines(trackMaps))
-          : _encodeJsonLines(trackMaps);
-      await _writeAtomic(File('${dir.path}/track.jsonl'), trackText);
+      await _writeAtomic(File('${dir.path}/track.jsonl'),
+          x.track.map((p) => '${jsonEncode(p.toJson())}\n').join());
     }
     await _writeAtomic(File('${dir.path}/session.json'),
         const JsonEncoder.withIndent('  ').convert(x.toJson(inside)));
@@ -799,8 +708,7 @@ class DetectionStore extends ChangeNotifier {
         lat: lat,
         lon: lon,
         settings: settings,
-        models: models,
-        checkpoint: true);
+        models: models);
     sessions
       ..add(x)
       ..sort((a, b) => a.start.compareTo(b.start)); // same order as after a relaunch
@@ -816,12 +724,10 @@ class DetectionStore extends ChangeNotifier {
     final inside = inSession(x);
     var endAt = at ?? DateTime.now();
     for (final d in inside) {
-      final t = d.endAt ?? d.at;
-      if (t.isAfter(endAt)) endAt = t;
+      if (d.at.isAfter(endAt)) endAt = d.at;
     }
     x.end = endAt;
     x.stopReason = reason;
-    x.checkpoint = false;
     if (inside.isEmpty) {
       sessions.remove(x);
       _dirty.remove(x);
@@ -852,7 +758,6 @@ class DetectionStore extends ChangeNotifier {
     final dir = dirOf(x);
     if (await dir.exists()) await dir.delete(recursive: true);
     notifyListeners();
-    onReconcileJournal?.call();
   }
 
   /// Give sessions with a place but no name yet the name of their nearest
@@ -892,35 +797,6 @@ class DetectionStore extends ChangeNotifier {
         s.placeArea = area;
         await saveSession(s);
       }
-    }
-  }
-
-  bool _backfillingWeather = false;
-
-  /// Backfill missing weather snapshots for past/recent sessions that have GPS
-  /// coordinates but `weather == null`, newest first. [lookUp] is engine/weather.dart fetchWeather.
-  Future<void> backfillWeather(
-    Future<Map<String, dynamic>?> Function(double lat, double lon, {DateTime? at}) lookUp,
-  ) async {
-    if (_backfillingWeather) return;
-    _backfillingWeather = true;
-    try {
-      var consecutiveMisses = 0;
-      for (final x in sessions.reversed.toList()) {
-        if (!x.hasPlace || x.weather != null) continue;
-        final w = await lookUp(x.lat!, x.lon!, at: x.start);
-        if (w != null) {
-          consecutiveMisses = 0;
-          x.weather = w;
-          await saveSession(x);
-        } else {
-          consecutiveMisses++;
-          if (consecutiveMisses >= 3) return;
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-      }
-    } finally {
-      _backfillingWeather = false;
     }
   }
 
@@ -984,13 +860,9 @@ class DetectionStore extends ChangeNotifier {
     required String common,
     required double confidence,
     required DateTime at,
-    DateTime? endAt,
     Session? session,
     double? windowSeconds,
     List<RankedScore> scores = const [],
-    String source = 'auto',
-    String? evidence,
-    String? note,
     double? lat,
     double? lon,
   }) async {
@@ -1011,12 +883,8 @@ class DetectionStore extends ChangeNotifier {
         common: common,
         confidence: confidence,
         at: at,
-        endAt: endAt,
         windowSeconds: windowSeconds,
         scores: scores,
-        source: source,
-        evidence: evidence,
-        note: note,
         lat: lat,
         lon: lon);
     all.add(d);
@@ -1038,83 +906,6 @@ class DetectionStore extends ChangeNotifier {
     final x = sessionOf(d);
     if (x != null) _touch(x);
     notifyListeners();
-  }
-
-  /// Update a detection's review status (`unreviewed`, `correct`, `wrong`,
-  /// `unsure`), stamp [Detection.reviewedAt], optionally update its [note],
-  /// [evidence], or [reviewedBy], persist, and reconcile [JournalStore].
-  Future<void> setReview(
-    Detection d,
-    String reviewStatus, {
-    String? note,
-    String? evidence,
-    String? reviewedBy,
-  }) async {
-    d.reviewStatus = reviewStatus;
-    d.reviewedAt = DateTime.now();
-    if (note != null) d.note = note.trim().isEmpty ? null : note.trim();
-    if (evidence != null) d.evidence = evidence;
-    if (reviewedBy != null) {
-      d.reviewedBy = reviewedBy.trim().isEmpty ? null : reviewedBy.trim();
-    }
-    final x = sessionOf(d);
-    if (x != null) _touch(x);
-    notifyListeners();
-    onReconcileJournal?.call();
-  }
-
-  /// Permanently delete a single detection (and its saved clip/spectrogram
-  /// files), update or drop its owning session if empty, and reconcile
-  /// [JournalStore].
-  Future<void> deleteDetection(Detection d) async {
-    final ses = sessionOf(d);
-    final clipFile = d.hasClip ? clipFileOf(d) : null;
-    final specFile = d.hasClip ? spectrogramFileOf(d) : null;
-    all.removeWhere((x) => x.uuid == d.uuid);
-    for (final f in [clipFile, specFile]) {
-      if (f == null) continue;
-      try {
-        if (await f.exists()) await f.delete();
-      } on FileSystemException {
-        // Best-effort cleanup of local clip/spectrogram files.
-      }
-    }
-    if (ses != null && !ses.live && inSession(ses).isEmpty) {
-      await deleteSession(ses);
-      return;
-    }
-    if (ses != null) _touch(ses);
-    notifyListeners();
-    onReconcileJournal?.call();
-  }
-
-  /// Permanently delete every detection of [sci] (and its saved clip/spectrogram
-  /// files) from [ses] only, dropping [ses] if it becomes empty and isn't live,
-  /// and reconciling [JournalStore]. Returns the number of detections removed.
-  Future<int> deleteSpeciesFromSession(Session ses, String sci) async {
-    final victims = inSession(ses).where((d) => d.sci == sci).toList();
-    if (victims.isEmpty) return 0;
-    final victimUuids = {for (final d in victims) d.uuid};
-    final files = <File>[
-      for (final d in victims)
-        if (d.hasClip) ...[clipFileOf(d), spectrogramFileOf(d)],
-    ];
-    all.removeWhere((x) => victimUuids.contains(x.uuid));
-    for (final f in files) {
-      try {
-        if (await f.exists()) await f.delete();
-      } on FileSystemException {
-        // Best-effort cleanup of local clip/spectrogram files.
-      }
-    }
-    if (!ses.live && inSession(ses).isEmpty) {
-      await deleteSession(ses);
-      return victims.length;
-    }
-    _touch(ses);
-    notifyListeners();
-    onReconcileJournal?.call();
-    return victims.length;
   }
 
   /// Where a detection's clip and spectrogram go, inside its session folder.
@@ -1154,7 +945,7 @@ class DetectionStore extends ChangeNotifier {
     if (session != null) {
       final inSes = inSession(session);
       if (plateModel == 'all') return inSes;
-      final matched = inSes.where((d) => d.model == plateModel || d.source == 'manual').toList();
+      final matched = inSes.where((d) => d.model == plateModel).toList();
       // If the active plateModel was not running in this session (e.g. a walk
       // synced from another device that used different models), fall back to
       // the session's detections so the walk isn't hidden from the calendar or
@@ -1166,7 +957,7 @@ class DetectionStore extends ChangeNotifier {
     }
     if (plateModel == 'all') return List<Detection>.of(all);
     if (sessions.isEmpty) {
-      return all.where((d) => d.model == plateModel || d.source == 'manual').toList();
+      return all.where((d) => d.model == plateModel).toList();
     }
     final byUuid = {for (final s in sessions) s.uuid: s};
     final sesHasModel = <String, bool>{
@@ -1178,7 +969,7 @@ class DetectionStore extends ChangeNotifier {
       }
     }
     return all.where((d) {
-      if (d.model == plateModel || d.source == 'manual') return true;
+      if (d.model == plateModel) return true;
       Session? ses = d.sessionUuid != null ? byUuid[d.sessionUuid!] : null;
       if (ses == null) {
         for (final s in sessions) {

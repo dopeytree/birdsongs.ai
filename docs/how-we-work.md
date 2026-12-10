@@ -1,6 +1,6 @@
 # How we work (Ed's rules)
 
-Updated 7 Dec 2026. See also `cost.md` and `decisions.md`.
+Updated 22 Nov 2026. See also `cost.md` and `decisions.md`.
 
 - **Ed is the designer.** Ask before large or visual decisions; show an
   idea or a small test first (`render-painter` skill, or a mock-up). The
@@ -11,10 +11,6 @@ Updated 7 Dec 2026. See also `cost.md` and `decisions.md`.
   replies short and in plain English.
 - **Commit on the current branch and push every branch** so nothing clashes
   locally. `git add` files by name.
-- **Git worktrees for parallel branches:** keep `/Users/ed/birdsongs.ai` on
-  the main active branch (`codex` or `main`) and never run `git checkout -b`
-  in place. Use a sibling worktree (`git worktree add ../birdsongs-<branch> -b <branch>`)
-  and remove merged worktrees with `git worktree remove`.
 - **No iPhone builds** until the app is complete, unless Ed asks.
 - **Never commit** secrets, `.env`, signing files, `.harness/`,
   `build-log.txt` or the app's user data. The repo is public.

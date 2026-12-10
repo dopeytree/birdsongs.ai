@@ -1,7 +1,20 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "model": "claude-agent/opus",
-  "small_model": "mtplx/mtplx-mimo-v26-qwen-9b-optimized-speed",
+  "small_model": "locals/locals/qwen3.5-4b",
   "default_agent": "orchestrator",
-  "subagent_depth": 1
+  "subagent_depth": 1,
+  "provider": {
+    "locals": {
+      "models": {
+        "locals/qwen3.5-4b": {
+          "name": "qwen3.5-4b (local)",
+          "tool_call": true,
+          "reasoning": false,
+          "temperature": true,
+          "limit": { "context": 32768, "output": 4096 }
+        }
+      }
+    }
+  }
 }

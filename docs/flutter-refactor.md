@@ -1,7 +1,7 @@
 # The Flutter refactor: where things stand
 
 Read this first in any new session. Then open only the doc the task needs
-(`docs/README.md` says which). Updated 7 Dec 2026.
+(`docs/README.md` says which). Updated 27 Nov 2026.
 
 Branch: `codex` (built on `collage-drag` and `flutter-plate-default`).
 
@@ -44,17 +44,6 @@ Flutter (`lib/native/`), and the old web plate fallback (`PlateView`,
   map pins, remote station day archives (`stations/<id>/<day>/`), and
   automatic iCloud Drive sync on iOS and macOS (sessions, clips, tombstones,
   plate choices, pins, settings, stations).
-- **HD Sonograph (`sonograph_screen.dart`):**
-  full-screen live, replay, and remote-station sonograph (defaulting to 2
-  clips per species on remote stations) with a 200 px bird art toggle.
-- **Field Notes, lifetime list & manual sightings (`journal_store.dart`, `taxonomy_canonicalizer.dart`, `manual_sighting_dialog.dart`):**
-  BirdNET Live lifetime-list adoption, bout `endAt`, detection checkpointing,
-  local deletion, manual seen/heard sightings (`Log sighting`), Domestic Cat
-  default ignore, mammal/amphibian/insect class filters, and hiding the
-  Codex UI from the main plate.
-- **Notifications & branding (`species_notifier.dart`, `splash.dart`):**
-  new-species local notifications (`SpeciesNotifier`), 5 s collage grace,
-  and splash logo/plate assets (`assets/app/logo.png`, `splash_plates.jpg`).
 - **Codex gallery & Unraid backend (`codex_screen.dart`, `codex_curation.dart`, `server/codex/`):**
   zoomable 10,048-species museum Codex in the app with curation overrides,
   paired with a self-hosted Docker backend (`server/codex/README.md`) for
@@ -62,13 +51,7 @@ Flutter (`lib/native/`), and the old web plate fallback (`PlateView`,
   semantic search embeddings (including OpenAI-compatible `/v1/embeddings`
   with Matryoshka slicing), and versioned offline packs.
 - **Splash site (`site/`):** Astro page live at https://birdsongs.ai/ via
-  GitHub Pages (`site.yml`), with `privacy.astro` at `/privacy`.
-- **TestFlight readiness (`docs/testflight.md`, `lib/config/release_flags.dart`, `lib/store/app_diagnostics.dart`):**
-  compile-time `DEV_TOOLS` and `SHOW_GBIF_BIRD_DATA` flags (both `false` by
-  default) gate curation UI, diagnostics export, and GBIF range/nearby map
-  overlays; `AppDiagnostics` collects scrubbed in-memory logs for manual
-  sharing; onboarding defaults UK users to `plus-v3-uk` and non-UK users to
-  `bnl-v3-10k` while keeping `birdnet-v24` available for manual download.
+  GitHub Pages (`site.yml`).
 
 ## Next steps
 

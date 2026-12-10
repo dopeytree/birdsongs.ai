@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:birdsong_app/native/station_archive.dart';
 import 'package:birdsong_app/native/station_feed.dart';
-import 'package:birdsong_app/native/station_filter.dart';
 import 'package:birdsong_app/settings.dart';
 import 'package:birdsong_app/store/detection_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -103,58 +102,5 @@ void main() {
     final back = StationDay.fromJson(k.toJson());
     expect((back.species, back.calls, back.saved, back.complete), (4, 30, true, true));
     expect(const StationDay(species: 0, calls: 0).toJson(), {'species': 0, 'calls': 0});
-  });
-
-  test('stationCallJson round-trips sourceId, sourceName, modelType, and speciesClass for filtering', () {
-    final rich = StationCall(
-      id: 99,
-      at: DateTime(2026, 11, 20, 21, 5),
-      sci: 'Pipistrellus pipistrellus',
-      common: 'Common Pipistrelle',
-      confidence: 0.92,
-      sourceId: 'rtsp_hedge',
-      sourceName: 'Hedgerow',
-      modelType: 'bat',
-      speciesClass: 'bat',
-    );
-    final back = stationCallFromJson(stationCallJson(go, rich))!;
-    expect(back.sourceId, 'rtsp_hedge');
-    expect(back.sourceName, 'Hedgerow');
-    expect(back.modelType, 'bat');
-    expect(back.speciesClass, 'bat');
-
-    final filtered = speciesOfCalls([rich], filter: const StationFilterConfig());
-    expect(filtered.single.isBat, isTrue);
-    expect(filtered.single.activeMinutes, 1);
-    expect(filtered.single.sources, ['Hedgerow']);
-  });
-
-  test('speciesOfCalls collapses continuous bat foraging bouts into 5-minute visits', () {
-    final t0 = DateTime(2026, 12, 7, 21, 0, 0);
-    final batCalls = <StationCall>[
-      // 60 calls every 2 seconds (2 minutes) -> 1 visit
-      for (var i = 0; i < 60; i++)
-        StationCall(
-          id: i + 1,
-          at: t0.add(Duration(seconds: i * 2)),
-          sci: 'Pipistrellus pipistrellus',
-          common: 'Common Pipistrelle',
-          confidence: 0.9,
-          modelType: 'bat',
-        ),
-      // Second bout 10 minutes later -> 2nd visit
-      StationCall(
-        id: 200,
-        at: t0.add(const Duration(minutes: 12)),
-        sci: 'Pipistrellus pipistrellus',
-        common: 'Common Pipistrelle',
-        confidence: 0.9,
-        modelType: 'bat',
-      ),
-    ];
-    final grouped = speciesOfCalls(batCalls);
-    expect(grouped.single.isBat, isTrue);
-    expect(grouped.single.count, 61);
-    expect(grouped.single.visits, 2);
   });
 }

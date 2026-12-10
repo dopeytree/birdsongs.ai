@@ -6,7 +6,7 @@
 Reads .claude/agents/*.md (the source: edit those) and writes
 .opencode/agents/<name>.md with the same instructions and opencode's
 frontmatter. The model for each tier is set here: Claude's "haiku" agents
-run on the local mtplx model, its "sonnet" agents on Grok. The orchestrator
+run on the local model, its "sonnet" agents on Grok. The orchestrator
 (.opencode/agents/orchestrator.md) is opencode's own and is left alone.
 """
 import glob
@@ -14,7 +14,7 @@ import os
 import re
 
 TIER = {
-    'haiku': 'mtplx/mtplx-mimo-v26-qwen-9b-optimized-speed',  # free, local (mtplx): finding, checking, notes
+    'haiku': 'locals/locals/qwen3.5-4b',  # free: finding, checking, notes
     'sonnet': 'xai/grok-4.7',             # coding, tests, review
 }
 READ_ONLY = {'Edit', 'Write'}

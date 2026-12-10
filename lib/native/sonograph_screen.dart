@@ -9,7 +9,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, PointerScrollEvent;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary, ScrollDirection;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show DeviceOrientation, LogicalKeyboardKey, SystemChrome;
 import 'package:material_symbols_icons/symbols.dart';
@@ -17,20 +17,15 @@ import 'package:plate_share/plate_share.dart';
 
 import '../app_state.dart';
 import '../engine/scribble_trace.dart';
-import '../main.dart' show caps, ink, madder, paper, sepia, serif;
+import '../main.dart' show caps, ink, madder, paper, rule, sepia, serif;
 import '../settings.dart' show AppMode;
 import '../store/detection_store.dart';
 import '../ui/format.dart' show clock, dayMonth;
 import '../ui/paper_surface.dart';
 import '../ui/plate_buttons.dart' show ModernMenuItem, PlateNote, RecordButton, SourcePill, showModernMenu;
 import 'collage_view.dart' show PlateImage;
-import 'bird_tags.dart';
-import 'conservation_status.dart' show BoccStatus, boccStatusOf;
 import 'plate_library.dart' show PlateArt;
 import 'song_scribble.dart';
-import 'sonograph_grid.dart' show SonographPalette, SpectrogramBand;
-import 'species_sort.dart' show FilterPreset, SpeciesSortBar, artistOfPlate, speciesSortOptions;
-import 'species_traits.dart' show SpeciesTraits;
 import 'station_feed.dart' show StationCall, StationFeed, dayWords, ymd;
 
 /// Full-screen sonograph modes:
@@ -53,17 +48,13 @@ class _SonographMarker {
 class _DecodedClip {
   const _DecodedClip({
     required this.image,
-    required this.spec,
     required this.cols,
     required this.duration,
-    required this.palette,
   });
 
   final ui.Image image;
-  final Uint8List spec;
   final int cols;
   final Duration duration;
-  final SonographPalette palette;
 }
 
 /// Unified replay item representing either a local saved [Detection] or a
@@ -77,9 +68,6 @@ class _ReplayClip {
     required this.confidence,
     this.localDetection,
     this.remoteCall,
-    this.directFile,
-    this.directUrl,
-    this.directWindow,
   });
 
   final String key;
@@ -87,120 +75,25 @@ class _ReplayClip {
   final String common;
   final DateTime at;
   final double confidence;
+  final Detection? localDetection;
+  final StationCall? remoteCall;
 
-  /// Optional sub-clip window in seconds (BirdWeather soundscapes).
-  /// `directWindow` is already padded by [StationFeed.recordings];
-  /// `remoteCall?.clip` gets ±1s padding.
+  /// Optional sub-clip window in seconds (BirdWeather soundscapes, ±1s padding).
   (double, double)? get clipWindow {
-    final direct = directWindow;
-    if (direct != null) {
-      final start = math.max(0.0, direct.$1);
-      final end = math.max(start + 1.0, direct.$2);
-      return (start, end);
-    }
     final c = remoteCall?.clip;
     if (c == null) return null;
     final start = math.max(0.0, c.$1 - 1.0);
     final end = math.max(start + 1.0, c.$2 + 1.0);
     return (start, end);
   }
-
-  final Detection? localDetection;
-  final StationCall? remoteCall;
-  final File? directFile;
-  final String? directUrl;
-  final (double, double)? directWindow;
-}
-
-/// Optional single detection focus passed when opening [FullScreenSonograph]
-/// from a bird popup detection row so the sonograph filters to that recording.
-class SonographFocusClip {
-  const SonographFocusClip({
-    required this.key,
-    required this.sci,
-    required this.common,
-    required this.at,
-    required this.confidence,
-    this.detection,
-    this.audioFile,
-    this.audioUrl,
-    this.clipWindow,
-    this.spectrogramFile,
-    this.spectrogramUrl,
-  });
-
-  final String key;
-  final String sci;
-  final String common;
-  final DateTime at;
-  final double confidence;
-  final Detection? detection;
-  final File? audioFile;
-  final String? audioUrl;
-  final (double, double)? clipWindow;
-  final File? spectrogramFile;
-  final String? spectrogramUrl;
-}
-
-/// Picks up to [maxPerSpecies] recordings per species when [maxPerSpecies]
-/// is positive, preferring the highest detection confidence scores while
-/// spacing strong calls at least 5 minutes apart when available, then returns
-/// items in chronological order.
-List<T> selectTopSonographClips<T>(
-  List<T> items, {
-  required String Function(T) sciOf,
-  required double Function(T) confidenceOf,
-  required DateTime Function(T) atOf,
-  int? maxPerSpecies = 2,
-}) {
-  if (maxPerSpecies == null || maxPerSpecies <= 0) {
-    return List<T>.of(items)..sort((a, b) => atOf(a).compareTo(atOf(b)));
-  }
-
-  final bySpecies = <String, List<T>>{};
-  for (final item in items) {
-    (bySpecies[sciOf(item)] ??= []).add(item);
-  }
-
-  final picked = <T>[];
-  for (final list in bySpecies.values) {
-    if (list.length <= maxPerSpecies) {
-      picked.addAll(list);
-      continue;
-    }
-    final ranked = List<T>.of(list)
-      ..sort((a, b) {
-        final cmp = confidenceOf(b).compareTo(confidenceOf(a));
-        return cmp != 0 ? cmp : atOf(a).compareTo(atOf(b));
-      });
-    final chosen = <T>[ranked.first];
-    final bestConf = confidenceOf(ranked.first);
-    // Prefer strong calls spaced >= 5 minutes apart so we keep diversity
-    // without sacrificing high-scoring detections to weak outliers.
-    for (final c in ranked.skip(1)) {
-      if (chosen.length >= maxPerSpecies) break;
-      if (confidenceOf(c) < bestConf - 0.20) continue;
-      final farEnough = chosen.every((prev) => atOf(c).difference(atOf(prev)).abs() >= const Duration(minutes: 5));
-      if (farEnough) chosen.add(c);
-    }
-    if (chosen.length < maxPerSpecies) {
-      for (final c in ranked.skip(1)) {
-        if (chosen.length >= maxPerSpecies) break;
-        if (!chosen.contains(c)) chosen.add(c);
-      }
-    }
-    picked.addAll(chosen);
-  }
-
-  picked.sort((a, b) => atOf(a).compareTo(atOf(b)));
-  return picked;
 }
 
 /// Selects chronological remote [StationCall]s with audio for the sonograph.
 ///
 /// When [maxPerSpecies] is set (default `2`), picks up to that many calls per
-/// species — favouring the highest detection scores — so a busy remote station
-/// day showcases all species cleanly before the user optionally turns the filter off.
+/// species — favouring the highest-confidence calls spaced at least 5 minutes
+/// apart when available — so a busy remote station day showcases all species
+/// cleanly before the user optionally turns the filter off.
 List<StationCall> selectRemoteSonographCalls(
   List<StationCall> calls, {
   int? maxPerSpecies = 2,
@@ -214,13 +107,47 @@ List<StationCall> selectRemoteSonographCalls(
           !(isIgnored?.call(c.common, c.sci) ?? false))
         c,
   ];
-  return selectTopSonographClips(
-    eligible,
-    sciOf: (c) => c.sci,
-    confidenceOf: (c) => c.confidence,
-    atOf: (c) => c.at,
-    maxPerSpecies: maxPerSpecies,
-  );
+  if (maxPerSpecies == null || maxPerSpecies <= 0) {
+    eligible.sort((a, b) => a.at.compareTo(b.at));
+    return eligible;
+  }
+
+  final bySpecies = <String, List<StationCall>>{};
+  for (final c in eligible) {
+    (bySpecies[c.sci] ??= []).add(c);
+  }
+
+  final picked = <StationCall>[];
+  for (final list in bySpecies.values) {
+    if (list.length <= maxPerSpecies) {
+      picked.addAll(list);
+      continue;
+    }
+    // Sort by confidence descending (tie-break by earlier timestamp).
+    final ranked = List<StationCall>.of(list)
+      ..sort((a, b) {
+        final cmp = b.confidence.compareTo(a.confidence);
+        return cmp != 0 ? cmp : a.at.compareTo(b.at);
+      });
+    final chosen = <StationCall>[ranked.first];
+    // Prefer calls spaced at least 5 minutes from already-chosen calls.
+    for (final c in ranked.skip(1)) {
+      if (chosen.length >= maxPerSpecies) break;
+      final farEnough = chosen.every((prev) => c.at.difference(prev.at).abs() >= const Duration(minutes: 5));
+      if (farEnough) chosen.add(c);
+    }
+    // Fill any remaining slots with the next highest-confidence calls.
+    if (chosen.length < maxPerSpecies) {
+      for (final c in ranked.skip(1)) {
+        if (chosen.length >= maxPerSpecies) break;
+        if (!chosen.contains(c)) chosen.add(c);
+      }
+    }
+    picked.addAll(chosen);
+  }
+
+  picked.sort((a, b) => a.at.compareTo(b.at));
+  return picked;
 }
 
 /// Full-screen sonograph view opened by tapping the bottom sonograph.
@@ -237,257 +164,8 @@ class FullScreenSonograph extends StatefulWidget {
     this.onOpenSpecies,
     this.onOpenCalendar,
     this.artOf,
-    this.traits,
-    this.onExport,
     this.initialMode = SonographViewMode.live,
-    this.initialPalette,
-    this.focusClip,
   });
-
-  /// Compares two timestamps purely by time of day (seconds since midnight).
-  static int compareTimeOfDay(DateTime a, DateTime b, {bool ascending = true}) {
-    final sa = a.hour * 3600 + a.minute * 60 + a.second;
-    final sb = b.hour * 3600 + b.minute * 60 + b.second;
-    final c = sa.compareTo(sb);
-    if (c != 0) return ascending ? c : -c;
-    final full = a.compareTo(b);
-    return ascending ? full : -full;
-  }
-
-  /// Rarity rank helper (smaller = rarer) with BoCC5 conservation fallback.
-  static double? rarityRankFor(String sci, {double? traitRarity}) {
-    if (traitRarity != null) return traitRarity;
-    return switch (boccStatusOf(sci)) {
-      BoccStatus.red => 100.0,
-      BoccStatus.amber => 200.0,
-      null => null,
-    };
-  }
-
-  /// Consistent centred frequency-band rect leaving top/bottom UI controls
-  /// clear and preserving natural FFT proportions (~1:1 with 464 native bins on
-  /// standard widths) without vertical squashing.
-  static ({double top, double height}) sonographBandRect(
-    double viewportWidth,
-    double viewportHeight, {
-    double bottomReserve = 52.0,
-  }) {
-    final bandH = (viewportWidth * 0.36).clamp(400.0, 520.0);
-    final centeredBottom = (viewportHeight + bandH) * 0.5;
-    final bottom = math.min(viewportHeight - bottomReserve, centeredBottom);
-    return (top: bottom - bandH, height: bandH);
-  }
-
-  /// Fixed centre-left horizontal playhead position for Replay mode (clear of
-  /// the left kHz labels while keeping the upcoming timeline visible ahead).
-  static double replayPlayheadX(double viewportWidth) =>
-      (viewportWidth * 0.35).clamp(110.0, 520.0);
-
-  /// Maps a Replay horizontal scroll offset (relative to the fixed playhead)
-  /// to the clip index and normalised position `[0.0, 0.995]` underneath it.
-  static ({int index, double fraction}) clipAtReplayOffset(
-    List<double> clipWidths,
-    List<double> gapWidths,
-    double offset,
-  ) {
-    if (clipWidths.isEmpty) return (index: 0, fraction: 0.0);
-    if (offset <= 0) return (index: 0, fraction: 0.0);
-    var cursor = 0.0;
-    for (var i = 0; i < clipWidths.length; i++) {
-      if (i > 0 && i - 1 < gapWidths.length) {
-        cursor += gapWidths[i - 1];
-        if (offset < cursor) return (index: i, fraction: 0.0);
-      }
-      final w = clipWidths[i];
-      if (offset <= cursor + w || i == clipWidths.length - 1) {
-        final frac = w > 0 ? ((offset - cursor) / w).clamp(0.0, 0.995).toDouble() : 0.0;
-        return (index: i, fraction: frac);
-      }
-      cursor += w;
-    }
-    return (index: clipWidths.length - 1, fraction: 0.995);
-  }
-
-  /// Hardware-locked clip position interpolation bounded by [maxExtrapolation].
-  static Duration interpolateClipPosition({
-    required Duration anchor,
-    required DateTime? anchorAt,
-    required DateTime now,
-    required Duration duration,
-    required bool playing,
-    required bool clockMoving,
-    Duration maxExtrapolation = const Duration(milliseconds: 120),
-  }) {
-    Duration clampDur(Duration d) {
-      if (d < Duration.zero) return Duration.zero;
-      if (duration > Duration.zero && d > duration) return duration;
-      return d;
-    }
-
-    if (!playing || !clockMoving || anchorAt == null) {
-      return clampDur(anchor);
-    }
-    var elapsed = now.difference(anchorAt);
-    if (elapsed < Duration.zero) elapsed = Duration.zero;
-    if (elapsed > maxExtrapolation) elapsed = maxExtrapolation;
-    return clampDur(anchor + elapsed);
-  }
-
-  /// Precomputes exact horizontal start offsets and total content width for
-  /// Replay clips relative to `playheadX`.
-  static ({List<double> offsets, List<double> widths, List<double> gaps, double contentWidth})
-      computeReplayLayout({
-    required List<double> clipWidths,
-    required List<double> gapWidths,
-  }) {
-    final offsets = List<double>.filled(clipWidths.length, 0.0);
-    var cursor = 0.0;
-    for (var i = 0; i < clipWidths.length; i++) {
-      if (i > 0 && i - 1 < gapWidths.length) {
-        cursor += gapWidths[i - 1];
-      }
-      offsets[i] = cursor;
-      cursor += clipWidths[i];
-    }
-    return (
-      offsets: offsets,
-      widths: List<double>.of(clipWidths, growable: false),
-      gaps: List<double>.of(gapWidths, growable: false),
-      contentWidth: cursor,
-    );
-  }
-
-  /// Binary-searches [offsets]/[widths] for the inclusive `(first, last)` clip
-  /// indices intersecting `[scrollOffset - overscan, scrollOffset + viewportWidth + overscan]`.
-  static (int, int) visibleReplayClipRange({
-    required List<double> offsets,
-    required List<double> widths,
-    required double playheadX,
-    required double scrollOffset,
-    required double viewportWidth,
-    double overscan = 400.0,
-  }) {
-    if (offsets.isEmpty || offsets.length != widths.length) return (-1, -1);
-    final minX = scrollOffset - overscan;
-    final maxX = scrollOffset + viewportWidth + overscan;
-
-    // First index where right edge (playheadX + offsets[i] + widths[i]) >= minX.
-    var lo = 0;
-    var hi = offsets.length - 1;
-    var first = offsets.length;
-    while (lo <= hi) {
-      final mid = (lo + hi) >> 1;
-      final right = playheadX + offsets[mid] + widths[mid];
-      if (right >= minX) {
-        first = mid;
-        hi = mid - 1;
-      } else {
-        lo = mid + 1;
-      }
-    }
-    if (first >= offsets.length) return (-1, -1);
-
-    // Last index where left edge (playheadX + offsets[i]) <= maxX.
-    lo = first;
-    hi = offsets.length - 1;
-    var last = first - 1;
-    while (lo <= hi) {
-      final mid = (lo + hi) >> 1;
-      final left = playheadX + offsets[mid];
-      if (left <= maxX) {
-        last = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    if (last < first) return (-1, -1);
-    return (first, last);
-  }
-
-  /// Reconciles hardware audio clock samples with the running visual clock
-  /// without ever snapping backwards on minor negative channel jitter.
-  static ({
-    Duration anchor,
-    DateTime? anchorAt,
-    bool clockMoving,
-    Duration lastHardwarePos,
-    DateTime? lastAdvanceAt,
-    bool changed,
-  }) reconcileClockAnchor({
-    required Duration visualPos,
-    required Duration hardwarePos,
-    required Duration? prevHardwarePos,
-    required DateTime now,
-    required DateTime? lastAdvanceAt,
-    required Duration duration,
-    required bool playing,
-    Duration maxSnapThreshold = const Duration(milliseconds: 120),
-    Duration stallThreshold = const Duration(milliseconds: 200),
-  }) {
-    Duration clampDur(Duration d) {
-      if (d < Duration.zero) return Duration.zero;
-      if (duration > Duration.zero && d > duration) return duration;
-      return d;
-    }
-
-    final hw = clampDur(hardwarePos);
-    if (!playing) {
-      return (
-        anchor: hw,
-        anchorAt: null,
-        clockMoving: false,
-        lastHardwarePos: hw,
-        lastAdvanceAt: null,
-        changed: true,
-      );
-    }
-
-    if (prevHardwarePos != null && hw == prevHardwarePos) {
-      if (lastAdvanceAt == null || now.difference(lastAdvanceAt) > stallThreshold) {
-        return (
-          anchor: hw,
-          anchorAt: null,
-          clockMoving: false,
-          lastHardwarePos: hw,
-          lastAdvanceAt: lastAdvanceAt,
-          changed: true,
-        );
-      }
-      return (
-        anchor: clampDur(visualPos),
-        anchorAt: null,
-        clockMoving: true,
-        lastHardwarePos: hw,
-        lastAdvanceAt: lastAdvanceAt,
-        changed: false,
-      );
-    }
-
-    final vis = clampDur(visualPos);
-    final drift = hw - vis;
-    if (drift.abs() > maxSnapThreshold || drift >= Duration.zero) {
-      return (
-        anchor: hw,
-        anchorAt: now,
-        clockMoving: true,
-        lastHardwarePos: hw,
-        lastAdvanceAt: now,
-        changed: true,
-      );
-    }
-    // Visual clock is slightly ahead (< maxSnapThreshold): hold anchor at
-    // visualPos and shift anchorAt forward so visual freezes smoothly until
-    // hardware audio catches up, preventing any backwards twitch.
-    return (
-      anchor: vis,
-      anchorAt: now.add(-drift),
-      clockMoving: true,
-      lastHardwarePos: hw,
-      lastAdvanceAt: now,
-      changed: true,
-    );
-  }
 
   final AppState app;
 
@@ -503,22 +181,11 @@ class FullScreenSonograph extends StatefulWidget {
   /// Optional callback to open the session/station calendar picker while staying in sonograph view.
   final VoidCallback? onOpenCalendar;
 
-  /// Optional ecological export callback surfaced inside the share menu.
-  final Future<void> Function(BuildContext context)? onExport;
-
-  /// Optional cut-out plate art lookup to display bird thumbnails above labels.
+  /// Optional lookup for a species' cut-out plate art to display bird
+  /// thumbnails alongside labels in Live and Replay modes.
   final PlateArt? Function(String sci)? artOf;
 
-  /// Optional species traits lookup used for taxonomic/rarity filtering & sorting.
-  final SpeciesTraits? traits;
-
   final SonographViewMode initialMode;
-
-  /// Initial colour palette (defaults to [SonographPalette.dark]).
-  final SonographPalette? initialPalette;
-
-  /// Optional single-detection focus from a BirdCard detection row.
-  final SonographFocusClip? focusClip;
 
   @override
   State<FullScreenSonograph> createState() => _FullScreenSonographState();
@@ -537,12 +204,11 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   double _scrollBackCols = 0;
   double _lastViewportWidth = 800;
 
-  late SonographViewMode _mode =
-      (widget.feed != null || widget.focusClip != null) ? SonographViewMode.replay : widget.initialMode;
+  late SonographViewMode _mode = widget.feed != null ? SonographViewMode.replay : widget.initialMode;
 
   // Remote station state (when opened from a remote BirdNET-Go / BirdWeather station).
   bool _switchedToLocal = false;
-  bool get _limitPerSpecies => app.settings.sonographLimitPerSpecies;
+  bool _limitPerSpecies = true;
   bool _remoteLoading = false;
   String? _remoteError;
   DateTime? _seenRemoteDay;
@@ -574,22 +240,9 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   List<_ReplayClip>? _cachedReplayClips;
   List<({String sci, String common, int count, DateTime last})>? _cachedRecentSpecies;
 
-  static const double _birdArtSize = 96.0;
-  bool _showBirdArt = false;
-  bool _filterOpen = false;
-  String _sortKey = 'recent';
-  bool _sortAsc = true;
-  String _searchQuery = '';
-  final Set<String> _selectedTagIds = {};
-  bool get _hasActiveFilter =>
-      _selectedTagIds.isNotEmpty ||
-      _searchQuery.trim().isNotEmpty ||
-      _sortKey != 'recent' ||
-      !_sortAsc;
-  late SonographPalette _palette = widget.initialPalette ?? SonographPalette.dark;
-  bool get _darkMode => _palette.isDark;
-  Color get _bg => _palette.background;
-  Color get _fg => _palette.isDark ? paper : ink;
+  // Temporary live-tuning size for the bird images in both Live & Replay modes.
+  double _birdArtSize = 150.0;
+  late final TextEditingController _artSizeCtrl = TextEditingController(text: '150');
 
   // Branded PNG screenshot capture & share/save feedback.
   final GlobalKey _shotKey = GlobalKey();
@@ -599,41 +252,23 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
 
   // Replay mode: horizontal scrollable session visual history + LRU decoded clips.
   final ScrollController _replayScroll = ScrollController();
-  final ValueNotifier<(int, int)> _visibleRangeNotifier = ValueNotifier((-1, -1));
-  List<double> _replayOffsets = const [];
-  List<double> _replayWidths = const [];
-  double _replayPlayheadX = 280.0;
-  bool _visibleRangeScheduled = false;
-  double _lastReplayViewportWidth = 800;
-  bool _programmaticReplayScroll = false;
-  bool _userScrubbing = false;
-  Timer? _scrubSettleTimer;
   final LinkedHashMap<String, _DecodedClip> _clipCache = LinkedHashMap<String, _DecodedClip>();
-  final Map<String, Duration> _clipDurations = {};
   final Set<String> _decodingKeys = <String>{};
   final Set<String> _failedKeys = <String>{};
 
-  // Dual pre-buffered players locked to hardware audio position.
+  // Dual pre-buffered players with a 350 ms crossfade overlap so consecutive
+  // clips never drop to silence between detections.
+  static const Duration _overlap = Duration(milliseconds: 350);
   final List<AudioPlayer?> _players = [null, null];
   final List<StreamSubscription<dynamic>> _playerSubs = [];
-  int _playSeq = 0;
-  bool _playerBusy = false;
-  bool _clipHasWindow = false;
-  Timer? _posPollTimer;
-  bool _pollingPos = false;
-  Duration? _lastHardwarePos;
-  DateTime? _lastHardwareAdvanceAt;
-  bool _hardwareClockMoving = false;
-  Duration? _pendingSeekTarget;
-  DateTime? _pendingSeekAt;
+  Timer? _handoffTimer;
+  Timer? _fadeTimer;
   int _activeSlot = 0;
   String? _preloadedKey;
   bool _advancing = false;
   String? _playingClipKey;
   bool _clipPlaying = false;
   Duration _clipPos = Duration.zero;
-  Duration _clipPosAnchor = Duration.zero;
-  DateTime? _clipPosAnchorAt;
   Duration _clipDur = Duration.zero;
   Duration _clipStartOffset = Duration.zero;
 
@@ -658,16 +293,8 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     app.store.addListener(_onStoreChanged);
     app.settings.addListener(_onChanged);
     widget.feed?.addListener(_onFeedChanged);
-    widget.traits?.addListener(_onChanged);
-    _replayScroll.addListener(_onReplayScrollChanged);
     if (_isRemote) {
       unawaited(_loadRemoteDay());
-    }
-    if (widget.focusClip != null) {
-      final clips = _replayClips();
-      if (clips.isNotEmpty) {
-        _ensureClipDecoded(clips.first);
-      }
     }
     _syncTicker();
   }
@@ -679,19 +306,17 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     app.store.removeListener(_onStoreChanged);
     app.settings.removeListener(_onChanged);
     widget.feed?.removeListener(_onFeedChanged);
-    widget.traits?.removeListener(_onChanged);
     _http.close(force: true);
     _ticker.dispose();
     _texture.dispose();
-    _replayScroll.removeListener(_onReplayScrollChanged);
     _replayScroll.dispose();
-    _visibleRangeNotifier.dispose();
+    _artSizeCtrl.dispose();
     for (final c in _clipCache.values) {
       c.image.dispose();
     }
     _clipCache.clear();
-    _posPollTimer?.cancel();
-    _scrubSettleTimer?.cancel();
+    _handoffTimer?.cancel();
+    _fadeTimer?.cancel();
     _toastTimer?.cancel();
     for (final sub in _playerSubs) {
       unawaited(sub.cancel());
@@ -723,30 +348,17 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   }
 
   void _resetReplayPlayback() {
-    _playSeq++;
-    _posPollTimer?.cancel();
-    _scrubSettleTimer?.cancel();
-    _userScrubbing = false;
-    _playerBusy = false;
-    _clipHasWindow = false;
-    _pollingPos = false;
-    _lastHardwarePos = null;
-    _lastHardwareAdvanceAt = null;
-    _hardwareClockMoving = false;
-    _pendingSeekTarget = null;
-    _pendingSeekAt = null;
+    _handoffTimer?.cancel();
+    _fadeTimer?.cancel();
     unawaited(_players[_activeSlot]?.stop());
     unawaited(_players[1 - _activeSlot]?.stop());
     _playingClipKey = null;
     _preloadedKey = null;
     _clipPlaying = false;
     _clipPos = Duration.zero;
-    _clipPosAnchor = Duration.zero;
-    _clipPosAnchorAt = null;
     _clipDur = Duration.zero;
     _clipStartOffset = Duration.zero;
-    _syncTicker();
-    _jumpReplayScroll(0);
+    if (_replayScroll.hasClients) _replayScroll.jumpTo(0);
   }
 
   void _onFeedChanged() {
@@ -754,14 +366,8 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     if (feed == null || _disposed) return;
     final day = _remoteDayOf(feed);
     if (_seenRemoteDay != day) {
-      final changed = _seenRemoteDay != null;
       _resetReplayPlayback();
       unawaited(_loadRemoteDay());
-      if (changed) {
-        final now = DateTime.now();
-        final isToday = day.year == now.year && day.month == now.month && day.day == now.day;
-        _showToast('Sonograph: ${isToday ? 'Today' : dayWords(day)}');
-      }
     } else if (mounted) {
       setState(() {});
     }
@@ -806,33 +412,33 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     }
   }
 
-  /// All non-ignored clips in the current session / remote day prior to tag/search/2x filters.
-  List<_ReplayClip> _allEligibleReplayClips() {
-    final focus = widget.focusClip;
-    if (focus != null) {
-      return [
-        _ReplayClip(
-          key: focus.key,
-          sci: focus.sci,
-          common: focus.common,
-          at: focus.at,
-          confidence: focus.confidence,
-          localDetection: focus.detection,
-          directFile: focus.audioFile,
-          directUrl: focus.audioUrl,
-          directWindow: focus.clipWindow,
-        ),
-      ];
+  int get _totalEligibleRemoteCalls {
+    var n = 0;
+    for (final c in _remoteCalls) {
+      if (c.audioUrl != null &&
+          c.audioUrl!.isNotEmpty &&
+          c.verified != 'false_positive' &&
+          !app.settings.isIgnoredSpecies(c.common, c.sci)) {
+        n++;
+      }
     }
+    return n;
+  }
+
+  /// Clips shown in Replay mode, chronological (oldest -> newest).
+  List<_ReplayClip> _replayClips() {
+    final cached = _cachedReplayClips;
+    if (cached != null) return cached;
+    final List<_ReplayClip> list;
     if (_isRemote) {
       final picked = selectRemoteSonographCalls(
         _remoteCalls,
-        maxPerSpecies: null,
+        maxPerSpecies: _limitPerSpecies ? 2 : null,
         isIgnored: app.settings.isIgnoredSpecies,
       );
       final dayKey = _seenRemoteDay != null ? ymd(_seenRemoteDay!) : '';
       final stationId = _activeFeed?.station.id ?? 'remote';
-      return [
+      list = [
         for (final c in picked)
           _ReplayClip(
             key: 'remote:$stationId:$dayKey:${c.id}:${c.at.millisecondsSinceEpoch}',
@@ -843,311 +449,44 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
             remoteCall: c,
           ),
       ];
+    } else {
+      final dets = [
+        for (final d in _currentDetections())
+          if (d.hasClip && !app.settings.isIgnoredSpecies(d.common, d.sci)) d,
+      ]..sort((a, b) => a.at.compareTo(b.at));
+      list = [
+        for (final d in dets)
+          _ReplayClip(
+            key: d.uuid,
+            sci: d.sci,
+            common: d.common,
+            at: d.at,
+            confidence: d.confidence,
+            localDetection: d,
+          ),
+      ];
     }
-    final dets = [
-      for (final d in _currentDetections())
-        if (d.hasClip && !app.settings.isIgnoredSpecies(d.common, d.sci)) d,
-    ]..sort((a, b) => a.at.compareTo(b.at));
-    return [
-      for (final d in dets)
-        _ReplayClip(
-          key: d.uuid,
-          sci: d.sci,
-          common: d.common,
-          at: d.at,
-          confidence: d.confidence,
-          localDetection: d,
-        ),
-    ];
-  }
-
-  Map<String, int> _speciesCountsOf(List<_ReplayClip> clips) {
-    final counts = <String, int>{};
-    for (final c in clips) {
-      counts[c.sci] = (counts[c.sci] ?? 0) + 1;
-    }
-    return counts;
-  }
-
-  Map<String, double> _meanActiveHoursOf(List<_ReplayClip> clips) {
-    final sums = <String, double>{};
-    final counts = <String, int>{};
-    for (final c in clips) {
-      final h = c.at.hour + c.at.minute / 60.0;
-      sums[c.sci] = (sums[c.sci] ?? 0.0) + h;
-      counts[c.sci] = (counts[c.sci] ?? 0) + 1;
-    }
-    return {
-      for (final e in sums.entries) e.key: e.value / counts[e.key]!,
-    };
-  }
-
-  List<BirdTag> _availableReplayTags(
-    List<_ReplayClip> eligible, {
-    required Set<String> heardSet,
-    required Map<String, double> meanHours,
-  }) {
-    final present = <String>{'starred', ..._selectedTagIds};
-    final seenSci = <String>{};
-    for (final c in eligible) {
-      if (!seenSci.add(c.sci)) continue;
-      for (final t in tagsForSpecies(
-        sci: c.sci,
-        common: c.common,
-        trait: widget.traits?.of(c.sci),
-        likelihoodToday: app.geo.likelihoodToday(c.sci),
-        heardByMe: heardSet.contains(c.sci),
-        meanActiveHour: meanHours[c.sci],
-        starred: app.settings.isStarred(c.sci),
-      )) {
-        present.add(t.id);
-      }
-    }
-    return [for (final t in allBirdTags) if (present.contains(t.id)) t];
-  }
-
-  /// Clips shown in Replay mode, filtered and sorted according to active controls.
-  List<_ReplayClip> _replayClips() {
-    final cached = _cachedReplayClips;
-    if (cached != null) return cached;
-    final focus = widget.focusClip;
-    if (focus != null) {
-      final single = _allEligibleReplayClips();
-      _cachedReplayClips = single;
-      return single;
-    }
-
-    final eligible = _allEligibleReplayClips();
-    Iterable<_ReplayClip> out = eligible;
-    final counts = _speciesCountsOf(eligible);
-    final meanHours = _meanActiveHoursOf(eligible);
-    final heardSet = {
-      for (final d in app.store.all)
-        if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d.sci,
-    };
-
-    if (_selectedTagIds.isNotEmpty) {
-      out = out.where((c) => speciesMatchesTags(
-            tagIds: _selectedTagIds,
-            sci: c.sci,
-            common: c.common,
-            trait: widget.traits?.of(c.sci),
-            likelihoodToday: app.geo.likelihoodToday(c.sci),
-            heardByMe: heardSet.contains(c.sci),
-            meanActiveHour: meanHours[c.sci],
-            starred: app.settings.isStarred(c.sci),
-          ));
-    }
-
-    final q = _searchQuery.trim().toLowerCase();
-    if (q.isNotEmpty) {
-      final terms = q.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
-      if (terms.isNotEmpty) {
-        out = out.where((c) {
-          final t = widget.traits?.of(c.sci);
-          final haystack = [
-            c.common,
-            c.sci,
-            t?.family ?? '',
-            t?.order ?? '',
-            t?.region ?? '',
-            artistOfPlate(widget.artOf?.call(c.sci)),
-          ].join(' ').toLowerCase();
-          return terms.every(haystack.contains);
-        });
-      }
-    }
-
-    final filtered = selectTopSonographClips(
-      out.toList(),
-      sciOf: (c) => c.sci,
-      confidenceOf: (c) => c.confidence,
-      atOf: (c) => c.at,
-      maxPerSpecies: _limitPerSpecies ? 2 : null,
-    );
-
-    final list = _sortReplayClips(filtered, counts: counts);
     _cachedReplayClips = list;
     return list;
   }
 
-  List<_ReplayClip> _sortReplayClips(
-    List<_ReplayClip> clips, {
-    required Map<String, int> counts,
-  }) {
-    final out = List<_ReplayClip>.of(clips);
-    final dir = _sortAsc ? 1 : -1;
-    final traits = widget.traits;
-
-    int cmpOptNum(double? a, double? b, _ReplayClip ca, _ReplayClip cb) {
-      if (a == null && b == null) return ca.at.compareTo(cb.at);
-      if (a == null) return 1;
-      if (b == null) return -1;
-      final c = a.compareTo(b);
-      return c != 0 ? c * dir : ca.at.compareTo(cb.at);
-    }
-
-    int cmpOptStr(String? a, String? b, _ReplayClip ca, _ReplayClip cb) {
-      final aa = (a ?? '').trim().toLowerCase();
-      final bb = (b ?? '').trim().toLowerCase();
-      if (aa.isEmpty && bb.isEmpty) return ca.at.compareTo(cb.at);
-      if (aa.isEmpty) return 1;
-      if (bb.isEmpty) return -1;
-      final c = aa.compareTo(bb);
-      return c != 0 ? c * dir : ca.at.compareTo(cb.at);
-    }
-
-    switch (_sortKey) {
-      case 'recent':
-        out.sort((a, b) => a.at.compareTo(b.at) * dir);
-      case 'active':
-        out.sort((a, b) => FullScreenSonograph.compareTimeOfDay(a.at, b.at, ascending: _sortAsc));
-      case 'name':
-        out.sort((a, b) {
-          final c = a.common.toLowerCase().compareTo(b.common.toLowerCase()) * dir;
-          return c != 0 ? c : a.at.compareTo(b.at);
-        });
-      case 'calls':
-      case 'visits':
-        out.sort((a, b) {
-          final c = ((counts[a.sci] ?? 0).compareTo(counts[b.sci] ?? 0)) * dir;
-          if (c != 0) return c;
-          final sc = a.sci.compareTo(b.sci);
-          return sc != 0 ? sc : a.at.compareTo(b.at);
-        });
-      case 'family':
-        traits?.wantGbif(out.map((c) => c.sci));
-        out.sort((a, b) {
-          final ka = traits?.of(a.sci)?.taxonomicKey(a.sci) ?? 'zzz|zzz|${a.sci.toLowerCase()}';
-          final kb = traits?.of(b.sci)?.taxonomicKey(b.sci) ?? 'zzz|zzz|${b.sci.toLowerCase()}';
-          final c = ka.compareTo(kb) * dir;
-          return c != 0 ? c : a.at.compareTo(b.at);
-        });
-      case 'rare':
-        traits?.wantRarity(out.map((c) => c.sci));
-        out.sort((a, b) => cmpOptNum(
-              FullScreenSonograph.rarityRankFor(a.sci, traitRarity: traits?.of(a.sci)?.rarityScore),
-              FullScreenSonograph.rarityRankFor(b.sci, traitRarity: traits?.of(b.sci)?.rarityScore),
-              a,
-              b,
-            ));
-      case 'weight':
-        traits?.wantWikidata(out.map((c) => c.sci));
-        out.sort((a, b) => cmpOptNum(
-              traits?.of(a.sci)?.massGrams,
-              traits?.of(b.sci)?.massGrams,
-              a,
-              b,
-            ));
-      case 'wingspan':
-        traits?.wantWikidata(out.map((c) => c.sci));
-        out.sort((a, b) => cmpOptNum(
-              traits?.of(a.sci)?.wingspanCm,
-              traits?.of(b.sci)?.wingspanCm,
-              a,
-              b,
-            ));
-      case 'region':
-        traits?.wantWikidata(out.map((c) => c.sci));
-        out.sort((a, b) => cmpOptStr(
-              traits?.of(a.sci)?.region,
-              traits?.of(b.sci)?.region,
-              a,
-              b,
-            ));
-      case 'artist':
-        out.sort((a, b) => cmpOptStr(
-              artistOfPlate(widget.artOf?.call(a.sci)),
-              artistOfPlate(widget.artOf?.call(b.sci)),
-              a,
-              b,
-            ));
-      default:
-        out.sort((a, b) => a.at.compareTo(b.at));
-    }
-    return out;
-  }
-
-  void _reconcileReplayAfterFilterChange() {
-    final nextClips = _replayClips();
-    if (_playingClipKey != null && !nextClips.any((c) => c.key == _playingClipKey)) {
-      _resetReplayPlayback();
-      if (mounted) setState(() {});
-      return;
-    }
-    if (_clipPlaying) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _syncReplayScrollToPlayhead());
-    } else if (_replayScroll.hasClients) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _updateVisibleReplayRange());
-    }
-  }
-
-  void _updateFilter(VoidCallback fn) {
-    setState(() {
-      fn();
-      _invalidateDerivedLists();
-    });
-    _reconcileReplayAfterFilterChange();
-  }
-
-  void _selectSort(String key) {
-    final opt = speciesSortOptions.firstWhere(
-      (o) => o.key == key,
-      orElse: () => speciesSortOptions.first,
-    );
-    _updateFilter(() {
-      _sortKey = opt.key;
-      _sortAsc = opt.defaultAsc;
-    });
-  }
-
-  void _flipSort() => _updateFilter(() => _sortAsc = !_sortAsc);
-
-  void _toggleFilterPreset(FilterPreset preset) {
-    final active = _sortKey == preset.sortKey &&
-        _sortAsc == preset.ascending &&
-        _selectedTagIds.length == preset.tagIds.length &&
-        _selectedTagIds.containsAll(preset.tagIds);
-    _updateFilter(() {
-      if (active) {
-        _selectedTagIds.clear();
-        _sortKey = 'recent';
-        _sortAsc = true;
-      } else {
-        _sortKey = preset.sortKey;
-        _sortAsc = preset.ascending;
-        _selectedTagIds
-          ..clear()
-          ..addAll(preset.tagIds);
-      }
-    });
-  }
-
-  void _resetFilters() {
-    _updateFilter(() {
-      _selectedTagIds.clear();
-      _searchQuery = '';
-      _sortKey = 'recent';
-      _sortAsc = true;
-      _filterOpen = false;
-    });
-    _showToast('Filter: Reset');
-  }
-
   void _onStoreChanged() {
     _invalidateDerivedLists();
-    final curSes = app.store.selected;
-    final curSesUuid = curSes?.uuid;
+    final curSesUuid = app.store.selected?.uuid;
     if (curSesUuid != _seenSessionUuid) {
-      final changed = _seenSessionUuid != null && curSes != null;
       _seenSessionUuid = curSesUuid;
-      _resetReplayPlayback();
+      _handoffTimer?.cancel();
+      _fadeTimer?.cancel();
+      unawaited(_players[_activeSlot]?.stop());
+      unawaited(_players[1 - _activeSlot]?.stop());
+      _playingClipKey = null;
+      _preloadedKey = null;
+      _clipPlaying = false;
+      _clipPos = Duration.zero;
+      _clipDur = Duration.zero;
       _seenDetectionCount = _currentDetections().length;
-      if (changed) {
-        _showToast('Sonograph: ${dayMonth(curSes.start)}');
-      } else if (mounted) {
-        setState(() {});
-      }
+      if (_replayScroll.hasClients) _replayScroll.jumpTo(0);
+      if (mounted) setState(() {});
       return;
     }
     final dets = _currentDetections();
@@ -1175,13 +514,12 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   }
 
   void _syncTicker() {
-    final activeLive = app.engine.running && _mode == SonographViewMode.live;
-    final activeReplay = _mode == SonographViewMode.replay && _clipPlaying;
-    if ((activeLive || activeReplay) && !_ticker.isActive) {
+    final running = app.engine.running && _mode == SonographViewMode.live;
+    if (running && !_ticker.isActive) {
       _last = Duration.zero;
       _head = _trace.sonographCount.toDouble();
       _ticker.start();
-    } else if (!activeLive && !activeReplay && _ticker.isActive) {
+    } else if (!running && _ticker.isActive) {
       _ticker.stop();
       _head = _trace.sonographCount.toDouble();
     }
@@ -1207,15 +545,14 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
           _scrollBackCols = (_scrollBackCols + delta).clamp(0.0, _maxLiveScrollBack()).toDouble();
         }
       }
-      if (t - _painted < const Duration(milliseconds: 15)) return;
-      _painted = t;
-      setState(() {});
-    } else if (_mode == SonographViewMode.replay && _clipPlaying) {
-      _syncReplayScrollToPlayhead();
     } else {
       _ticker.stop();
       setState(() {});
+      return;
     }
+    if (t - _painted < const Duration(milliseconds: 15)) return;
+    _painted = t;
+    setState(() {});
   }
 
   void _panLive(double deltaCols) {
@@ -1252,9 +589,6 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     _syncTicker();
     if (startRecording && !app.engine.running && !app.engine.starting) {
       unawaited(app.engine.start());
-      _showToast('Sonograph: Recording');
-    } else {
-      _showToast('Sonograph: Live');
     }
   }
 
@@ -1267,180 +601,49 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     if (_mode == next) return;
     hapticTap();
     if (_mode == SonographViewMode.replay && _clipPlaying) {
-      _playSeq++;
-      _posPollTimer?.cancel();
-      _clipPos = _smoothClipPos();
-      _clipPosAnchor = _clipPos;
-      _clipPosAnchorAt = null;
-      _hardwareClockMoving = false;
-      _clipPlaying = false;
+      _handoffTimer?.cancel();
+      _fadeTimer?.cancel();
       unawaited(_players[_activeSlot]?.pause());
       unawaited(_players[1 - _activeSlot]?.stop());
     }
     setState(() => _mode = next);
     _syncTicker();
-    _showToast(next == SonographViewMode.live ? 'Sonograph: Live' : 'Sonograph: Historic playback');
-  }
-
-  Duration? _knownDurationFor(_ReplayClip clip) {
-    final cached = _clipCache[clip.key]?.duration;
-    if (cached != null && cached > Duration.zero) return cached;
-    final stored = _clipDurations[clip.key];
-    if (stored != null && stored > Duration.zero) return stored;
-    final win = clip.clipWindow;
-    if (win != null && win.$2 > win.$1) {
-      return Duration(milliseconds: ((win.$2 - win.$1) * 1000).round());
-    }
-    return null;
   }
 
   double _segWidthFor(_ReplayClip clip) {
-    final dur = _knownDurationFor(clip);
-    return dur != null
-        ? (dur.inMilliseconds / 1000.0 * _pxPerSec).clamp(240.0, 900.0).toDouble()
+    final decoded = _clipCache[clip.key];
+    return decoded != null
+        ? (decoded.duration.inMilliseconds / 1000.0 * _pxPerSec).clamp(240.0, 900.0).toDouble()
         : 300.0;
   }
 
-  double _gapWidth(Duration gap) => 0.0;
-
-  double _clipWidthFor(_ReplayClip clip, {required double viewportWidth}) {
-    final seg = _segWidthFor(clip);
-    if (widget.focusClip != null) {
-      final avail = math.max(0.0, viewportWidth - FullScreenSonograph.replayPlayheadX(viewportWidth));
-      return math.max(avail, seg);
-    }
-    return seg;
-  }
-
-  double _contentOffsetOfClip(
-    List<_ReplayClip> clips,
-    int index, {
-    required double viewportWidth,
-  }) {
-    var x = 0.0;
+  double _offsetOfClip(List<_ReplayClip> clips, int index) {
+    var x = 52.0; // matches left padding
     for (var i = 0; i < index && i < clips.length; i++) {
       if (i > 0) {
-        x += _gapWidth(clips[i].at.difference(clips[i - 1].at));
+        final gap = clips[i].at.difference(clips[i - 1].at);
+        x += gap.inSeconds >= 10 ? 42.0 : 10.0;
       }
-      x += _clipWidthFor(clips[i], viewportWidth: viewportWidth);
+      x += _segWidthFor(clips[i]);
     }
     if (index > 0 && index < clips.length) {
-      x += _gapWidth(clips[index].at.difference(clips[index - 1].at));
+      final gap = clips[index].at.difference(clips[index - 1].at);
+      x += gap.inSeconds >= 10 ? 42.0 : 10.0;
     }
     return x;
   }
 
-  void _jumpReplayScroll(double offset) {
-    if (!_replayScroll.hasClients) return;
+  void _scrollToClip(List<_ReplayClip> clips, int index) {
+    if (!_replayScroll.hasClients || index < 0 || index >= clips.length) return;
     final pos = _replayScroll.position;
-    final clamped = offset.clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
-    if ((pos.pixels - clamped).abs() < 0.25) return;
-    _programmaticReplayScroll = true;
-    try {
-      _replayScroll.jumpTo(clamped);
-    } finally {
-      _programmaticReplayScroll = false;
-    }
-  }
-
-  ({int index, double fraction})? _currentPlayheadTarget(List<_ReplayClip> clips) {
-    if (clips.isEmpty || !_replayScroll.hasClients) return null;
-    final w = _lastReplayViewportWidth;
-    final widths = [for (final c in clips) _clipWidthFor(c, viewportWidth: w)];
-    final gaps = [
-      for (var i = 1; i < clips.length; i++)
-        _gapWidth(clips[i].at.difference(clips[i - 1].at)),
-    ];
-    return FullScreenSonograph.clipAtReplayOffset(widths, gaps, _replayScroll.position.pixels);
-  }
-
-  void _scheduleScrubSettle() {
-    _scrubSettleTimer?.cancel();
-    _scrubSettleTimer = Timer(const Duration(milliseconds: 160), _finishReplayScrub);
-  }
-
-  void _finishReplayScrub() {
-    _scrubSettleTimer?.cancel();
-    if (_disposed || !mounted) return;
-    setState(() => _userScrubbing = false);
-    if (_clipPlaying) {
-      final clips = _replayClips();
-      final hit = _currentPlayheadTarget(clips);
-      if (hit != null && hit.index >= 0 && hit.index < clips.length) {
-        unawaited(_playOrSeekClip(clips[hit.index], seekFraction: hit.fraction));
-      }
-    }
-  }
-
-  void _scrubReplayBy(double deltaPx) {
-    if (!_replayScroll.hasClients) return;
-    _userScrubbing = true;
-    final pos = _replayScroll.position;
-    _jumpReplayScroll(pos.pixels + deltaPx);
-    _scheduleScrubSettle();
-  }
-
-  void _scrubReplayTo(double offset) {
-    if (!_replayScroll.hasClients) return;
-    _userScrubbing = true;
-    _jumpReplayScroll(offset);
-    _scheduleScrubSettle();
-  }
-
-  void _onReplayScrollChanged() {
-    if (_disposed || !mounted) return;
-    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
-      if (_visibleRangeScheduled) return;
-      _visibleRangeScheduled = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _visibleRangeScheduled = false;
-        _updateVisibleReplayRange();
-      });
-      return;
-    }
-    _updateVisibleReplayRange();
-  }
-
-  void _updateVisibleReplayRange() {
-    if (_disposed || !mounted || !_replayScroll.hasClients || _replayOffsets.isEmpty) return;
-    final next = FullScreenSonograph.visibleReplayClipRange(
-      offsets: _replayOffsets,
-      widths: _replayWidths,
-      playheadX: _replayPlayheadX,
-      scrollOffset: _replayScroll.position.pixels,
-      viewportWidth: _lastReplayViewportWidth,
-    );
-    if (next != _visibleRangeNotifier.value) {
-      _visibleRangeNotifier.value = next;
-    }
-  }
-
-  Duration _smoothClipPos() => FullScreenSonograph.interpolateClipPosition(
-        anchor: _clipPosAnchor,
-        anchorAt: _clipPosAnchorAt,
-        now: DateTime.now(),
-        duration: _clipDur,
-        playing: _clipPlaying,
-        clockMoving: _hardwareClockMoving,
-      );
-
-  void _syncReplayScrollToPlayhead() {
-    if (_disposed || _userScrubbing || !_replayScroll.hasClients || _playingClipKey == null) return;
-    final clips = _replayClips();
-    final curIdx = clips.indexWhere((c) => c.key == _playingClipKey);
-    if (curIdx < 0) return;
-    final det = clips[curIdx];
-    final known = _knownDurationFor(det);
-    final totalDurMs = _clipDur.inMilliseconds > 0
-        ? _clipDur.inMilliseconds
-        : (known?.inMilliseconds ?? 0);
-    final progress = totalDurMs > 0
-        ? (_smoothClipPos().inMilliseconds / totalDurMs).clamp(0.0, 1.0).toDouble()
-        : 0.0;
-    final w = _lastReplayViewportWidth;
-    final segWidth = _clipWidthFor(det, viewportWidth: w);
-    final offset = _contentOffsetOfClip(clips, curIdx, viewportWidth: w) + progress * segWidth;
-    _jumpReplayScroll(offset);
+    final x = _offsetOfClip(clips, index);
+    // Keep the clip slightly inset from the left kHz labels.
+    final target = (x - 64.0).clamp(pos.minScrollExtent, pos.maxScrollExtent).toDouble();
+    unawaited(_replayScroll.animateTo(
+      target,
+      duration: const Duration(milliseconds: 360),
+      curve: Curves.easeOutCubic,
+    ));
   }
 
   void _scrollReplayBy(double deltaPx) {
@@ -1458,15 +661,11 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     hapticTap();
     if (app.engine.running || app.engine.starting) {
       unawaited(app.engine.stop());
-      if (_mode == SonographViewMode.live) {
-        _showToast('Sonograph: Live');
-      }
     } else {
       if (_isRemote || _mode != SonographViewMode.live) {
         _switchToLocalLive(startRecording: true);
       } else {
         unawaited(app.engine.start());
-        _showToast('Sonograph: Recording');
       }
     }
   }
@@ -1502,13 +701,11 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     final ct = (contentType ?? '').toLowerCase();
     if (ct.contains('wav')) return '.wav';
     if (ct.contains('flac')) return '.flac';
-    if (ct.contains('ogg') || ct.contains('opus')) return '.ogg';
     if (ct.contains('mpeg') || ct.contains('mp3')) return '.mp3';
     if (ct.contains('mp4') || ct.contains('m4a') || ct.contains('aac')) return '.m4a';
     if (bytes.length >= 4) {
       if (bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46) return '.wav'; // RIFF
       if (bytes[0] == 0x66 && bytes[1] == 0x4C && bytes[2] == 0x61 && bytes[3] == 0x43) return '.flac'; // fLaC
-      if (bytes[0] == 0x4F && bytes[1] == 0x67 && bytes[2] == 0x67 && bytes[3] == 0x53) return '.ogg'; // OggS
       if (bytes[0] == 0x49 && bytes[1] == 0x44 && bytes[2] == 0x33) return '.mp3'; // ID3
       if (bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0) return '.mp3';
       if (bytes.length >= 8 &&
@@ -1520,7 +717,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       }
     }
     final lower = Uri.tryParse(url)?.path.toLowerCase() ?? url.toLowerCase();
-    for (final ext in const ['.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg', '.opus']) {
+    for (final ext in const ['.wav', '.mp3', '.flac', '.m4a', '.aac']) {
       if (lower.endsWith(ext)) return ext;
     }
     return '.mp3';
@@ -1553,15 +750,15 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     try {
       final uri = Uri.tryParse(url);
       if (uri == null || !uri.hasScheme) return null;
-      final req = await _http.getUrl(uri).timeout(const Duration(seconds: 12));
-      final res = await req.close().timeout(const Duration(seconds: 12));
+      final req = await _http.getUrl(uri).timeout(const Duration(seconds: 6));
+      final res = await req.close().timeout(const Duration(seconds: 6));
       if (res.statusCode != 200) {
         await res.drain<void>().catchError((_) {});
         return null;
       }
       final bb = BytesBuilder(copy: false);
-      const maxBytes = 40 * 1024 * 1024; // 40 MB cap
-      await for (final chunk in res.timeout(const Duration(seconds: 15))) {
+      const maxBytes = 20 * 1024 * 1024; // 20 MB cap
+      await for (final chunk in res.timeout(const Duration(seconds: 8))) {
         if (_disposed) return null;
         bb.add(chunk);
         if (bb.length > maxBytes) return null;
@@ -1594,28 +791,12 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     }
   }
 
-  Future<File?> _awaitLocalFile(File f) async {
-    if (await f.exists()) return f;
-    if (PlateShare.supported) {
-      unawaited(PlateShare.icloudStartDownload(f.path));
-      for (var i = 0; i < 12; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-        if (_disposed) return null;
-        if (await f.exists()) return f;
-      }
-    }
-    return null;
-  }
-
   Future<File?> _resolveClipFile(_ReplayClip clip) async {
-    final directFile = clip.directFile;
-    if (directFile != null) {
-      final resolved = await _awaitLocalFile(directFile);
-      if (resolved != null) return resolved;
-    }
     final det = clip.localDetection;
     if (det != null) {
       final primary = app.store.clipFileOf(det);
+      if (await primary.exists()) return primary;
+      // Fallback: check the alternate extension (.m4a <-> .wav) in the same folder.
       final p = primary.path;
       final altPath = p.endsWith('.m4a')
           ? '${p.substring(0, p.length - 4)}.wav'
@@ -1626,93 +807,23 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
         final alt = File(altPath);
         if (await alt.exists()) return alt;
       }
-      final resolved = await _awaitLocalFile(primary);
-      if (resolved != null) return resolved;
+      return null;
     }
-    final url = clip.directUrl ?? clip.remoteCall?.audioUrl;
+    final url = clip.remoteCall?.audioUrl;
     if (url == null || url.isEmpty) return null;
     return _downloadRemoteAudio(url);
   }
 
   void _ensureClipDecoded(_ReplayClip clip) {
     final key = clip.key;
-    final cached = _clipCache[key];
-    if (cached != null) {
-      _clipCache.remove(key);
-      _clipCache[key] = cached;
-      if (cached.palette != _palette && !_decodingKeys.contains(key)) {
-        _decodingKeys.add(key);
-        unawaited(_recolorClipEntry(key, cached));
-      }
+    if (_clipCache.containsKey(key)) {
+      final existing = _clipCache.remove(key)!;
+      _clipCache[key] = existing;
       return;
     }
     if (_decodingKeys.contains(key) || _failedKeys.contains(key) || _disposed) return;
     _decodingKeys.add(key);
     unawaited(_decodeClip(clip));
-  }
-
-  Future<ui.Image> _encodeSpecImage(Uint8List spec, int cols, SonographPalette palette) async {
-    const rows = ScribbleTrace.spectrumBins;
-    final buf = Uint8List(cols * rows * 4);
-    final words = buf.buffer.asUint32List();
-    final lut = palette.rgbaLut(transparentZero: true);
-    for (var y = 0; y < rows; y++) {
-      final b = rows - 1 - y;
-      final rowOff = y * cols;
-      var src = b;
-      for (var x = 0; x < cols; x++) {
-        words[rowOff + x] = lut[spec[src]];
-        src += rows;
-      }
-    }
-    final completer = Completer<ui.Image>();
-    ui.decodeImageFromPixels(buf, cols, rows, ui.PixelFormat.rgba8888, completer.complete);
-    return completer.future;
-  }
-
-  Future<void> _recolorClipEntry(String key, _DecodedClip existing) async {
-    final targetPal = _palette;
-    try {
-      final img = await _encodeSpecImage(existing.spec, existing.cols, targetPal);
-      if (_disposed || !mounted) {
-        img.dispose();
-        return;
-      }
-      final current = _clipCache[key];
-      if (current != null && identical(current, existing)) {
-        existing.image.dispose();
-        _clipCache[key] = _DecodedClip(
-          image: img,
-          spec: existing.spec,
-          cols: existing.cols,
-          duration: existing.duration,
-          palette: targetPal,
-        );
-        setState(() {});
-      } else {
-        img.dispose();
-      }
-    } catch (_) {
-    } finally {
-      _decodingKeys.remove(key);
-    }
-  }
-
-  void _cyclePalette() {
-    hapticTap();
-    final next = _palette.next;
-    final modeFlipped = next.isDark != _darkMode;
-    setState(() {
-      _palette = next;
-      if (modeFlipped) _showBirdArt = !next.isDark;
-    });
-    _showToast('Sonograph: ${next.label}');
-    for (final entry in _clipCache.entries.toList()) {
-      if (entry.value.palette != next && !_decodingKeys.contains(entry.key)) {
-        _decodingKeys.add(entry.key);
-        unawaited(_recolorClipEntry(entry.key, entry.value));
-      }
-    }
   }
 
   Future<void> _decodeClip(_ReplayClip clip) async {
@@ -1744,22 +855,6 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
         }
       }
 
-      // Peak-normalise quiet field clips so faint bird calls render vividly
-      // instead of disappearing under ScribbleTrace's fixed dB noise floor.
-      var peak = 0.0;
-      for (var i = 0; i < samples.length; i++) {
-        final a = samples[i].abs();
-        if (a > peak) peak = a;
-      }
-      if (peak > 1e-5 && peak < 0.65) {
-        final gain = math.min(0.65 / peak, 32.0);
-        final boosted = Float32List(samples.length);
-        for (var i = 0; i < samples.length; i++) {
-          boosted[i] = (samples[i] * gain).clamp(-1.0, 1.0);
-        }
-        samples = boosted;
-      }
-
       final estCols = math.max(16, (samples.length / (rate * ScribbleTrace.sonographSliceMs / 1000)).ceil());
       final tmp = ScribbleTrace(capacity: 64, sonographCapacity: estCols + 32, sampleRate: rate);
       final startCol = tmp.sonographCount;
@@ -1767,8 +862,25 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       final produced = math.max(1, tmp.sonographCount - startCol);
       final spec = tmp.spectrumWindow(startCol, produced);
 
-      final renderPal = _palette;
-      final img = await _encodeSpecImage(spec, produced, renderPal);
+      const rows = ScribbleTrace.spectrumBins;
+      final buf = Uint8List(produced * rows * 4);
+      final words = buf.buffer.asUint32List();
+      final isLittle = Endian.host == Endian.little;
+      for (var y = 0; y < rows; y++) {
+        final b = rows - 1 - y;
+        final rowOff = y * produced;
+        var src = b;
+        for (var x = 0; x < produced; x++) {
+          final v = spec[src];
+          src += rows;
+          final a = v == 0 ? 0 : (v * 246) ~/ 255;
+          words[rowOff + x] = isLittle ? (a << 24) : a;
+        }
+      }
+
+      final completer = Completer<ui.Image>();
+      ui.decodeImageFromPixels(buf, produced, rows, ui.PixelFormat.rgba8888, completer.complete);
+      final img = await completer.future;
       if (_disposed || !mounted) {
         img.dispose();
         return;
@@ -1784,25 +896,12 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
         }
         _clipCache.remove(oldestKey)?.image.dispose();
       }
-      final decodedDur = Duration(milliseconds: (samples.length * 1000 / rate).round());
-      _clipDurations[key] = decodedDur;
       _clipCache[key] = _DecodedClip(
         image: img,
-        spec: spec,
         cols: produced,
-        duration: decodedDur,
-        palette: renderPal,
+        duration: Duration(milliseconds: (samples.length * 1000 / rate).round()),
       );
-      if (mounted) {
-        setState(() {
-          if (_playingClipKey == key && _clipDur == Duration.zero) {
-            _clipDur = decodedDur;
-          }
-        });
-        if (_clipPlaying) {
-          WidgetsBinding.instance.addPostFrameCallback((_) => _syncReplayScrollToPlayhead());
-        }
-      }
+      if (mounted) setState(() {});
     } catch (e) {
       debugPrint('replay decode clip ${clip.key}: $e');
       _failedKeys.add(key);
@@ -1831,155 +930,58 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     return out;
   }
 
-  void _startPosPoller(int seq) {
-    _posPollTimer?.cancel();
-    _posPollTimer = Timer.periodic(const Duration(milliseconds: 80), (_) async {
-      if (_disposed || !mounted || !_clipPlaying || _playerBusy || _userScrubbing || seq != _playSeq) return;
-      if (_pollingPos) return;
-      final slot = _activeSlot;
-      final p = _players[slot];
-      if (p == null) return;
-      _pollingPos = true;
-      try {
-        final before = DateTime.now();
-        final pos = await p.getCurrentPosition();
-        final after = DateTime.now();
-        if (pos != null) {
-          final sampleTime = before.add(Duration(microseconds: after.difference(before).inMicroseconds ~/ 2));
-          _onHardwarePosition(slot, pos, seq, sampleTime: sampleTime);
-        }
-      } catch (_) {
-      } finally {
-        _pollingPos = false;
-      }
-    });
-  }
-
-  void _onHardwarePosition(int slot, Duration pos, int seq, {DateTime? sampleTime}) {
-    if (_disposed || !mounted || slot != _activeSlot || _playerBusy || seq != _playSeq) return;
-    final now = DateTime.now();
-    final rawRel = pos > _clipStartOffset ? pos - _clipStartOffset : Duration.zero;
-    final hwPos = sampleTime != null && _clipPlaying
-        ? rawRel + now.difference(sampleTime)
-        : rawRel;
-
-    final pending = _pendingSeekTarget;
-    final pendingAt = _pendingSeekAt;
-    if (pending != null && pendingAt != null) {
-      final diff = (rawRel - pending).abs();
-      if (diff > const Duration(milliseconds: 450) &&
-          now.difference(pendingAt) < const Duration(milliseconds: 350)) {
-        return;
-      }
-      _pendingSeekTarget = null;
-      _pendingSeekAt = null;
-      _lastHardwarePos = hwPos;
-      _lastHardwareAdvanceAt = _clipPlaying ? now : null;
-      _clipPos = hwPos;
-      _clipPosAnchor = hwPos;
-      _clipPosAnchorAt = _clipPlaying ? now : null;
-      _hardwareClockMoving = _clipPlaying;
-      if (_clipPlaying) {
-        _syncReplayScrollToPlayhead();
-      } else {
-        setState(() {});
-      }
-      return;
-    }
-
-    if (_clipPlaying &&
-        _clipHasWindow &&
-        _clipDur > Duration.zero &&
-        rawRel >= _clipDur - const Duration(milliseconds: 30)) {
-      _clipPos = _clipDur;
-      _clipPosAnchor = _clipDur;
-      _clipPosAnchorAt = null;
-      _hardwareClockMoving = false;
-      _syncReplayScrollToPlayhead();
-      _handoffToNext(fromSlot: slot);
-      return;
-    }
-
-    if (_clipPlaying) {
-      final prev = _lastHardwarePos;
-      if (prev != null && hwPos < prev && (prev - hwPos) < const Duration(milliseconds: 250)) {
-        return;
-      }
-      final res = FullScreenSonograph.reconcileClockAnchor(
-        visualPos: _smoothClipPos(),
-        hardwarePos: hwPos,
-        prevHardwarePos: prev,
-        now: now,
-        lastAdvanceAt: _lastHardwareAdvanceAt,
-        duration: _clipDur,
-        playing: true,
-      );
-      if (res.changed) {
-        _lastHardwarePos = res.lastHardwarePos;
-        _lastHardwareAdvanceAt = res.lastAdvanceAt;
-        _hardwareClockMoving = res.clockMoving;
-        _clipPos = res.anchor;
-        _clipPosAnchor = res.anchor;
-        _clipPosAnchorAt = res.anchorAt;
-      }
-    } else {
-      _hardwareClockMoving = false;
-      _clipPos = rawRel;
-      _clipPosAnchor = rawRel;
-      _clipPosAnchorAt = null;
-      setState(() {});
-    }
-  }
-
   AudioPlayer _ensureSlot(int slot) {
     final existing = _players[slot];
     if (existing != null) return existing;
     final p = AudioPlayer();
     _players[slot] = p;
     _playerSubs.add(p.onPositionChanged.listen((pos) {
-      if (_posPollTimer?.isActive ?? false) return;
-      _onHardwarePosition(slot, pos, _playSeq);
+      if (!mounted || slot != _activeSlot) return;
+      final rel = pos > _clipStartOffset ? pos - _clipStartOffset : Duration.zero;
+      setState(() => _clipPos = rel);
     }));
     _playerSubs.add(p.onDurationChanged.listen((dur) {
-      if (!mounted || slot != _activeSlot || _playerBusy || dur <= Duration.zero) return;
+      if (!mounted || slot != _activeSlot || dur <= Duration.zero) return;
       // Preserve sub-clip window duration for BirdWeather soundscapes.
-      if (!_clipHasWindow) {
-        final key = _playingClipKey;
-        if (key != null) {
-          _clipDurations.putIfAbsent(key, () => dur);
-        }
-        if (_clipDur == Duration.zero) {
-          setState(() => _clipDur = dur);
+      if (_clipStartOffset == Duration.zero && _clipDur == Duration.zero) {
+        setState(() => _clipDur = dur);
+        if (_clipPlaying && !_advancing) {
+          _scheduleHandoff(slot: slot, totalDur: dur, currentPos: _clipPos);
         }
       }
     }));
     _playerSubs.add(p.onPlayerStateChanged.listen((st) {
-      if (!mounted || slot != _activeSlot || _playerBusy) return;
+      if (!mounted || slot != _activeSlot) return;
       if (st == PlayerState.completed) {
         _handoffToNext(fromSlot: slot);
         return;
       }
       final playing = st == PlayerState.playing;
-      if (playing) {
-        setState(() => _clipPlaying = true);
-        _syncTicker();
-        _startPosPoller(_playSeq);
-        _syncReplayScrollToPlayhead();
-      } else {
-        _posPollTimer?.cancel();
-        _clipPos = _smoothClipPos();
-        _clipPosAnchor = _clipPos;
-        _clipPosAnchorAt = null;
-        _hardwareClockMoving = false;
-        setState(() => _clipPlaying = false);
-        _syncTicker();
+      setState(() => _clipPlaying = playing);
+      if (playing && _clipDur > Duration.zero && !_advancing) {
+        _scheduleHandoff(slot: slot, totalDur: _clipDur, currentPos: _clipPos);
+      } else if (!playing) {
+        _handoffTimer?.cancel();
       }
     }));
     return p;
   }
 
-  /// Pre-buffers the next chronological clip in the standby player so
-  /// transitioning between adjacent clips has minimal decoder startup lag.
+  /// Schedules the next clip to start [_overlap] before the current clip ends,
+  /// using a millisecond-accurate timer instead of waiting on 200 ms position ticks.
+  void _scheduleHandoff({required int slot, required Duration totalDur, required Duration currentPos}) {
+    _handoffTimer?.cancel();
+    if (_disposed || !mounted || slot != _activeSlot || !_clipPlaying) return;
+    final remaining = totalDur - currentPos - _overlap;
+    if (remaining <= Duration.zero) return;
+    _handoffTimer = Timer(remaining, () {
+      if (_disposed || !mounted || slot != _activeSlot || !_clipPlaying) return;
+      _handoffToNext(fromSlot: slot);
+    });
+  }
+
+  /// Pre-buffers the next chronological clip in the standby player at volume 0
+  /// so it can fade in seamlessly over the last [_overlap] of the current clip.
   Future<void> _preloadNextAfter(String currentKey) async {
     final clips = _replayClips();
     final idx = clips.indexWhere((c) => c.key == currentKey);
@@ -1998,7 +1000,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     final standby = _ensureSlot(1 - _activeSlot);
     try {
       await standby.stop();
-      await standby.setVolume(1.0);
+      await standby.setVolume(0.0);
       await standby.setSource(DeviceFileSource(file.path));
       final win = next.clipWindow;
       if (win != null && win.$1 > 0) {
@@ -2013,22 +1015,19 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     }
   }
 
-  /// Advances to the next chronological clip when the current one finishes.
+  /// Crossfades smoothly from the outgoing player to the pre-buffered standby
+  /// player over ~280 ms so both clips overlap and there is never a silent gap.
   void _handoffToNext({required int fromSlot}) {
     if (_advancing || _disposed || !mounted || _mode != SonographViewMode.replay) return;
     if (fromSlot != _activeSlot) return;
-    _posPollTimer?.cancel();
+    _handoffTimer?.cancel();
     final clips = _replayClips();
     final idx = _playingClipKey == null ? -1 : clips.indexWhere((c) => c.key == _playingClipKey);
     if (idx < 0 || idx + 1 >= clips.length) {
-      _clipPosAnchorAt = null;
-      _hardwareClockMoving = false;
       setState(() {
         _clipPlaying = false;
         _clipPos = Duration.zero;
-        _clipPosAnchor = Duration.zero;
       });
-      _syncTicker();
       return;
     }
 
@@ -2037,312 +1036,161 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     final nextSlot = 1 - _activeSlot;
     final preloadedReady = _preloadedKey == next.key && _players[nextSlot] != null;
 
+    _scrollToClip(clips, idx + 1);
     if (preloadedReady) {
-      final seq = ++_playSeq;
-      _posPollTimer?.cancel();
-      _playerBusy = true;
-      _hardwareClockMoving = false;
-      _lastHardwarePos = Duration.zero;
-      _lastHardwareAdvanceAt = null;
-      _pendingSeekTarget = null;
-      _pendingSeekAt = null;
       final oldPlayer = _players[_activeSlot];
       final nextPlayer = _players[nextSlot]!;
+      final cached = _clipCache[next.key];
       final win = next.clipWindow;
       final nextStart = win != null ? Duration(milliseconds: (win.$1 * 1000).round()) : Duration.zero;
-      final nextDur = _knownDurationFor(next) ?? Duration.zero;
+      final nextDur = cached?.duration ??
+          (win != null ? Duration(milliseconds: ((win.$2 - win.$1) * 1000).round()) : Duration.zero);
       _activeSlot = nextSlot;
       _preloadedKey = null;
       _clipStartOffset = nextStart;
-      _clipHasWindow = win != null;
-      _clipPosAnchor = Duration.zero;
-      _clipPosAnchorAt = null;
       setState(() {
         _playingClipKey = next.key;
         _clipPlaying = true;
         _clipPos = Duration.zero;
         _clipDur = nextDur;
       });
-      _syncTicker();
-      WidgetsBinding.instance.addPostFrameCallback((_) => _syncReplayScrollToPlayhead());
-      unawaited(() async {
-        try {
-          await oldPlayer?.stop();
-          await nextPlayer.setVolume(1.0);
-          await nextPlayer.resume();
-          if (seq == _playSeq) _playerBusy = false;
-          if (_disposed || !mounted || seq != _playSeq) return;
-          if (!_clipHasWindow) {
-            final actualDur = await nextPlayer.getDuration();
-            if (_disposed || !mounted || seq != _playSeq) return;
-            if (actualDur != null && actualDur > Duration.zero) {
-              _clipDurations.putIfAbsent(next.key, () => actualDur);
-              if (_clipDur == Duration.zero) {
-                setState(() => _clipDur = actualDur);
-              }
-            }
-          }
-        } finally {
-          if (seq == _playSeq) {
-            _playerBusy = false;
-            _advancing = false;
-            if (!_disposed && mounted && _clipPlaying) {
-              _startPosPoller(seq);
-              unawaited(_preloadNextAfter(next.key));
-            }
-          } else {
-            _advancing = false;
-          }
-        }
-      }());
+      if (nextDur > Duration.zero) {
+        _scheduleHandoff(slot: nextSlot, totalDur: nextDur, currentPos: Duration.zero);
+      }
+      // Start incoming clip while outgoing clip is still playing, then crossfade.
+      unawaited(nextPlayer.resume().whenComplete(() {
+        _advancing = false;
+        _crossfade(outgoing: oldPlayer, incoming: nextPlayer, nextKey: next.key);
+      }));
     } else {
       unawaited(_playOrSeekClip(next).whenComplete(() => _advancing = false));
     }
   }
 
-  Future<void> _playOrSeekClip(_ReplayClip clip, {double? seekFraction}) async {
-    if (widget.app.engine.running || widget.app.engine.starting) {
-      _playSeq++;
-      _posPollTimer?.cancel();
-      _playerBusy = false;
-      _hardwareClockMoving = false;
-      _clipPosAnchorAt = null;
-      await _players[_activeSlot]?.pause();
-      await _players[1 - _activeSlot]?.stop();
-      if (mounted) {
-        setState(() => _clipPlaying = false);
-        _syncTicker();
+  void _crossfade({required AudioPlayer? outgoing, required AudioPlayer incoming, required String nextKey}) {
+    _fadeTimer?.cancel();
+    const steps = 7;
+    var step = 0;
+    _fadeTimer = Timer.periodic(const Duration(milliseconds: 40), (t) {
+      step++;
+      final frac = (step / steps).clamp(0.0, 1.0);
+      if (!_disposed) {
+        unawaited(incoming.setVolume(frac));
+        unawaited(outgoing?.setVolume(1.0 - frac));
       }
-      _showToast('Bird call playback is blocked until recording ends.');
-      return;
-    }
-    final seq = ++_playSeq;
-    _posPollTimer?.cancel();
+      if (step >= steps || _disposed) {
+        t.cancel();
+        _fadeTimer = null;
+        if (!_disposed) {
+          unawaited(outgoing?.stop().whenComplete(() {
+            if (!_disposed && mounted && _playingClipKey == nextKey) {
+              unawaited(_preloadNextAfter(nextKey));
+            }
+          }));
+        }
+      }
+    });
+  }
+
+  Future<void> _playOrSeekClip(_ReplayClip clip, {double? seekFraction}) async {
     final p = _ensureSlot(_activeSlot);
     final file = await _resolveClipFile(clip);
-    if (_disposed || !mounted || seq != _playSeq || file == null) return;
+    if (file == null) return;
     final key = clip.key;
+    final cached = _clipCache[key];
     final win = clip.clipWindow;
     final startOff = win != null ? Duration(milliseconds: (win.$1 * 1000).round()) : Duration.zero;
-    final knownDur = _knownDurationFor(clip) ?? Duration.zero;
+    final winDur = win != null ? Duration(milliseconds: ((win.$2 - win.$1) * 1000).round()) : Duration.zero;
+    final knownDur = cached?.duration ?? (winDur > Duration.zero ? winDur : _clipDur);
 
     if (_playingClipKey == key && _clipPlaying && seekFraction == null) {
-      _playerBusy = true;
-      try {
-        _clipPos = _smoothClipPos();
-        _clipPosAnchor = _clipPos;
-        _clipPosAnchorAt = null;
-        _hardwareClockMoving = false;
-        await p.pause();
-        await _players[1 - _activeSlot]?.stop();
-      } finally {
-        _playerBusy = false;
-      }
-      if (mounted) {
-        setState(() => _clipPlaying = false);
-        _syncTicker();
-      }
+      _handoffTimer?.cancel();
+      _fadeTimer?.cancel();
+      await p.pause();
+      await _players[1 - _activeSlot]?.stop();
       return;
     }
 
     Duration? relStart;
-    if (seekFraction != null) {
-      if (seekFraction <= 0.0) {
-        relStart = Duration.zero;
-      } else if (knownDur > Duration.zero) {
-        relStart = Duration(milliseconds: (knownDur.inMilliseconds * seekFraction.clamp(0.0, 1.0)).round());
-      }
+    if (seekFraction != null && knownDur > Duration.zero) {
+      relStart = Duration(milliseconds: (knownDur.inMilliseconds * seekFraction.clamp(0.0, 1.0)).round());
     }
 
     if (_playingClipKey == key && _clipPlaying && relStart != null) {
-      _playerBusy = true;
-      _hardwareClockMoving = false;
-      _clipPos = relStart;
-      _clipPosAnchor = relStart;
-      _clipPosAnchorAt = null;
-      _syncReplayScrollToPlayhead();
-      try {
-        await p.seek(startOff + relStart);
-        if (_disposed || !mounted || seq != _playSeq) return;
-        _lastHardwarePos = relStart;
-        _lastHardwareAdvanceAt = null;
-        _pendingSeekTarget = relStart;
-        _pendingSeekAt = DateTime.now();
-      } finally {
-        if (seq == _playSeq) _playerBusy = false;
-      }
-      if (!_disposed && mounted && seq == _playSeq) {
-        _startPosPoller(seq);
+      await p.seek(startOff + relStart);
+      if (knownDur > Duration.zero) {
+        _scheduleHandoff(slot: _activeSlot, totalDur: knownDur, currentPos: relStart);
       }
       return;
     }
 
+    _handoffTimer?.cancel();
+    _fadeTimer?.cancel();
+    _toastTimer?.cancel();
     _preloadedKey = null;
-    _playerBusy = true;
-    _hardwareClockMoving = false;
     _clipStartOffset = startOff;
-    _clipHasWindow = win != null;
-    _clipPosAnchor = relStart ?? Duration.zero;
-    _clipPosAnchorAt = null;
-    _lastHardwarePos = relStart ?? Duration.zero;
-    _lastHardwareAdvanceAt = null;
-    _pendingSeekTarget = null;
-    _pendingSeekAt = null;
+    final targetDur = cached?.duration ?? winDur;
     setState(() {
       _playingClipKey = key;
-      _clipPlaying = true;
       _clipPos = relStart ?? Duration.zero;
-      _clipDur = knownDur;
+      _clipDur = targetDur;
     });
-    _syncTicker();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncReplayScrollToPlayhead());
-    try {
-      await _players[1 - _activeSlot]?.stop();
-      await p.stop();
-      if (_disposed || !mounted || seq != _playSeq) return;
-      await p.setVolume(1.0);
-      if (seekFraction != null && seekFraction > 0 && relStart == null) {
-        await p.setSource(DeviceFileSource(file.path));
-        if (_disposed || !mounted || seq != _playSeq) return;
-        final actualDur = await p.getDuration();
-        if (_disposed || !mounted || seq != _playSeq) return;
-        if (actualDur != null && actualDur > Duration.zero) {
-          if (!_clipHasWindow) _clipDurations.putIfAbsent(key, () => actualDur);
-          final computed = Duration(milliseconds: (actualDur.inMilliseconds * seekFraction.clamp(0.0, 1.0)).round());
-          relStart = computed;
-          _clipPosAnchor = computed;
-          _lastHardwarePos = computed;
-          setState(() {
-            if (_clipDur == Duration.zero) _clipDur = actualDur;
-            _clipPos = computed;
-          });
-          WidgetsBinding.instance.addPostFrameCallback((_) => _syncReplayScrollToPlayhead());
-          await p.seek(startOff + computed);
-          if (_disposed || !mounted || seq != _playSeq) return;
-        }
-        await p.resume();
-      } else {
-        final absStart = startOff + (relStart ?? Duration.zero);
-        await p.play(DeviceFileSource(file.path), position: absStart > Duration.zero ? absStart : null);
-        if (_disposed || !mounted || seq != _playSeq) return;
-        if (!_clipHasWindow) {
-          final actualDur = await p.getDuration();
-          if (_disposed || !mounted || seq != _playSeq) return;
-          if (actualDur != null && actualDur > Duration.zero) {
-            _clipDurations.putIfAbsent(key, () => actualDur);
-            if (_clipDur == Duration.zero) {
-              setState(() => _clipDur = actualDur);
-            }
-          }
-        }
-      }
-      if (_disposed || !mounted || seq != _playSeq) return;
-      if (relStart != null && relStart > Duration.zero) {
-        _pendingSeekTarget = relStart;
-        _pendingSeekAt = DateTime.now();
-      }
-    } finally {
-      if (seq == _playSeq) _playerBusy = false;
+    await _players[1 - _activeSlot]?.stop();
+    await p.stop();
+    await p.setVolume(1.0);
+    final absStart = startOff + (relStart ?? Duration.zero);
+    await p.play(DeviceFileSource(file.path), position: absStart > Duration.zero ? absStart : null);
+    if (targetDur > Duration.zero) {
+      _scheduleHandoff(slot: _activeSlot, totalDur: targetDur, currentPos: relStart ?? Duration.zero);
     }
-    if (!_disposed && mounted && seq == _playSeq) {
-      _startPosPoller(seq);
-      unawaited(_preloadNextAfter(key));
-    }
+    unawaited(_preloadNextAfter(key));
   }
 
   Future<void> _pauseReplay() async {
-    _playSeq++;
-    _posPollTimer?.cancel();
-    _playerBusy = true;
-    try {
-      _clipPos = _smoothClipPos();
-      _clipPosAnchor = _clipPos;
-      _clipPosAnchorAt = null;
-      _hardwareClockMoving = false;
-      await _players[_activeSlot]?.pause();
-      await _players[1 - _activeSlot]?.stop();
-    } finally {
-      _playerBusy = false;
-    }
-    if (mounted) {
-      setState(() => _clipPlaying = false);
-      _syncTicker();
-    }
+    _handoffTimer?.cancel();
+    _fadeTimer?.cancel();
+    _toastTimer?.cancel();
+    await _players[_activeSlot]?.pause();
+    await _players[1 - _activeSlot]?.stop();
+    if (mounted) setState(() => _clipPlaying = false);
   }
 
   Future<void> _resumeOrPlayReplay(List<_ReplayClip> clips) async {
     if (clips.isEmpty) return;
     if (_clipPlaying) return;
-    if (widget.app.engine.running || widget.app.engine.starting) {
-      _showToast('Bird call playback is blocked until recording ends.');
-      return;
-    }
-    if (_playingClipKey != null && _replayScroll.hasClients) {
-      final curIdx = clips.indexWhere((c) => c.key == _playingClipKey);
-      if (curIdx >= 0) {
-        final det = clips[curIdx];
-        final known = _knownDurationFor(det);
-        final totalDurMs = _clipDur.inMilliseconds > 0
-            ? _clipDur.inMilliseconds
-            : (known?.inMilliseconds ?? 0);
-        final progress = totalDurMs > 0
-            ? (_clipPos.inMilliseconds / totalDurMs).clamp(0.0, 1.0).toDouble()
-            : 0.0;
-        final w = _lastReplayViewportWidth;
-        final expectedOffset = _contentOffsetOfClip(clips, curIdx, viewportWidth: w) +
-            progress * _clipWidthFor(det, viewportWidth: w);
-        if ((_replayScroll.position.pixels - expectedOffset).abs() > 4.0) {
-          final hit = _currentPlayheadTarget(clips);
-          if (hit != null && hit.index >= 0 && hit.index < clips.length) {
-            await _playOrSeekClip(clips[hit.index], seekFraction: hit.fraction);
-            return;
-          }
-        }
-      }
-    }
     if (_playingClipKey != null) {
       final current = clips.where((c) => c.key == _playingClipKey).firstOrNull;
       if (current != null && _players[_activeSlot] != null && _clipPos > Duration.zero) {
-        final seq = ++_playSeq;
-        _posPollTimer?.cancel();
         final p = _players[_activeSlot]!;
-        _playerBusy = true;
-        _hardwareClockMoving = false;
-        _clipPosAnchor = _clipPos;
-        _clipPosAnchorAt = null;
-        _lastHardwarePos = _clipPos;
-        _lastHardwareAdvanceAt = null;
-        setState(() => _clipPlaying = true);
-        _syncTicker();
-        _syncReplayScrollToPlayhead();
-        try {
-          await p.setVolume(1.0);
-          await p.resume();
-        } finally {
-          if (seq == _playSeq) _playerBusy = false;
+        await p.setVolume(1.0);
+        await p.resume();
+        if (_clipDur > Duration.zero) {
+          _scheduleHandoff(slot: _activeSlot, totalDur: _clipDur, currentPos: _clipPos);
         }
-        if (!_disposed && mounted && seq == _playSeq) {
-          _startPosPoller(seq);
-          unawaited(_preloadNextAfter(current.key));
-        }
+        unawaited(_preloadNextAfter(current.key));
         return;
       }
-    }
-    final hit = _currentPlayheadTarget(clips);
-    if (hit != null && _replayScroll.hasClients && _replayScroll.position.pixels > 2.0) {
-      await _playOrSeekClip(clips[hit.index], seekFraction: hit.fraction);
-      return;
     }
     final target = _playingClipKey != null
         ? (clips.where((c) => c.key == _playingClipKey).firstOrNull ?? clips.first)
         : clips.first;
+    final idx = clips.indexOf(target);
+    if (idx >= 0) _scrollToClip(clips, idx);
     await _playOrSeekClip(target);
   }
 
   Future<void> _restartReplay(List<_ReplayClip> clips) async {
     if (clips.isEmpty) return;
-    _posPollTimer?.cancel();
-    _jumpReplayScroll(0);
+    _handoffTimer?.cancel();
+    _fadeTimer?.cancel();
+    _toastTimer?.cancel();
+    if (_replayScroll.hasClients) {
+      unawaited(_replayScroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ));
+    }
     await _playOrSeekClip(clips.first, seekFraction: 0.0);
   }
 
@@ -2352,8 +1200,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     final nextIdx = curIdx < 0
         ? (delta > 0 ? 0 : clips.length - 1)
         : (curIdx + delta).clamp(0, clips.length - 1);
-    final x = _contentOffsetOfClip(clips, nextIdx, viewportWidth: _lastReplayViewportWidth);
-    _jumpReplayScroll(x);
+    _scrollToClip(clips, nextIdx);
     await _playOrSeekClip(clips[nextIdx], seekFraction: 0.0);
   }
 
@@ -2377,7 +1224,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       if (ctx == null || !ctx.mounted) return null;
       final box = ctx.findRenderObject() as RenderRepaintBoundary?;
       if (box == null) return null;
-      final img = await box.toImage(pixelRatio: screenshotPixelRatio(box.size, dpr));
+      final img = await box.toImage(pixelRatio: dpr);
       final data = await img.toByteData(format: ui.ImageByteFormat.png);
       img.dispose();
       return data?.buffer.asUint8List();
@@ -2427,6 +1274,16 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     });
   }
 
+  static String _formatGap(Duration gap) {
+    final secs = gap.inSeconds;
+    if (secs < 60) return '${secs}s';
+    final mins = gap.inMinutes;
+    if (mins < 60) return '${mins}m';
+    final hrs = gap.inHours;
+    final rem = mins % 60;
+    return rem == 0 ? '${hrs}h' : '${hrs}h ${rem}m';
+  }
+
   // ---- Build ----------------------------------------------------------------
 
   @override
@@ -2436,62 +1293,43 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     final liveSpecies = app.engine.liveSpecies;
     final recent = _mode == SonographViewMode.live ? _recentSpecies() : const <({String sci, String common, int count, DateTime last})>[];
     final clips = _mode == SonographViewMode.replay ? _replayClips() : const <_ReplayClip>[];
-    final eligibleClips = _mode == SonographViewMode.replay && widget.focusClip == null
-        ? _allEligibleReplayClips()
-        : const <_ReplayClip>[];
-    final totalEligible = eligibleClips.length;
     final screenW = MediaQuery.sizeOf(context).width;
-    final pad = MediaQuery.paddingOf(context);
-    final topPad = pad.top;
-    final bottomPad = pad.bottom;
-    final leftPad = pad.left;
-    final rightPad = pad.right;
-    final bg = _bg;
-    final fg = _fg;
 
     // Session or remote station header label adapted to available width (shown bottom-left).
     final feed = _activeFeed;
-    final focus = widget.focusClip;
     final ses = app.store.selected;
     final sesIdx = app.store.selectedIndex;
-    String? sessionSource;
-    String? sessionDate;
-    if (focus != null) {
-      sessionDate = dayMonth(focus.at);
-    } else if (feed != null) {
+    final String? sessionLabel;
+    if (feed != null) {
       final d = _remoteDayOf(feed);
       final now = DateTime.now();
       final isToday = d.year == now.year && d.month == now.month && d.day == now.day;
-      sessionDate = isToday ? 'Today' : dayWords(d);
-      if (screenW >= 540) {
-        sessionSource = feed.station.name;
-      }
+      final dayPart = isToday ? 'Today' : dayWords(d);
+      sessionLabel = screenW >= 540 ? '${feed.station.name} · $dayPart' : dayPart;
     } else if (ses != null) {
-      final numPart = sesIdx >= 0 ? '${sesIdx + 1}' : '';
-      if (numPart.isNotEmpty) sessionSource = numPart;
-      sessionDate = dayMonth(ses.start);
+      final numPart = sesIdx >= 0 ? '#${sesIdx + 1}' : '';
+      if (screenW >= 620) {
+        sessionLabel = numPart.isNotEmpty
+            ? '$numPart · ${dayMonth(ses.start)}, ${clock(ses.start)}'
+            : '${dayMonth(ses.start)}, ${clock(ses.start)}';
+      } else if (screenW >= 460) {
+        sessionLabel = numPart.isNotEmpty ? '$numPart · ${clock(ses.start)}' : clock(ses.start);
+      } else {
+        sessionLabel = numPart.isNotEmpty ? numPart : dayMonth(ses.start);
+      }
+    } else {
+      sessionLabel = null;
     }
-    final showStepNav = focus == null && (feed != null || app.store.sessions.length > 1);
-    final showCalendarBar = !_capturing && focus == null && (showStepNav || widget.onOpenCalendar != null);
-    final dateNextToCalendar = showCalendarBar && sessionDate != null;
-    final showBottomLeftDate = sessionDate != null && !dateNextToCalendar;
-    final hasSessionLabel = sessionSource != null || showBottomLeftDate;
+    final showStepNav = feed != null || app.store.sessions.length > 1;
     final canStepBack = feed != null ? feed.canStepBack : sesIdx > 0;
     final canStepForward = feed != null ? feed.canStepOn : (sesIdx >= 0 && sesIdx < app.store.sessions.length - 1);
 
     return CallbackShortcuts(
-      bindings: _filterOpen
-          ? {
-              const SingleActivator(LogicalKeyboardKey.escape): () =>
-                  setState(() => _filterOpen = false),
-            }
-          : {
+      bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(context).maybePop(),
         const SingleActivator(LogicalKeyboardKey.arrowLeft): () {
           if (_mode == SonographViewMode.live) {
             _panLive(150); // 1.5 s back
-          } else if (_clipPlaying) {
-            _scrubReplayBy(-260);
           } else {
             _scrollReplayBy(-260);
           }
@@ -2499,8 +1337,6 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
         const SingleActivator(LogicalKeyboardKey.arrowRight): () {
           if (_mode == SonographViewMode.live) {
             _panLive(-150); // 1.5 s forward toward Now
-          } else if (_clipPlaying) {
-            _scrubReplayBy(260);
           } else {
             _scrollReplayBy(260);
           }
@@ -2509,24 +1345,16 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
           if (_mode == SonographViewMode.live) {
             _panLive(_maxLiveScrollBack());
           } else if (_replayScroll.hasClients) {
-            if (_clipPlaying) {
-              _scrubReplayTo(0);
-            } else {
-              unawaited(_replayScroll.animateTo(0,
-                  duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic));
-            }
+            unawaited(_replayScroll.animateTo(0,
+                duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic));
           }
         },
         const SingleActivator(LogicalKeyboardKey.end): () {
           if (_mode == SonographViewMode.live) {
             _jumpToNow();
           } else if (_replayScroll.hasClients) {
-            if (_clipPlaying) {
-              _scrubReplayTo(_replayScroll.position.maxScrollExtent);
-            } else {
-              unawaited(_replayScroll.animateTo(_replayScroll.position.maxScrollExtent,
-                  duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic));
-            }
+            unawaited(_replayScroll.animateTo(_replayScroll.position.maxScrollExtent,
+                duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic));
           }
         },
         const SingleActivator(LogicalKeyboardKey.space): () {
@@ -2538,549 +1366,301 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          backgroundColor: bg,
-          body: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Branded capture area: full-screen edge-to-edge sonograph with top-left
-              // header and bottom-left session label rendered over it.
-              RepaintBoundary(
-                key: _shotKey,
-                child: Container(
-                  color: bg,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      // Full-screen sonograph area (Live or Replay).
-                      Positioned.fill(
-                        child: ColoredBox(
-                          color: bg,
-                          child: _mode == SonographViewMode.live
-                              ? _buildLiveHd(topPad: topPad, bottomPad: bottomPad)
-                              : _buildReplayHistory(clips, topPad: topPad, bottomPad: bottomPad),
+          backgroundColor: paper,
+          body: SafeArea(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Branded capture area: paper background, top-left birdsongs.ai,
+                // full-bleed sonograph (with large bird images), and bottom-left session # + date/time.
+                RepaintBoundary(
+                  key: _shotKey,
+                  child: Container(
+                    color: paper,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // Main full-bleed sonograph area (Live or Replay).
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 56, 0, 54),
+                          child: _mode == SonographViewMode.live ? _buildLiveHd() : _buildReplayHistory(clips),
                         ),
-                      ),
-                      // Top-left: "Sonograph" + dark/light + owl art toggle
-                      // (reverts to birdsongs.ai wordmark during screenshots).
-                      Positioned(
-                        left: leftPad + 16,
-                        top: topPad + 10,
-                        height: 36,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IgnorePointer(
-                              child: Text(
-                                _capturing ? 'birdsongs.ai' : 'Sonograph',
-                                style: app.settings.nativeTitleCaps
-                                    ? TextStyle(
-                                        fontFamily: caps,
-                                        fontSize: 19,
-                                        letterSpacing: 1.15,
-                                        color: fg,
-                                        height: 1.08,
-                                      )
-                                    : TextStyle(
-                                        fontFamily: serif,
-                                        fontSize: 21,
-                                        letterSpacing: -0.15,
-                                        color: fg,
-                                        height: 1.05,
-                                      ),
-                              ),
-                            ),
-                            if (!_capturing) ...[
-                              const SizedBox(width: 18),
-                              IconButton(
-                                constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-                                padding: EdgeInsets.zero,
-                                iconSize: 19,
-                                tooltip: 'Style: ${_palette.label} — tap for ${_palette.next.label}',
-                                icon: Icon(Symbols.contrast, color: fg),
-                                onPressed: _cyclePalette,
-                              ),
-                              IconButton(
-                                constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-                                padding: EdgeInsets.zero,
-                                tooltip: _showBirdArt ? 'Hide bird images' : 'Show bird images',
-                                icon: Image.asset(
-                                  'assets/icons/species/species.png',
-                                  width: 20,
-                                  height: 20,
-                                  color: _showBirdArt ? fg : fg.withValues(alpha: 0.42),
-                                  colorBlendMode: BlendMode.srcIn,
-                                  filterQuality: FilterQuality.high,
-                                ),
-                                onPressed: () {
-                                  hapticTap();
-                                  setState(() => _showBirdArt = !_showBirdArt);
-                                },
-                              ),
-                              if (focus == null && _mode == SonographViewMode.replay)
-                                IconButton(
-                                  constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 20,
-                                  tooltip: _filterOpen ? 'Hide filters' : 'Filters',
-                                  icon: Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      Icon(
-                                        _filterOpen
-                                            ? Symbols.close
-                                            : (_hasActiveFilter ? Symbols.filter_alt : Symbols.filter_list),
-                                        color: fg,
-                                      ),
-                                      if (!_filterOpen && _hasActiveFilter)
-                                        Positioned(
-                                          right: -2,
-                                          top: -2,
-                                          child: Container(
-                                            width: 7,
-                                            height: 7,
-                                            decoration: const BoxDecoration(
-                                              color: madder,
-                                              shape: BoxShape.circle,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  onPressed: () {
-                                    hapticTap();
-                                    setState(() => _filterOpen = !_filterOpen);
-                                  },
-                                ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      // Bottom-left: session # and date/time.
-                      if (hasSessionLabel)
+                        // Top-left branding: birdsongs.ai title (same style as main page).
                         Positioned(
-                          left: leftPad + 16,
-                          bottom: bottomPad + 10,
-                          height: 36,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                feed != null ? Symbols.sensors : Symbols.mic,
-                                size: 14,
-                                color: fg,
-                              ),
-                              const SizedBox(width: 4),
-                              if (sessionSource != null)
-                                Text(
-                                  sessionSource,
-                                  style: TextStyle(
-                                    fontFamily: serif,
-                                    fontSize: 13.5,
-                                    color: fg,
-                                  ),
-                                ),
-                              if (sessionSource != null && showBottomLeftDate) ...[
-                                const SizedBox(width: 10),
-                                Text(
-                                  '·',
-                                  style: TextStyle(
-                                    fontFamily: serif,
-                                    fontSize: 13.5,
-                                    color: fg,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                              ],
-                              if (showBottomLeftDate)
-                                Text(
-                                  sessionDate,
-                                  style: TextStyle(
-                                    fontFamily: serif,
-                                    fontSize: 13.5,
-                                    color: fg,
-                                  ),
-                                ),
-                            ],
+                          left: 16,
+                          top: 14,
+                          child: IgnorePointer(
+                            child: Text(
+                              'birdsongs.ai',
+                              style: app.settings.nativeTitleCaps
+                                  ? const TextStyle(
+                                      fontFamily: caps,
+                                      fontSize: 19,
+                                      letterSpacing: 1.15,
+                                      color: ink,
+                                      height: 1.08,
+                                    )
+                                  : const TextStyle(
+                                      fontFamily: serif,
+                                      fontSize: 21,
+                                      letterSpacing: -0.15,
+                                      color: ink,
+                                      height: 1.05,
+                                    ),
+                            ),
                           ),
                         ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Top-centre: playback / live controls floating cleanly on top of the sonograph.
-              Positioned(
-                left: 0,
-                right: 0,
-                top: topPad + 10,
-                height: SourcePill.height,
-                child: Center(
-                  child: _mode == SonographViewMode.replay
-                      ? _buildReplayBottomBar(clips, totalEligible: totalEligible)
-                      : _buildLiveBottomBar(recent, liveSpecies, running, floating: true),
-                ),
-              ),
-
-              // Top-right: X close button pinned fixed at far right.
-              Positioned(
-                right: rightPad + 14,
-                top: topPad + 10,
-                child: Semantics(
-                  button: true,
-                  label: 'Close full-screen sonograph',
-                  child: Material(
-                    color: bg.withValues(alpha: 0.92),
-                    shape: CircleBorder(side: BorderSide(color: fg.withValues(alpha: 0.35))),
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () {
-                        hapticTap();
-                        Navigator.of(context).maybePop();
-                      },
-                      child: SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: Icon(Symbols.close, size: 20, color: fg),
-                      ),
+                        // Bottom-left: session # and date/time in black (ink) + < [calendar] > session nav.
+                        if (sessionLabel != null || widget.onOpenCalendar != null)
+                          Positioned(
+                            left: 16,
+                            bottom: 10,
+                            height: 36,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (sessionLabel != null)
+                                  Text(
+                                    sessionLabel,
+                                    style: const TextStyle(
+                                      fontFamily: serif,
+                                      fontSize: 13.5,
+                                      color: ink,
+                                    ),
+                                  ),
+                                if (!_capturing && (showStepNav || widget.onOpenCalendar != null)) ...[
+                                  const SizedBox(width: 6),
+                                  if (showStepNav)
+                                    IconButton(
+                                      constraints: const BoxConstraints.tightFor(width: 28, height: 32),
+                                      padding: EdgeInsets.zero,
+                                      iconSize: 18,
+                                      tooltip: feed != null ? 'Previous day' : 'Earlier session',
+                                      color: ink,
+                                      icon: const Icon(Symbols.chevron_left),
+                                      onPressed: canStepBack
+                                          ? () {
+                                              hapticTap();
+                                              if (feed != null) {
+                                                feed.stepDay(-1);
+                                              } else {
+                                                app.store.step(-1);
+                                              }
+                                            }
+                                          : null,
+                                    ),
+                                  if (widget.onOpenCalendar != null)
+                                    IconButton(
+                                      constraints: const BoxConstraints.tightFor(width: 28, height: 32),
+                                      padding: EdgeInsets.zero,
+                                      iconSize: 17,
+                                      tooltip: 'Calendar',
+                                      color: ink,
+                                      icon: const Icon(Symbols.calendar_today),
+                                      onPressed: () {
+                                        hapticTap();
+                                        widget.onOpenCalendar!();
+                                      },
+                                    ),
+                                  if (showStepNav)
+                                    IconButton(
+                                      constraints: const BoxConstraints.tightFor(width: 28, height: 32),
+                                      padding: EdgeInsets.zero,
+                                      iconSize: 18,
+                                      tooltip: feed != null ? 'Next day' : 'Later session',
+                                      color: ink,
+                                      icon: const Icon(Symbols.chevron_right),
+                                      onPressed: canStepForward
+                                          ? () {
+                                              hapticTap();
+                                              if (feed != null) {
+                                                feed.stepDay(1);
+                                              } else {
+                                                app.store.step(1);
+                                              }
+                                            }
+                                          : null,
+                                    ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-              ),
 
-              // Right-hand side below X: vertical Record + Live | History mode icons.
-              if (focus == null)
-                Positioned(
-                  right: rightPad + 12,
-                  top: topPad + 58,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      RecordButton(
-                        recording: running,
-                        busy: starting,
-                        onTap: _toggleListen,
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        width: SourcePill.height,
-                        decoration: BoxDecoration(
-                          color: bg.withValues(alpha: 0.85),
-                          border: Border.all(color: fg.withValues(alpha: 0.45)),
-                          borderRadius: BorderRadius.circular(SourcePill.height / 2 + 1),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _modeChip(
-                              SonographViewMode.live,
-                              Symbols.mic,
-                              _isRemote ? 'Switch to local Live' : 'Live',
-                              const BorderRadius.vertical(top: Radius.circular(SourcePill.height / 2)),
-                              vertical: true,
-                            ),
-                            _modeChip(
-                              SonographViewMode.replay,
-                              Symbols.history,
-                              'Replay',
-                              const BorderRadius.vertical(bottom: Radius.circular(SourcePill.height / 2)),
-                              vertical: true,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              // Bottom-centre: < — [date] [calendar] — > session / day navigation.
-              if (showCalendarBar)
+                // Top-middle: RecordButton directly to the left of the Live | Replay mode pill.
                 Positioned(
                   left: 0,
                   right: 0,
-                  bottom: bottomPad + 10,
-                  height: 36,
+                  top: 4,
+                  height: SourcePill.rowHeight,
                   child: Center(
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (showStepNav)
-                          IconButton(
-                            constraints: const BoxConstraints.tightFor(width: 30, height: 32),
-                            padding: EdgeInsets.zero,
-                            iconSize: 18,
-                            tooltip: feed != null ? 'Previous day' : 'Earlier session',
-                            color: fg,
-                            disabledColor: fg.withValues(alpha: 0.3),
-                            icon: const Icon(Symbols.chevron_left),
-                            onPressed: canStepBack
-                                ? () {
-                                    hapticTap();
-                                    if (feed != null) {
-                                      feed.stepDay(-1);
-                                    } else {
-                                      app.store.step(-1);
-                                    }
-                                  }
-                                : null,
+                        RecordButton(
+                          recording: running,
+                          busy: starting,
+                          onTap: _toggleListen,
+                        ),
+                        const SizedBox(width: 2),
+                        Container(
+                          height: SourcePill.height,
+                          decoration: BoxDecoration(
+                            color: paper.withValues(alpha: 0.85),
+                            border: Border.all(color: ink.withValues(alpha: 0.45)),
+                            borderRadius: BorderRadius.circular(SourcePill.height / 2 + 1),
                           ),
-                        if (showStepNav && (widget.onOpenCalendar != null || sessionDate != null)) ...[
-                          const SizedBox(width: 6),
-                          Container(width: 24, height: 1, color: fg.withValues(alpha: 0.35)),
-                          const SizedBox(width: 8),
-                        ],
-                        if (sessionDate != null)
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: widget.onOpenCalendar == null
-                                ? null
-                                : () {
-                                    hapticTap();
-                                    widget.onOpenCalendar!();
-                                  },
-                            child: MouseRegion(
-                              cursor: widget.onOpenCalendar != null
-                                  ? SystemMouseCursors.click
-                                  : SystemMouseCursors.basic,
-                              child: Padding(
-                                padding: EdgeInsets.only(right: widget.onOpenCalendar != null ? 4 : 0),
-                                child: Text(
-                                  sessionDate,
-                                  style: TextStyle(
-                                    fontFamily: serif,
-                                    fontSize: 13.5,
-                                    color: fg,
-                                  ),
-                                ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _modeChip(
+                                SonographViewMode.live,
+                                Symbols.mic,
+                                _isRemote ? 'Switch to local Live' : 'Live',
+                                const BorderRadius.horizontal(left: Radius.circular(SourcePill.height / 2)),
                               ),
-                            ),
+                              _modeChip(
+                                SonographViewMode.replay,
+                                Symbols.history,
+                                'Replay',
+                                const BorderRadius.horizontal(right: Radius.circular(SourcePill.height / 2)),
+                              ),
+                            ],
                           ),
-                        if (widget.onOpenCalendar != null)
-                          IconButton(
-                            constraints: const BoxConstraints.tightFor(width: 30, height: 32),
-                            padding: EdgeInsets.zero,
-                            iconSize: 17,
-                            tooltip: 'Calendar',
-                            color: fg,
-                            icon: const Icon(Symbols.calendar_today),
-                            onPressed: () {
-                              hapticTap();
-                              widget.onOpenCalendar!();
-                            },
-                          ),
-                        if (showStepNav && (widget.onOpenCalendar != null || sessionDate != null)) ...[
-                          const SizedBox(width: 6),
-                          Container(width: 24, height: 1, color: fg.withValues(alpha: 0.35)),
-                          const SizedBox(width: 6),
-                        ],
-                        if (showStepNav)
-                          IconButton(
-                            constraints: const BoxConstraints.tightFor(width: 30, height: 32),
-                            padding: EdgeInsets.zero,
-                            iconSize: 18,
-                            tooltip: feed != null ? 'Next day' : 'Later session',
-                            color: fg,
-                            disabledColor: fg.withValues(alpha: 0.3),
-                            icon: const Icon(Symbols.chevron_right),
-                            onPressed: canStepForward
-                                ? () {
-                                    hapticTap();
-                                    if (feed != null) {
-                                      feed.stepDay(1);
-                                    } else {
-                                      app.store.step(1);
-                                    }
-                                  }
-                                : null,
-                          ),
+                        ),
                       ],
                     ),
                   ),
                 ),
 
-              // Bottom-right: Share sonograph screenshot button.
-              if (PlateShare.supported)
+                // Top-right: X close button pinned fixed at far right.
                 Positioned(
-                  right: rightPad + 14,
-                  bottom: bottomPad + 9,
-                  child: Builder(
-                    builder: (bc) => IconButton(
-                      key: _shareBtnKey,
-                      constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-                      padding: EdgeInsets.zero,
-                      iconSize: 22,
-                      tooltip: 'Share sonograph',
-                      icon: Icon(Symbols.ios_share, color: fg),
-                      onPressed: () async {
-                        hapticTap();
-                        final picked = await showModernMenu<String>(
-                          anchorContext: bc,
-                          minWidth: 184,
-                          items: [
-                            const ModernMenuItem(value: 'share', icon: Symbols.ios_share, label: 'Share'),
-                            const ModernMenuItem(value: 'save', icon: Symbols.photo_library, label: 'Save to Photos'),
-                            if (widget.onExport != null)
-                              const ModernMenuItem(value: 'export', icon: Symbols.download, label: 'Export data'),
-                          ],
-                        );
-                        if (picked == 'share') unawaited(_shareSonograph());
-                        if (picked == 'save') unawaited(_saveSonograph());
-                        if (picked == 'export' && widget.onExport != null && bc.mounted) {
-                          unawaited(widget.onExport!(bc));
-                        }
-                      },
-                    ),
-                  ),
-                ),
-
-              // Frosted translucent Filters & Sort modal matching NativePlate / Codex.
-              if (_filterOpen && focus == null && _mode == SonographViewMode.replay)
-                Positioned.fill(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _filterOpen = false),
-                    child: ColoredBox(
-                      color: const Color(0x522A241C),
-                      child: Center(
-                        child: GestureDetector(
-                          onTap: () {},
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: 520,
-                                maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-                              ),
-                              child: SingleChildScrollView(
-                                child: () {
-                                  final meanHours = _meanActiveHoursOf(eligibleClips);
-                                  final heardSet = {
-                                    for (final d in app.store.all)
-                                      if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d.sci,
-                                  };
-                                  final availableTags = _availableReplayTags(
-                                    eligibleClips,
-                                    heardSet: heardSet,
-                                    meanHours: meanHours,
-                                  );
-                                  final tagIdsPresent = {for (final t in availableTags) t.id};
-                                  final sonographPresets = <FilterPreset>[
-                                    const FilterPreset(
-                                      id: 'sonograph_time_of_day',
-                                      label: 'Time of day',
-                                      countBy: 'calls',
-                                      sortKey: 'active',
-                                      ascending: true,
-                                      icon: Symbols.wb_twilight,
-                                    ),
-                                    const FilterPreset(
-                                      id: 'sonograph_rare',
-                                      label: 'Rare',
-                                      countBy: 'calls',
-                                      sortKey: 'rare',
-                                      ascending: true,
-                                      icon: Symbols.diamond,
-                                    ),
-                                    if (tagIdsPresent.contains('owls'))
-                                      const FilterPreset(
-                                        id: 'sonograph_owls',
-                                        label: 'Owls',
-                                        countBy: 'calls',
-                                        sortKey: 'recent',
-                                        ascending: true,
-                                        tagIds: {'owls'},
-                                        speciesTagId: 'owls',
-                                      ),
-                                    if (tagIdsPresent.contains('bocc_red'))
-                                      const FilterPreset(
-                                        id: 'sonograph_endangered',
-                                        label: 'Endangered',
-                                        countBy: 'calls',
-                                        sortKey: 'rare',
-                                        ascending: true,
-                                        tagIds: {'bocc_red'},
-                                        icon: Symbols.pulse_alert,
-                                      ),
-                                    if (tagIdsPresent.contains('bats'))
-                                      const FilterPreset(
-                                        id: 'sonograph_bats',
-                                        label: 'Bats',
-                                        countBy: 'calls',
-                                        sortKey: 'recent',
-                                        ascending: true,
-                                        tagIds: {'bats'},
-                                        speciesTagId: 'bats',
-                                      ),
-                                  ];
-                                  return SpeciesSortBar(
-                                    open: true,
-                                    modal: true,
-                                    modalTitle: 'Filters',
-                                    presets: sonographPresets,
-                                    onTogglePreset: _toggleFilterPreset,
-                                    sortKey: _sortKey,
-                                    ascending: _sortAsc,
-                                    searchQuery: _searchQuery,
-                                    onSearchChanged: (v) => _updateFilter(() => _searchQuery = v),
-                                    availableTags: availableTags,
-                                    selectedTagIds: _selectedTagIds,
-                                    onToggleTag: (id) => _updateFilter(() {
-                                      if (!_selectedTagIds.remove(id)) _selectedTagIds.add(id);
-                                    }),
-                                    showLikely: false,
-                                    onReset: _resetFilters,
-                                    centered: false,
-                                    showTrigger: false,
-                                    onToggleOpen: () => setState(() => _filterOpen = false),
-                                    onClose: () => setState(() => _filterOpen = false),
-                                    onSelect: _selectSort,
-                                    onFlipDirection: _flipSort,
-                                  );
-                                }(),
-                              ),
-                            ),
-                          ),
+                  right: 14,
+                  top: 10,
+                  child: Semantics(
+                    button: true,
+                    label: 'Close full-screen sonograph',
+                    child: Material(
+                      color: paper.withValues(alpha: 0.92),
+                      shape: const CircleBorder(side: BorderSide(color: rule)),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () {
+                          hapticTap();
+                          Navigator.of(context).maybePop();
+                        },
+                        child: const SizedBox(
+                          width: 36,
+                          height: 36,
+                          child: Icon(Symbols.close, size: 20, color: ink),
                         ),
                       ),
                     ),
                   ),
                 ),
 
-              // Centred notification overlay over faded backdrop (matching Home / Field Notes).
-              if (_toast != null)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        const ColoredBox(color: Color(0x3D2A241C)),
-                        Center(
-                          child: PlateNote(
-                            alignment: Alignment.center,
-                            text: _toast!,
+                // Bottom-middle: Replay playback controls (or Live summary).
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 10,
+                  height: 36,
+                  child: Center(
+                    child: _mode == SonographViewMode.replay
+                        ? _buildReplayBottomBar(clips)
+                        : _buildLiveBottomBar(recent, liveSpecies, running),
+                  ),
+                ),
+
+                // Bottom-right: live bird-size tuning box + Share sonograph screenshot button.
+                Positioned(
+                  right: 14,
+                  bottom: 9,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextFieldTapRegion(
+                        child: Container(
+                          width: 56,
+                          height: 30,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: paper.withValues(alpha: 0.88),
+                            border: Border.all(color: ink.withValues(alpha: 0.45)),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: TextField(
+                            controller: _artSizeCtrl,
+                            keyboardType: TextInputType.number,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontFamily: serif, fontSize: 13, color: ink),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              border: InputBorder.none,
+                              contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                              hintText: 'px',
+                            ),
+                            onChanged: (v) {
+                              final parsed = double.tryParse(v.trim());
+                              if (parsed != null && parsed >= 24 && parsed <= 400) {
+                                setState(() => _birdArtSize = parsed);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                      if (PlateShare.supported) ...[
+                        const SizedBox(width: 8),
+                        Builder(
+                          builder: (bc) => IconButton(
+                            key: _shareBtnKey,
+                            constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                            padding: EdgeInsets.zero,
+                            iconSize: 22,
+                            tooltip: 'Share sonograph',
+                            icon: const Icon(Symbols.ios_share, color: ink),
+                            onPressed: () async {
+                              hapticTap();
+                              final picked = await showModernMenu<String>(
+                                anchorContext: bc,
+                                minWidth: 176,
+                                items: const [
+                                  ModernMenuItem(value: 'share', icon: Symbols.ios_share, label: 'Share'),
+                                  ModernMenuItem(value: 'save', icon: Symbols.photo_library, label: 'Save to Photos'),
+                                ],
+                              );
+                              if (picked == 'share') unawaited(_shareSonograph());
+                              if (picked == 'save') unawaited(_saveSonograph());
+                            },
                           ),
                         ),
                       ],
-                    ),
+                    ],
                   ),
                 ),
-            ],
+
+                // Optional save/share toast strip.
+                if (_toast != null)
+                  Positioned(
+                    top: 60,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(child: PlateNote(text: _toast!)),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _modeChip(
-    SonographViewMode m,
-    IconData icon,
-    String label,
-    BorderRadius radius, {
-    bool vertical = false,
-  }) {
+  Widget _modeChip(SonographViewMode m, IconData icon, String label, BorderRadius radius) {
     final active = _mode == m;
-    final chipBg = _darkMode ? paper : ink;
-    final chipFg = _darkMode ? ink : paper;
-    final fg = active ? chipFg : chipBg.withValues(alpha: 0.68);
+    final fg = active ? paper : ink.withValues(alpha: 0.65);
     return Tooltip(
       message: label,
       child: Semantics(
@@ -3088,16 +1668,16 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
         selected: active,
         label: label,
         child: Material(
-          color: active ? chipBg : Colors.transparent,
+          color: active ? ink : Colors.transparent,
           borderRadius: radius,
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => _setMode(m),
-            hoverColor: chipBg.withValues(alpha: 0.08),
-            highlightColor: chipBg.withValues(alpha: 0.12),
+            hoverColor: ink.withValues(alpha: 0.08),
+            highlightColor: ink.withValues(alpha: 0.12),
             child: SizedBox(
-              width: vertical ? SourcePill.height : SourcePill.half,
-              height: vertical ? SourcePill.half : SourcePill.height,
+              width: SourcePill.half,
+              height: SourcePill.height,
               child: Icon(icon, size: 18, color: fg),
             ),
           ),
@@ -3108,13 +1688,12 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
 
   // ---- Live Mode: 60 s scrollable HD sonograph + Now button -----------------
 
-  Widget _buildLiveHd({double topPad = 0, double bottomPad = 0}) {
+  Widget _buildLiveHd() {
+    const minHz = ScribbleTrace.minHz;
+    const maxHz = ScribbleTrace.maxHz;
     return LayoutBuilder(builder: (context, box) {
       final w = box.maxWidth;
       final h = box.maxHeight;
-      final band = FullScreenSonograph.sonographBandRect(w, h, bottomReserve: bottomPad + 52.0);
-      final timelineY = math.max(topPad + 72.0, band.top - 18.0);
-      final speciesTop = timelineY - 22.0;
       _lastViewportWidth = w;
       final trace = _trace;
       final shown = math.min(trace.sonographCapacity - 32, math.max(32, w.round()));
@@ -3128,7 +1707,6 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
         base,
         shown + 8,
         binStride: 1,
-        palette: _palette,
         onReady: () {
           if (mounted && !_ticker.isActive) setState(() {});
         },
@@ -3153,6 +1731,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
           child: Stack(
             fit: StackFit.expand,
             children: [
+              const IgnorePointer(child: CustomPaint(painter: _FrequencyGridPainter(minHz: minHz, maxHz: maxHz))),
               IgnorePointer(
                 child: RepaintBoundary(
                   child: CustomPaint(
@@ -3165,34 +1744,16 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                       showBaseline: false,
                       fadeEdges: false,
                       verticalPadding: 0,
-                      bandTop: band.top,
-                      bandHeight: band.height,
                     ),
                   ),
                 ),
               ),
-              ..._scrollingMarkers(
-                w,
-                from,
-                viewRight,
-                shown,
-                topOffset: speciesTop,
-                minTop: topPad + 50.0,
-              ),
-              IgnorePointer(
-                child: CustomPaint(
-                  painter: _LiveTimelinePainter(
-                    y: timelineY,
-                    from: from,
-                    span: shown.toDouble(),
-                    color: _darkMode ? paper : ink,
-                  ),
-                ),
-              ),
+              ..._scrollingMarkers(w, from, viewRight, shown),
+              _khzLabels(h, minHz, maxHz),
               if (isScrolledBack)
                 Positioned(
                   right: 14,
-                  bottom: bottomPad + 56,
+                  bottom: 12,
                   child: PaperSurface(
                     borderRadius: 18,
                     opacity: 0.95,
@@ -3219,7 +1780,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                               style: TextStyle(fontFamily: caps, fontSize: 12.5, color: madder),
                             ),
                             const SizedBox(width: 3),
-                            const Icon(Symbols.arrow_forward, size: 15, color: ink),
+                            const Icon(Symbols.arrow_forward, size: 15, color: madder),
                           ],
                         ),
                       ),
@@ -3235,21 +1796,22 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
 
   // ---- Replay Mode: continuous gap-collapsed session visual history ---------
 
-  Widget _buildReplayHistory(List<_ReplayClip> clips, {double topPad = 0, double bottomPad = 0}) {
-    final noteColor = _darkMode ? paper : sepia;
+  Widget _buildReplayHistory(List<_ReplayClip> clips) {
+    const minHz = ScribbleTrace.minHz;
+    const maxHz = ScribbleTrace.maxHz;
     if (_isRemote && _remoteLoading) {
       return Center(
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox.square(
+            const SizedBox.square(
               dimension: 16,
-              child: CircularProgressIndicator(strokeWidth: 1.8, color: noteColor),
+              child: CircularProgressIndicator(strokeWidth: 1.8, color: sepia),
             ),
             const SizedBox(width: 10),
             Text(
               'Loading ${_activeFeed!.station.name} calls…',
-              style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: noteColor),
+              style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: sepia),
             ),
           ],
         ),
@@ -3262,7 +1824,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
           children: [
             Text(
               _remoteError!,
-              style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: noteColor),
+              style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: sepia),
             ),
             const SizedBox(height: 10),
             TextButton(
@@ -3277,89 +1839,32 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       );
     }
     if (clips.isEmpty) {
-      if (_hasActiveFilter) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                'No recordings match the current filter.',
-                style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: noteColor),
-              ),
-              const SizedBox(height: 10),
-              TextButton(
-                onPressed: () {
-                  hapticTap();
-                  _resetFilters();
-                },
-                child: const Text('Reset filters', style: TextStyle(fontFamily: caps, color: madder)),
-              ),
-            ],
-          ),
-        );
-      }
       return Center(
         child: Text(
           _isRemote
               ? 'No recorded audio clips from ${_activeFeed!.station.name} for this day.'
               : 'No recorded detection clips in this session yet.',
-          style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: noteColor),
+          style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: sepia),
         ),
       );
     }
 
     return LayoutBuilder(builder: (context, box) {
       final h = box.maxHeight;
-      final w = box.maxWidth;
-      _lastReplayViewportWidth = w;
-      final band = FullScreenSonograph.sonographBandRect(w, h, bottomReserve: bottomPad + 52.0);
-      final timelineY = math.max(topPad + 72.0, band.top - 18.0);
-      final speciesTop = timelineY - 22.0;
-      final maxArtH = speciesTop - (topPad + 50.0) - 4.0;
-      final artSize = maxArtH >= 36.0 ? math.min(_birdArtSize, maxArtH) : 0.0;
-      final playheadX = FullScreenSonograph.replayPlayheadX(w);
-      final focus = widget.focusClip;
-      final isFocus = focus != null;
-      final visTop = band.top.clamp(0.0, h);
-      final visBottom = (band.top + band.height).clamp(0.0, h);
-      final visBandHeight = math.max(0.0, visBottom - visTop);
-      final dropHeight = math.max(10.0, visTop - timelineY);
-      final clipWidths = [for (final c in clips) _clipWidthFor(c, viewportWidth: w)];
-      final gapWidths = [
-        for (var i = 1; i < clips.length; i++)
-          _gapWidth(clips[i].at.difference(clips[i - 1].at)),
-      ];
-      final layout = FullScreenSonograph.computeReplayLayout(
-        clipWidths: clipWidths,
-        gapWidths: gapWidths,
-      );
-      _replayOffsets = layout.offsets;
-      _replayWidths = layout.widths;
-      _replayPlayheadX = playheadX;
-      final totalScrollWidth = playheadX + layout.contentWidth + math.max(0.0, w - playheadX);
       return Stack(
         fit: StackFit.expand,
         children: [
-          Positioned(
-            left: 0,
-            right: 0,
-            top: timelineY,
-            height: 0.7,
-            child: IgnorePointer(
-              child: Container(
-                color: (_darkMode ? paper : ink).withValues(alpha: 0.24),
-              ),
-            ),
-          ),
+          const IgnorePointer(child: CustomPaint(painter: _FrequencyGridPainter(minHz: minHz, maxHz: maxHz))),
           Listener(
             onPointerSignal: (event) {
               if (event is PointerScrollEvent && _replayScroll.hasClients) {
-                if (event.scrollDelta.dx.abs() >= 0.1) {
-                  _userScrubbing = true;
-                  _scheduleScrubSettle();
-                } else if (event.scrollDelta.dy.abs() > 0.1) {
-                  // Convert vertical mouse-wheel ticks into smooth horizontal scrubbing.
-                  _scrubReplayBy(event.scrollDelta.dy);
+                // Convert vertical mouse-wheel ticks into smooth horizontal scrolling.
+                if (event.scrollDelta.dx.abs() < 0.1 && event.scrollDelta.dy.abs() > 0.1) {
+                  final pos = _replayScroll.position;
+                  final next = (pos.pixels + event.scrollDelta.dy)
+                      .clamp(pos.minScrollExtent, pos.maxScrollExtent)
+                      .toDouble();
+                  _replayScroll.jumpTo(next);
                 }
               }
             },
@@ -3375,311 +1880,232 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
               ),
               child: Scrollbar(
                 controller: _replayScroll,
-                thumbVisibility: !isFocus,
-                interactive: !isFocus,
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: (notification) {
-                    if (_programmaticReplayScroll) return false;
-                    if (notification is ScrollStartNotification) {
-                      if (notification.dragDetails != null) {
-                        _userScrubbing = true;
-                        _scrubSettleTimer?.cancel();
-                      }
-                    } else if (notification is UserScrollNotification) {
-                      if (notification.direction != ScrollDirection.idle) {
-                        _userScrubbing = true;
-                        _scrubSettleTimer?.cancel();
-                      }
-                    } else if (notification is ScrollUpdateNotification) {
-                      if (notification.dragDetails != null || _userScrubbing) {
-                        _userScrubbing = true;
-                        _scrubSettleTimer?.cancel();
-                      }
-                    } else if (notification is ScrollEndNotification) {
-                      if (_userScrubbing) {
-                        _finishReplayScrub();
-                      }
-                    }
-                    return false;
-                  },
-                  child: SingleChildScrollView(
-                    controller: _replayScroll,
-                    scrollDirection: Axis.horizontal,
-                    child: SizedBox(
-                      width: totalScrollWidth,
-                      height: h,
-                      child: ValueListenableBuilder<(int, int)>(
-                        valueListenable: _visibleRangeNotifier,
-                        builder: (context, _, __) {
-                          final scrollPx = _replayScroll.hasClients ? _replayScroll.position.pixels : 0.0;
-                          final range = FullScreenSonograph.visibleReplayClipRange(
-                            offsets: layout.offsets,
-                            widths: layout.widths,
-                            playheadX: playheadX,
-                            scrollOffset: scrollPx,
-                            viewportWidth: w,
-                          );
-                          final first = range.$1;
-                          final last = range.$2;
-                          if (first >= 0 && last + 1 < clips.length) {
-                            _ensureClipDecoded(clips[last + 1]);
-                          }
-                          final children = <Widget>[];
-                          if (first >= 0 && last >= first) {
-                            for (var i = first; i <= last; i++) {
-                              final det = clips[i];
-                              _ensureClipDecoded(det);
-                              final decoded = _clipCache[det.key];
-                              final segWidth = layout.widths[i];
-                              final clipLeft = playheadX + layout.offsets[i];
-                              final fallbackSpecFile = isFocus &&
-                                      focus.spectrogramFile != null &&
-                                      focus.spectrogramFile!.existsSync()
-                                  ? focus.spectrogramFile
-                                  : null;
-                              final fallbackSpecUrl = isFocus &&
-                                      focus.spectrogramUrl != null &&
-                                      focus.spectrogramUrl!.isNotEmpty
-                                  ? focus.spectrogramUrl
-                                  : null;
-                              final hasFallbackSpec = fallbackSpecFile != null || fallbackSpecUrl != null;
+                thumbVisibility: true,
+                interactive: true,
+                child: ListView.builder(
+                  controller: _replayScroll,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.only(left: 52, right: 24),
+                  itemCount: clips.length,
+                  itemBuilder: (context, i) {
+                  final det = clips[i];
+                  final prev = i > 0 ? clips[i - 1] : null;
+                  final gap = prev == null ? Duration.zero : det.at.difference(prev.at);
+                  _ensureClipDecoded(det);
+                  final decoded = _clipCache[det.key];
+                  final segWidth = _segWidthFor(det);
+                  final isCurrent = _playingClipKey == det.key;
+                  final isPlayingThis = isCurrent && _clipPlaying;
+                  final totalDurMs = isCurrent && _clipDur.inMilliseconds > 0
+                      ? _clipDur.inMilliseconds
+                      : (decoded?.duration.inMilliseconds ?? 0);
+                  final progress = isCurrent && totalDurMs > 0
+                      ? (_clipPos.inMilliseconds / totalDurMs).clamp(0.0, 1.0).toDouble()
+                      : 0.0;
 
-                              children.add(
-                                Positioned(
-                                  key: ValueKey('clip:${det.key}'),
-                                  left: clipLeft,
-                                  top: 0,
-                                  width: segWidth,
-                                  height: h,
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      if (decoded != null)
-                                        RepaintBoundary(
-                                          child: CustomPaint(
-                                            painter: _ClipSonographPainter(
-                                              image: decoded.image,
-                                              bandTop: band.top,
-                                              bandHeight: band.height,
-                                            ),
-                                          ),
-                                        )
-                                      else if (_failedKeys.contains(det.key))
-                                        if (hasFallbackSpec)
-                                          SpectrogramBand(
-                                            file: fallbackSpecFile,
-                                            url: fallbackSpecUrl,
-                                            palette: _palette,
-                                            darkBackground: _darkMode,
-                                            height: h,
-                                            padding: EdgeInsets.zero,
-                                            imageAlignment: Alignment.center,
-                                            allowFullscreen: false,
-                                          )
-                                        else
-                                          Center(
-                                            child: Text(
-                                              'Clip unavailable',
-                                              style: TextStyle(
-                                                fontFamily: serif,
-                                                fontStyle: FontStyle.italic,
-                                                fontSize: 12.5,
-                                                color: (_darkMode ? paper : sepia).withValues(alpha: 0.7),
-                                              ),
-                                            ),
-                                          )
-                                      else if (isFocus && hasFallbackSpec)
-                                        SpectrogramBand(
-                                          file: fallbackSpecFile,
-                                          url: fallbackSpecUrl,
-                                          palette: _palette,
-                                          darkBackground: _darkMode,
-                                          height: h,
-                                          padding: EdgeInsets.zero,
-                                          imageAlignment: Alignment.center,
-                                          allowFullscreen: false,
-                                        )
-                                      else
-                                        Center(
-                                          child: Text(
-                                            'Loading…',
-                                            style: TextStyle(
-                                              fontFamily: serif,
-                                              fontStyle: FontStyle.italic,
-                                              fontSize: 12.5,
-                                              color: (_darkMode ? paper : sepia).withValues(alpha: 0.6),
-                                            ),
-                                          ),
-                                        ),
-                                      // Clip start/end brackets pointing down from timeline to sonograph.
-                                      Positioned(
-                                        left: 0,
-                                        right: 0,
-                                        top: timelineY - 4.0,
-                                        height: dropHeight + 4.0,
-                                        child: IgnorePointer(
-                                          child: CustomPaint(
-                                            size: Size(segWidth, dropHeight + 4.0),
-                                            painter: _ClipTimelineBracketPainter(
-                                              dropHeight: dropHeight,
-                                              color: _darkMode ? paper : ink,
-                                            ),
-                                          ),
-                                        ),
+                  return Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (prev != null) _gapDivider(gap),
+                      SizedBox(
+                        width: segWidth,
+                        height: h,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (details) {
+                            hapticTap();
+                            final frac = segWidth > 0 ? (details.localPosition.dx / segWidth) : 0.0;
+                            if (isPlayingThis) {
+                              unawaited(_playOrSeekClip(det, seekFraction: frac));
+                            } else {
+                              unawaited(_playOrSeekClip(det));
+                            }
+                          },
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (decoded != null)
+                                  RepaintBoundary(
+                                    child: CustomPaint(
+                                      painter: _ClipSonographPainter(image: decoded.image),
+                                    ),
+                                  )
+                                else if (_failedKeys.contains(det.key))
+                                  Center(
+                                    child: Text(
+                                      'Clip unavailable',
+                                      style: TextStyle(
+                                        fontFamily: serif,
+                                        fontStyle: FontStyle.italic,
+                                        fontSize: 12.5,
+                                        color: sepia.withValues(alpha: 0.7),
                                       ),
-                                      // Tapping anywhere on the sonograph band starts playback at the beginning of this clip.
-                                      Positioned(
-                                        left: 0,
-                                        right: 0,
-                                        top: timelineY,
-                                        bottom: 0,
-                                        child: GestureDetector(
-                                          behavior: HitTestBehavior.opaque,
-                                          onTap: () {
-                                            hapticTap();
-                                            _jumpReplayScroll(layout.offsets[i]);
-                                            unawaited(_playOrSeekClip(det, seekFraction: 0.0));
-                                          },
-                                          child: const MouseRegion(
-                                            cursor: SystemMouseCursors.click,
-                                            child: SizedBox.expand(),
-                                          ),
-                                        ),
-                                      ),
-                                      // Optional compact species illustration above the species name (<= 96 px).
-                                      if (_showBirdArt && artSize > 0 && widget.artOf?.call(det.sci) != null)
-                                        Positioned(
-                                          left: 8,
-                                          right: 8,
-                                          top: speciesTop - artSize - 4.0,
-                                          height: artSize,
-                                          child: Center(
-                                            child: Tooltip(
-                                              message: 'Open ${det.common}',
-                                              child: GestureDetector(
-                                                behavior: HitTestBehavior.opaque,
-                                                onTap: widget.onOpenSpecies == null
-                                                    ? null
-                                                    : () {
-                                                        hapticTap();
-                                                        widget.onOpenSpecies!(det.sci);
-                                                      },
-                                                child: MouseRegion(
-                                                  cursor: widget.onOpenSpecies != null
-                                                      ? SystemMouseCursors.click
-                                                      : SystemMouseCursors.basic,
-                                                  child: SizedBox(
-                                                    height: artSize,
-                                                    width: artSize,
-                                                    child: PlateImage(
-                                                      art: widget.artOf!(det.sci)!,
-                                                      width: artSize,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      // Species label on the same row as time, clickable to open the bird popup.
-                                      Positioned(
-                                        left: 30,
-                                        right: 30,
-                                        top: speciesTop - 1.0,
-                                        height: 22.0,
-                                        child: Center(
-                                          child: Tooltip(
-                                            message: 'Open ${det.common}',
-                                            child: GestureDetector(
-                                              behavior: HitTestBehavior.opaque,
-                                              onTap: widget.onOpenSpecies == null
-                                                  ? null
-                                                  : () {
-                                                      hapticTap();
-                                                      widget.onOpenSpecies!(det.sci);
-                                                    },
-                                              child: MouseRegion(
-                                                cursor: widget.onOpenSpecies != null
-                                                    ? SystemMouseCursors.click
-                                                    : SystemMouseCursors.basic,
-                                                child: Padding(
-                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                                  child: Text(
-                                                    det.common,
-                                                    textAlign: TextAlign.center,
-                                                    maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontFamily: serif,
-                                                      fontStyle: FontStyle.italic,
-                                                      fontSize: 14.0,
-                                                      color: _darkMode ? paper : ink,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              );
-                              if (segWidth >= 56) {
-                                children.add(
-                                  Positioned(
-                                    key: ValueKey('time:${det.key}'),
-                                    left: clipLeft - 28.0,
-                                    width: 56.0,
-                                    top: speciesTop,
-                                    height: 20.0,
-                                    child: IgnorePointer(
-                                      child: Center(
-                                        child: Text(
-                                          clock(det.at),
-                                          maxLines: 1,
-                                          softWrap: false,
-                                          style: TextStyle(
-                                            fontFamily: serif,
-                                            fontSize: 13.5,
-                                            color: (_darkMode ? paper : ink).withValues(alpha: 0.88),
-                                          ),
-                                        ),
+                                    ),
+                                  )
+                                else
+                                  Center(
+                                    child: Text(
+                                      'Loading…',
+                                      style: TextStyle(
+                                        fontFamily: serif,
+                                        fontStyle: FontStyle.italic,
+                                        fontSize: 12.5,
+                                        color: sepia.withValues(alpha: 0.6),
                                       ),
                                     ),
                                   ),
-                                );
-                              }
-                            }
-                          }
-                          return Stack(children: children);
-                        },
+                                // Live madder playhead sweeping across this clip during playback
+                                // (hidden when capturing a clean branded screenshot).
+                                if (!_capturing && isCurrent && (isPlayingThis || _clipPos > Duration.zero))
+                                  Positioned(
+                                    left: (progress * segWidth).clamp(0.0, math.max(0.0, segWidth - 1.6)),
+                                    top: 0,
+                                    bottom: 0,
+                                    child: IgnorePointer(
+                                      child: Container(width: 1.6, color: madder.withValues(alpha: 0.9)),
+                                    ),
+                                  ),
+                                // Species + time header badge (tap moves playhead & plays) with
+                                // a larger cut-out bird plate directly underneath (tap opens BirdCard).
+                                Positioned(
+                                  left: 8,
+                                  top: 8,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      GestureDetector(
+                                        onTap: () {
+                                          hapticTap();
+                                          unawaited(_playOrSeekClip(det, seekFraction: 0.0));
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: paper.withValues(alpha: 0.92),
+                                            border: Border.all(
+                                              color: isPlayingThis ? madder : rule,
+                                              width: isPlayingThis ? 1.1 : 0.8,
+                                            ),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                isPlayingThis ? Symbols.pause : Symbols.play_arrow,
+                                                size: 14,
+                                                color: isPlayingThis ? madder : ink,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                det.common,
+                                                style: const TextStyle(
+                                                  fontFamily: serif,
+                                                  fontStyle: FontStyle.italic,
+                                                  fontSize: 13,
+                                                  color: ink,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Text(
+                                                clock(det.at),
+                                                style: TextStyle(
+                                                  fontFamily: serif,
+                                                  fontSize: 11.5,
+                                                  color: sepia.withValues(alpha: 0.85),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      if (widget.artOf?.call(det.sci) != null) ...[
+                                        const SizedBox(height: 6),
+                                        Tooltip(
+                                          message: 'Open ${det.common}',
+                                          child: GestureDetector(
+                                            onTap: widget.onOpenSpecies == null
+                                                ? null
+                                                : () {
+                                                    hapticTap();
+                                                    widget.onOpenSpecies!(det.sci);
+                                                  },
+                                            child: MouseRegion(
+                                              cursor: widget.onOpenSpecies != null
+                                                  ? SystemMouseCursors.click
+                                                  : SystemMouseCursors.basic,
+                                              child: SizedBox(
+                                                height: _birdArtSize,
+                                                width: _birdArtSize,
+                                                child: PlateImage(art: widget.artOf!(det.sci)!, width: _birdArtSize),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                ),
+                    ],
+                  );
+                },
+              ),
               ),
             ),
           ),
-          if (!_capturing &&
-              visBandHeight > 0 &&
-              ((_playingClipKey != null && (_clipPlaying || _clipPos > Duration.zero)) ||
-                  _userScrubbing))
-            Positioned(
-              left: playheadX - 0.8,
-              top: timelineY - 4.0,
-              height: math.max(0.0, visBottom - (timelineY - 4.0)),
-              child: IgnorePointer(
-                child: Container(
-                  width: 1.6,
-                  color: (_darkMode ? paper : ink).withValues(alpha: 0.88),
-                ),
-              ),
-            ),
+          _khzLabels(h, minHz, maxHz),
         ],
       );
     });
+  }
+
+  /// Compact divider between consecutive detections — collapses long empty gaps
+  /// into a clean vertical hairline with the elapsed time label (e.g. `4m`).
+  Widget _gapDivider(Duration gap) {
+    final showLabel = gap.inSeconds >= 10;
+    return SizedBox(
+      width: showLabel ? 42 : 10,
+      child: Column(
+        children: [
+          if (showLabel) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              decoration: BoxDecoration(
+                color: paper.withValues(alpha: 0.88),
+                borderRadius: BorderRadius.circular(3),
+              ),
+              child: Text(
+                _formatGap(gap),
+                style: TextStyle(
+                  fontFamily: serif,
+                  fontStyle: FontStyle.italic,
+                  fontSize: 10.5,
+                  color: sepia.withValues(alpha: 0.8),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
+          Expanded(
+            child: Center(
+              child: Container(
+                width: 0.8,
+                color: sepia.withValues(alpha: showLabel ? 0.30 : 0.18),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _transportBtn({
@@ -3687,100 +2113,142 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     required String tooltip,
     required VoidCallback? onTap,
     bool active = false,
-  }) {
-    final iconFg = _fg;
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: active ? iconFg.withValues(alpha: 0.14) : Colors.transparent,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap == null
-              ? null
-              : () {
-                  hapticTap();
-                  onTap();
-                },
-          hoverColor: iconFg.withValues(alpha: 0.10),
-          highlightColor: iconFg.withValues(alpha: 0.16),
-          child: SizedBox(
-            width: 34,
-            height: 34,
-            child: Icon(
-              icon,
-              size: 20,
-              fill: active ? 1.0 : 0.0,
-              color: onTap == null ? iconFg.withValues(alpha: 0.28) : iconFg,
+    BorderRadius? radius,
+  }) =>
+      Tooltip(
+        message: tooltip,
+        child: Material(
+          color: active ? ink : Colors.transparent,
+          borderRadius: radius ?? BorderRadius.zero,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap == null
+                ? null
+                : () {
+                    hapticTap();
+                    onTap();
+                  },
+            hoverColor: ink.withValues(alpha: 0.08),
+            highlightColor: ink.withValues(alpha: 0.12),
+            child: SizedBox(
+              width: 36,
+              height: SourcePill.height,
+              child: Icon(
+                icon,
+                size: 18,
+                color: active
+                    ? paper
+                    : onTap == null
+                        ? ink.withValues(alpha: 0.25)
+                        : ink.withValues(alpha: 0.78),
+              ),
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _buildReplayBottomBar(List<_ReplayClip> clips, {required int totalEligible}) {
+  Widget _buildReplayBottomBar(List<_ReplayClip> clips) {
     if (clips.isEmpty) return const SizedBox.shrink();
     final curIdx = _playingClipKey == null ? -1 : clips.indexWhere((c) => c.key == _playingClipKey);
     final activeDet = curIdx >= 0 ? clips[curIdx] : null;
     final hasPrev = curIdx > 0;
     final hasNext = curIdx < clips.length - 1;
-    final counterFg = _fg;
+    final totalRemote = _isRemote ? _totalEligibleRemoteCalls : 0;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _transportBtn(
-          icon: Symbols.replay,
-          tooltip: 'Restart from beginning',
-          onTap: () => unawaited(_restartReplay(clips)),
+        // Transport pill matching SourcePill style: Restart | Prev | Play | Pause | Next.
+        Container(
+          height: SourcePill.height,
+          decoration: BoxDecoration(
+            color: paper.withValues(alpha: 0.85),
+            border: Border.all(color: ink.withValues(alpha: 0.45)),
+            borderRadius: BorderRadius.circular(SourcePill.height / 2 + 1),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _transportBtn(
+                icon: Symbols.replay,
+                tooltip: 'Restart from beginning',
+                onTap: () => unawaited(_restartReplay(clips)),
+                radius: const BorderRadius.horizontal(left: Radius.circular(SourcePill.height / 2)),
+              ),
+              _transportBtn(
+                icon: Symbols.skip_previous,
+                tooltip: 'Previous detection',
+                onTap: hasPrev ? () => unawaited(_skipReplay(clips, -1)) : null,
+              ),
+              _transportBtn(
+                icon: Symbols.play_arrow,
+                tooltip: 'Play',
+                active: _clipPlaying,
+                onTap: () => unawaited(_resumeOrPlayReplay(clips)),
+              ),
+              _transportBtn(
+                icon: Symbols.pause,
+                tooltip: 'Pause',
+                active: !_clipPlaying && activeDet != null,
+                onTap: _clipPlaying ? () => unawaited(_pauseReplay()) : null,
+              ),
+              _transportBtn(
+                icon: Symbols.skip_next,
+                tooltip: 'Next detection',
+                onTap: hasNext ? () => unawaited(_skipReplay(clips, 1)) : null,
+                radius: const BorderRadius.horizontal(right: Radius.circular(SourcePill.height / 2)),
+              ),
+            ],
+          ),
         ),
-        _transportBtn(
-          icon: Symbols.skip_previous,
-          tooltip: 'Previous detection',
-          onTap: hasPrev ? () => unawaited(_skipReplay(clips, -1)) : null,
-        ),
-        _transportBtn(
-          icon: Symbols.play_arrow,
-          tooltip: 'Play',
-          active: _clipPlaying,
-          onTap: () => unawaited(_resumeOrPlayReplay(clips)),
-        ),
-        _transportBtn(
-          icon: Symbols.pause,
-          tooltip: 'Pause',
-          active: !_clipPlaying && activeDet != null,
-          onTap: _clipPlaying ? () => unawaited(_pauseReplay()) : null,
-        ),
-        _transportBtn(
-          icon: Symbols.skip_next,
-          tooltip: 'Next detection',
-          onTap: hasNext ? () => unawaited(_skipReplay(clips, 1)) : null,
-        ),
-        if (widget.focusClip == null && totalEligible > 0) ...[
-          const SizedBox(width: 6),
+        if (_isRemote && totalRemote > 0) ...[
+          const SizedBox(width: 8),
           Tooltip(
             message: _limitPerSpecies
-                ? 'Limiting to 2x species (highest scores) — tap to show all'
-                : 'Showing all recordings — tap to limit to 2x species',
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () {
-                hapticTap();
-                final nextFilter = !_limitPerSpecies;
-                app.settings.update((x) => x.sonographLimitPerSpecies = nextFilter);
-                _invalidateDerivedLists();
-                _reconcileReplayAfterFilterChange();
-                setState(() {});
-                _showToast(nextFilter ? '2x species: On' : '2x species: Off');
-              },
-              child: SizedBox(
-                width: 34,
-                height: 34,
-                child: Icon(
-                  Symbols.filter_2,
-                  size: 19,
-                  color: _limitPerSpecies ? counterFg : counterFg.withValues(alpha: 0.42),
+                ? '2 calls per species (${clips.length} of $totalRemote) — tap to show all'
+                : 'Showing all $totalRemote calls — tap to filter to 2 per species',
+            child: Material(
+              color: _limitPerSpecies ? ink : paper.withValues(alpha: 0.85),
+              shape: StadiumBorder(side: BorderSide(color: ink.withValues(alpha: 0.45))),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () {
+                  hapticTap();
+                  final nextFilter = !_limitPerSpecies;
+                  setState(() {
+                    _limitPerSpecies = nextFilter;
+                    _invalidateDerivedLists();
+                  });
+                  final nextClips = _replayClips();
+                  if (_playingClipKey != null && !nextClips.any((c) => c.key == _playingClipKey)) {
+                    _resetReplayPlayback();
+                    setState(() {});
+                  }
+                },
+                child: SizedBox(
+                  height: SourcePill.height,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Symbols.filter_list,
+                          size: 15,
+                          color: _limitPerSpecies ? paper : ink.withValues(alpha: 0.8),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _limitPerSpecies ? '2 / sp' : 'All',
+                          style: TextStyle(
+                            fontFamily: caps,
+                            fontSize: 11.5,
+                            letterSpacing: 0.4,
+                            color: _limitPerSpecies ? paper : ink.withValues(alpha: 0.85),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -3793,7 +2261,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
             style: TextStyle(
               fontFamily: serif,
               fontSize: 12,
-              color: counterFg.withValues(alpha: 0.88),
+              color: sepia.withValues(alpha: 0.85),
             ),
           ),
         ],
@@ -3803,236 +2271,181 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
 
   // ---- Shared overlays ------------------------------------------------------
 
-  List<Widget> _scrollingMarkers(
-    double w,
-    double from,
-    double viewRight,
-    int shown, {
-    double topOffset = 64,
-    double minTop = 50,
-  }) {
+  List<Widget> _scrollingMarkers(double w, double from, double viewRight, int shown) {
     final visible = [
       for (final m in _markers)
         if (m.slice >= from - 20 && m.slice <= viewRight + 4) m,
     ];
-    final maxArtH = topOffset - minTop - 4.0;
-    final artSize = maxArtH >= 36.0 ? math.min(_birdArtSize, maxArtH) : 0.0;
     return [
       for (final m in visible)
-        () {
-          final hasArt = _showBirdArt && artSize > 0 && widget.artOf?.call(m.sci) != null;
-          final markerTop = hasArt ? topOffset - artSize - 4.0 : topOffset;
-          return Positioned(
-            left: (((m.slice - from) / shown) * w).clamp(48.0, math.max(48.0, w - 120)).toDouble(),
-            top: markerTop,
-            bottom: 0,
-            child: IgnorePointer(
-              ignoring: widget.onOpenSpecies == null,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  GestureDetector(
-                    onTap: widget.onOpenSpecies == null
-                        ? null
-                        : () {
-                            hapticTap();
-                            widget.onOpenSpecies!(m.sci);
-                          },
-                    child: MouseRegion(
-                      cursor: widget.onOpenSpecies != null
-                          ? SystemMouseCursors.click
-                          : SystemMouseCursors.basic,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (hasArt) ...[
-                            SizedBox(
-                              height: artSize,
-                              width: artSize,
-                              child: PlateImage(art: widget.artOf!(m.sci)!, width: artSize),
-                            ),
-                            const SizedBox(height: 4),
-                          ],
-                          Text(
-                            m.common,
-                            style: TextStyle(
-                              fontFamily: serif,
-                              fontStyle: FontStyle.italic,
-                              fontSize: 12.5,
-                              color: _darkMode ? paper : ink,
-                            ),
+        Positioned(
+          left: (((m.slice - from) / shown) * w).clamp(48.0, math.max(48.0, w - 120)).toDouble(),
+          top: 6,
+          bottom: 0,
+          child: IgnorePointer(
+            ignoring: widget.onOpenSpecies == null,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                GestureDetector(
+                  onTap: widget.onOpenSpecies == null
+                      ? null
+                      : () {
+                          hapticTap();
+                          widget.onOpenSpecies!(m.sci);
+                        },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: paper.withValues(alpha: 0.90),
+                          border: Border.all(color: rule, width: 0.8),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          m.common,
+                          style: const TextStyle(
+                            fontFamily: serif,
+                            fontStyle: FontStyle.italic,
+                            fontSize: 12.5,
+                            color: ink,
                           ),
-                        ],
+                        ),
+                      ),
+                      if (widget.artOf?.call(m.sci) != null) ...[
+                        const SizedBox(height: 4),
+                        SizedBox(
+                          height: _birdArtSize,
+                          width: _birdArtSize,
+                          child: PlateImage(art: widget.artOf!(m.sci)!, width: _birdArtSize),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Container(
+                    width: 0.8,
+                    margin: const EdgeInsets.only(left: 4, top: 2),
+                    color: sepia.withValues(alpha: 0.35),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+
+  Widget _khzLabels(double h, double minHz, double maxHz) => IgnorePointer(
+        child: Stack(
+          children: [
+            for (final khz in const [2, 4, 6, 8, 10])
+              if (khz * 1000.0 >= minHz && khz * 1000.0 <= maxHz)
+                Positioned(
+                  left: 10,
+                  top: (h * (1.0 - (khz * 1000.0 - minHz) / (maxHz - minHz)) - 8)
+                      .clamp(2.0, math.max(2.0, h - 16))
+                      .toDouble(),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: paper.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                    child: Text(
+                      '$khz kHz',
+                      style: TextStyle(
+                        fontFamily: serif,
+                        fontSize: 11,
+                        color: sepia.withValues(alpha: 0.85),
                       ),
                     ),
                   ),
-                  Expanded(
-                    child: Container(
-                      width: 0.8,
-                      margin: const EdgeInsets.only(left: 4, top: 2),
-                      color: (_darkMode ? paper : sepia).withValues(alpha: 0.35),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }(),
-    ];
-  }
+                ),
+          ],
+        ),
+      );
 
   Widget _buildLiveBottomBar(
     List<({String sci, String common, int count, DateTime last})> recent,
     Set<String> liveSpecies,
-    bool running, {
-    bool floating = false,
-  }) {
-    final textColor = floating ? _fg.withValues(alpha: 0.88) : (_darkMode ? paper : sepia).withValues(alpha: 0.85);
-    final label = recent.isEmpty
-        ? Text(
-            running ? 'Listening…' : 'Tap record to start',
-            style: TextStyle(
-              fontFamily: serif,
-              fontStyle: FontStyle.italic,
-              fontSize: 13,
-              color: textColor,
-            ),
-          )
-        : Text(
-            '${recent.length} species',
-            style: TextStyle(
-              fontFamily: caps,
-              fontSize: 12.5,
-              color: floating ? _fg.withValues(alpha: 0.9) : (_darkMode ? paper : sepia).withValues(alpha: 0.9),
-            ),
-          );
-    if (floating) return label;
-    return Align(alignment: Alignment.centerLeft, child: label);
+    bool running,
+  ) {
+    if (recent.isEmpty) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          running ? 'Listening…' : 'Tap record to start',
+          style: TextStyle(
+            fontFamily: serif,
+            fontStyle: FontStyle.italic,
+            fontSize: 13,
+            color: sepia.withValues(alpha: 0.8),
+          ),
+        ),
+      );
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Text(
+        '${recent.length} species',
+        style: TextStyle(
+          fontFamily: caps,
+          fontSize: 12.5,
+          color: sepia.withValues(alpha: 0.85),
+        ),
+      ),
+    );
   }
 }
 
-/// Draws a decoded clip's full HD sonograph image vertically centred
-/// left-to-right at natural FFT proportions without vertical squashing.
+/// Engraved horizontal kHz grid lines.
+class _FrequencyGridPainter extends CustomPainter {
+  const _FrequencyGridPainter({required this.minHz, required this.maxHz});
+
+  final double minHz;
+  final double maxHz;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = const Color(0x16000000)
+      ..strokeWidth = 0.7;
+    for (final khz in const [2, 4, 6, 8, 10]) {
+      final hz = khz * 1000.0;
+      if (hz < minHz || hz > maxHz) continue;
+      final y = size.height * (1.0 - (hz - minHz) / (maxHz - minHz));
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
+    }
+    final edge = Paint()
+      ..color = const Color(0x26000000)
+      ..strokeWidth = 0.75;
+    canvas.drawLine(Offset.zero, Offset(size.width, 0), edge);
+    canvas.drawLine(Offset(0, size.height), Offset(size.width, size.height), edge);
+  }
+
+  @override
+  bool shouldRepaint(_FrequencyGridPainter old) => old.minHz != minHz || old.maxHz != maxHz;
+}
+
+/// Draws a decoded clip's full HD sonograph image in our black-ink-on-paper style.
 class _ClipSonographPainter extends CustomPainter {
-  const _ClipSonographPainter({
-    required this.image,
-    required this.bandTop,
-    required this.bandHeight,
-  });
+  const _ClipSonographPainter({required this.image});
 
   final ui.Image image;
-  final double bandTop;
-  final double bandHeight;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
     final src = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
-    final dst = Rect.fromLTWH(0, bandTop, size.width, bandHeight);
-    canvas.save();
-    canvas.clipRect(Offset.zero & size);
-    canvas.drawImageRect(image, src, dst, Paint()..filterQuality = FilterQuality.medium);
-    canvas.restore();
+    final dst = Rect.fromLTWH(0, 0, size.width, size.height);
+    canvas.drawImageRect(image, src, dst, Paint()..filterQuality = FilterQuality.high);
   }
 
   @override
-  bool shouldRepaint(_ClipSonographPainter old) =>
-      old.image != image || old.bandTop != bandTop || old.bandHeight != bandHeight;
-}
-
-/// Draws start and end clip brackets (`|`) pointing from the horizontal
-/// timeline down to the top edge of the sonograph band.
-class _ClipTimelineBracketPainter extends CustomPainter {
-  const _ClipTimelineBracketPainter({
-    required this.dropHeight,
-    required this.color,
-  });
-
-  final double dropHeight;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 0) return;
-    final p = Paint()
-      ..color = color.withValues(alpha: 0.36)
-      ..strokeWidth = 0.8;
-    const timelineLocalY = 4.0;
-    final bottomY = timelineLocalY + dropHeight;
-    canvas.drawLine(Offset(0.5, 0.0), Offset(0.5, bottomY), p);
-    if (size.width > 16) {
-      final endX = size.width - 0.5;
-      canvas.drawLine(Offset(endX, timelineLocalY), Offset(endX, bottomY), p);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_ClipTimelineBracketPainter old) =>
-      old.dropHeight != dropHeight || old.color != color;
-}
-
-/// Scrolling time-of-history ruler above Live mode bird labels (`Now`, `−5s`, …).
-class _LiveTimelinePainter extends CustomPainter {
-  const _LiveTimelinePainter({
-    required this.y,
-    required this.from,
-    required this.span,
-    required this.color,
-  });
-
-  final double y;
-  final double from;
-  final double span;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || span <= 0) return;
-    final line = Paint()
-      ..color = color.withValues(alpha: 0.24)
-      ..strokeWidth = 0.7;
-    canvas.drawLine(Offset(0, y), Offset(size.width, y), line);
-
-    final minor = Paint()
-      ..color = color.withValues(alpha: 0.22)
-      ..strokeWidth = 0.6;
-    final major = Paint()
-      ..color = color.withValues(alpha: 0.45)
-      ..strokeWidth = 0.8;
-
-    const colsPerSec = 1000 / ScribbleTrace.sonographSliceMs; // 100
-    final viewRight = from + span;
-    final maxSecs = (span / colsPerSec).ceil();
-    for (var sec = 0; sec <= maxSecs; sec++) {
-      final col = viewRight - sec * colsPerSec;
-      final x = ((col - from) / span) * size.width;
-      if (x < 0 || x > size.width) continue;
-      final isMajor = sec % 5 == 0;
-      if (isMajor) {
-        canvas.drawLine(Offset(x, y - 3.0), Offset(x, y + 3.0), major);
-        if (x >= 28 && x <= size.width - 12) {
-          final label = sec == 0 ? 'Now' : '−${sec}s';
-          final tp = TextPainter(
-            text: TextSpan(
-              text: label,
-              style: TextStyle(
-                fontFamily: serif,
-                fontSize: 12.5,
-                color: color.withValues(alpha: 0.80),
-              ),
-            ),
-            textDirection: TextDirection.ltr,
-          )..layout();
-          tp.paint(canvas, Offset(math.min(size.width - tp.width - 6, x + 3), y - tp.height - 2));
-        }
-      } else {
-        canvas.drawLine(Offset(x, y - 1.8), Offset(x, y + 1.5), minor);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_LiveTimelinePainter old) =>
-      old.y != y || old.from != from || old.span != span || old.color != color;
+  bool shouldRepaint(_ClipSonographPainter old) => old.image != image;
 }

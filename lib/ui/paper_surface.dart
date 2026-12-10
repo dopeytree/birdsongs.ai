@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -93,21 +92,6 @@ class PaperSurface extends StatelessWidget {
 /// Works automatically pixel-by-pixel across the entire app without manual
 /// luminance sampling.
 const adaptiveInkSource = Color(0xFFC4C1B2);
-
-/// Computes an export pixelRatio at up to 2× device resolution while capping
-/// the longest exported edge at 3840 px (4K UHD) — returning native
-/// [devicePixelRatio] unchanged when the viewport already reaches 4K+.
-double screenshotPixelRatio(
-  Size logicalSize,
-  double devicePixelRatio, {
-  double maxEdgePx = 3840.0,
-}) {
-  final longest = math.max(logicalSize.width, logicalSize.height);
-  if (longest <= 0) return devicePixelRatio;
-  final nativeEdge = longest * devicePixelRatio;
-  if (nativeEdge >= maxEdgePx) return devicePixelRatio;
-  return math.min(devicePixelRatio * 2.0, maxEdgePx / longest);
-}
 
 class AdaptiveContrast extends SingleChildRenderObjectWidget {
   const AdaptiveContrast({super.key, required super.child, this.enabled = true});

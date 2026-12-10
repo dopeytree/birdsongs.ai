@@ -7,7 +7,6 @@ import 'package:flutter/foundation.dart';
 import '../settings.dart' show Station;
 import '../store/detection_store.dart';
 import 'station_feed.dart';
-import 'station_filter.dart';
 
 /// What the calendar knows of one of a station's days.
 class StationDay {
@@ -106,86 +105,6 @@ class StationArchive extends ChangeNotifier {
     final f = File('${dir.path}/${ymd(d)}/detections.jsonl');
     if (!await f.exists()) return null;
     return callsFromJsonl(await f.readAsString());
-  }
-
-  /// All kept calls across `[from .. to]` (inclusive) when every day in the
-  /// range is saved on disk (past days must also be complete). Returns null if
-  /// any day is missing so callers can fall back to the remote summary API.
-  Future<List<StationCall>?> callsInRange(DateTime from, DateTime to) async {
-    await _ready;
-    final today = _day(DateTime.now());
-    final out = <StationCall>[];
-    for (var d = _day(from); !d.isAfter(_day(to)); d = d.add(const Duration(days: 1))) {
-      final info = days[ymd(d)];
-      if (info == null || !info.saved || (d.isBefore(today) && !info.complete)) {
-        return null;
-      }
-      if (info.calls == 0) continue;
-      final f = File('${dir.path}/${ymd(d)}/detections.jsonl');
-      if (!await f.exists()) return null;
-      out.addAll(callsFromJsonl(await f.readAsString()));
-    }
-    out.sort((a, b) => a.at.compareTo(b.at));
-    return out;
-  }
-
-  /// Saved calls across `[from .. to]` (inclusive) for all complete/saved days
-  /// currently on disk, even if older days are still backfilling.
-  Future<({List<StationCall> calls, int savedDays, int totalDays, bool complete})> callsInRangePartial(
-      DateTime from, DateTime to) async {
-    await _ready;
-    final today = _day(DateTime.now());
-    final out = <StationCall>[];
-    var savedDays = 0;
-    var totalDays = 0;
-    for (var d = _day(from); !d.isAfter(_day(to)); d = d.add(const Duration(days: 1))) {
-      totalDays++;
-      final info = days[ymd(d)];
-      if (info == null || !info.saved || (d.isBefore(today) && !info.complete)) {
-        continue;
-      }
-      if (info.calls == 0) {
-        savedDays++;
-        continue;
-      }
-      final f = File('${dir.path}/${ymd(d)}/detections.jsonl');
-      if (!await f.exists()) continue;
-      savedDays++;
-      out.addAll(callsFromJsonl(await f.readAsString()));
-    }
-    out.sort((a, b) => a.at.compareTo(b.at));
-    return (
-      calls: out,
-      savedDays: savedDays,
-      totalDays: totalDays,
-      complete: totalDays > 0 && savedDays == totalDays,
-    );
-  }
-
-  /// Every complete day's kept calls stored on disk (strictly before [before]
-  /// when given, so callers can combine with live calls fetched for today).
-  Future<({List<StationCall> calls, int savedDays})> allSavedCalls({DateTime? before}) async {
-    await _ready;
-    final cutoff = before == null ? null : _day(before);
-    final entries = days.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
-    final out = <StationCall>[];
-    var savedDays = 0;
-    for (final e in entries) {
-      final info = e.value;
-      if (!info.saved || !info.complete) continue;
-      final parsed = DateTime.tryParse(e.key);
-      if (cutoff != null && parsed != null && !_day(parsed).isBefore(cutoff)) continue;
-      if (info.calls == 0) {
-        savedDays++;
-        continue;
-      }
-      final f = File('${dir.path}/${e.key}/detections.jsonl');
-      if (!await f.exists()) continue;
-      savedDays++;
-      out.addAll(callsFromJsonl(await f.readAsString()));
-    }
-    out.sort((a, b) => a.at.compareTo(b.at));
-    return (calls: out, savedDays: savedDays);
   }
 
   Future<void> _open() async {
@@ -441,10 +360,6 @@ Map<String, dynamic> stationCallJson(Station st, StationCall c) => {
       if (c.spectrogramUrl != null) 'spectrogramUrl': c.spectrogramUrl,
       if (c.clip != null) 'clipStart': c.clip!.$1,
       if (c.clip != null) 'clipEnd': c.clip!.$2,
-      if (c.sourceId != null && c.sourceId!.isNotEmpty) 'sourceId': c.sourceId,
-      if (c.sourceName != null && c.sourceName!.isNotEmpty) 'sourceName': c.sourceName,
-      if (c.modelType != null && c.modelType!.isNotEmpty) 'modelType': c.modelType,
-      if (c.speciesClass != null && c.speciesClass!.isNotEmpty) 'speciesClass': c.speciesClass,
     };
 
 /// Parses every valid [StationCall] from a day's detections.jsonl, oldest first.
@@ -493,52 +408,16 @@ StationCall? stationCallFromJson(Map<dynamic, dynamic> j) {
     spectrogramUrl: j['spectrogramUrl'] as String?,
     clip: cs != null && ce != null && ce > cs ? (cs, ce) : null,
     daysKnown: ((j['daysSinceFirstSeen'] ?? 0) as num).toInt(),
-    sourceId: j['sourceId'] as String?,
-    sourceName: j['sourceName'] as String?,
-    modelType: j['modelType'] as String?,
-    speciesClass: j['speciesClass'] as String?,
   );
 }
 
 /// [calls] counted into species, most heard first.
-///
-/// When [filter] is provided, cross-source and multi-model duplicates are
-/// merged and [StationSpecies.displayWeight] is populated according to [filter].
-List<StationSpecies> speciesOfCalls(List<StationCall> calls, {StationFilterConfig? filter}) {
-  final rawBySci = <String, int>{};
+List<StationSpecies> speciesOfCalls(List<StationCall> calls) {
+  final by = <String, ({String common, int count, DateTime? first, DateTime? last, double max, double sum, int known, List<int> hours})>{};
   for (final c in calls) {
-    rawBySci[c.sci] = (rawBySci[c.sci] ?? 0) + 1;
-  }
-
-  final dedup = filter == null
-      ? null
-      : deduplicateStationCalls(
-          calls,
-          crossSource: filter.dedupSources,
-          crossSourceWindowSeconds: filter.dedupWindowSeconds,
-          multiModelWindowSeconds: filter.multiModelWindowSeconds,
-        );
-  final effective = dedup?.calls ?? calls;
-
-  final by = <String, ({
-    String common,
-    int count,
-    DateTime? first,
-    DateTime? last,
-    double max,
-    double sum,
-    int known,
-    List<int> hours,
-    List<DateTime> times,
-    String? modelType,
-    String? speciesClass,
-  })>{};
-  for (final c in effective) {
     final had = by[c.sci];
     final hours = had?.hours ?? List.filled(24, 0);
     hours[c.at.hour]++;
-    final times = had?.times ?? <DateTime>[];
-    times.add(c.at);
     by[c.sci] = (
       common: had?.common ?? c.common,
       count: (had?.count ?? 0) + 1,
@@ -548,43 +427,21 @@ List<StationSpecies> speciesOfCalls(List<StationCall> calls, {StationFilterConfi
       sum: (had?.sum ?? 0) + c.confidence,
       known: c.daysKnown > (had?.known ?? 0) ? c.daysKnown : (had?.known ?? 0),
       hours: hours,
-      times: times,
-      modelType: had?.modelType ?? c.modelType,
-      speciesClass: had?.speciesClass ?? c.speciesClass,
     );
   }
-  final out = <StationSpecies>[
+  final out = [
     for (final e in by.entries)
-      () {
-        final v = e.value;
-        final bat = isBatSpecies(
-          e.key,
-          common: v.common,
-          modelType: v.modelType,
-          classification: v.speciesClass,
-        );
-        final sources = dedup?.sourcesBySci[e.key]?.toList()?..sort();
-        return StationSpecies(
-          sci: e.key,
-          common: v.common,
-          count: v.count,
-          rawCount: rawBySci[e.key] ?? v.count,
-          activeMinutes: activeMinutesOf(v.times),
-          visits: countBouts(v.times),
-          isBat: bat,
-          sources: sources ?? const [],
-          first: v.first,
-          last: v.last,
-          maxConf: v.max,
-          avgConf: v.count == 0 ? 0 : v.sum / v.count,
-          daysKnown: v.known,
-          hourly: v.hours,
-        );
-      }(),
-  ];
-  if (filter != null) {
-    return applyStationWeights(out, filter);
-  }
-  out.sort((a, b) => b.count.compareTo(a.count));
+      StationSpecies(
+        sci: e.key,
+        common: e.value.common,
+        count: e.value.count,
+        first: e.value.first,
+        last: e.value.last,
+        maxConf: e.value.max,
+        avgConf: e.value.count == 0 ? 0 : e.value.sum / e.value.count,
+        daysKnown: e.value.known,
+        hourly: e.value.hours,
+      ),
+  ]..sort((a, b) => b.count.compareTo(a.count));
   return out;
 }

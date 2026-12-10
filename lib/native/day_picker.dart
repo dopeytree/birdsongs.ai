@@ -289,11 +289,9 @@ class DayPicker extends StatefulWidget {
 }
 
 class _DayPickerState extends State<DayPicker> {
-  bool _watchOnly = false;
-
   List<Session> get _sessions => [
         for (final x in widget.store.sessions)
-          if ((x.live || widget.speciesIn(x) > 0) && (!_watchOnly || x.isBirdWatch)) x,
+          if (x.live || widget.speciesIn(x) > 0) x,
       ];
   Set<DateTime> get _days => {for (final x in _sessions) _day(x.start)};
   late DateTime _picked = _sessions.isEmpty
@@ -398,92 +396,13 @@ class _DayPickerState extends State<DayPicker> {
   @override
   Widget build(BuildContext context) {
     const small = TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 14.5, color: sepia);
-    final filterPill = Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        height: 28,
-        decoration: BoxDecoration(
-          color: paper,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: rule.withValues(alpha: 0.75)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            InkWell(
-              onTap: () {
-                hapticTap();
-                if (_watchOnly) setState(() => _watchOnly = false);
-              },
-              child: Container(
-                height: 28,
-                padding: const EdgeInsets.symmetric(horizontal: 11),
-                color: !_watchOnly ? ink : Colors.transparent,
-                alignment: Alignment.center,
-                child: Text(
-                  'All',
-                  style: TextStyle(fontFamily: caps, fontSize: 12, color: !_watchOnly ? paper : ink),
-                ),
-              ),
-            ),
-            InkWell(
-              onTap: () {
-                hapticTap();
-                if (!_watchOnly) {
-                  setState(() {
-                    _watchOnly = true;
-                    final s = _sessions;
-                    if (s.isNotEmpty && !s.any((x) => sameDay(x.start, _picked))) {
-                      _picked = _day(s.last.start);
-                      _month = DateTime(_picked.year, _picked.month);
-                    }
-                  });
-                }
-              },
-              child: Container(
-                height: 28,
-                padding: const EdgeInsets.symmetric(horizontal: 11),
-                color: _watchOnly ? ink : Colors.transparent,
-                alignment: Alignment.center,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Symbols.self_improvement, size: 15, color: _watchOnly ? paper : ink),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Hour',
-                      style: TextStyle(fontFamily: caps, fontSize: 12, color: _watchOnly ? paper : ink),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
     if (_days.isEmpty) {
       return _calendarFrame(
         context: context,
         title: 'Sessions',
-        body: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (_watchOnly) ...[
-              filterPill,
-              const SizedBox(height: 12),
-            ],
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 36),
-              child: Text(
-                _watchOnly ? 'No Hour sessions yet.' : 'Nothing recorded yet.',
-                textAlign: TextAlign.center,
-                style: small,
-              ),
-            ),
-          ],
+        body: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 36),
+          child: Text('Nothing recorded yet.', textAlign: TextAlign.center, style: small),
         ),
       );
     }
@@ -546,30 +465,20 @@ class _DayPickerState extends State<DayPicker> {
       context: context,
       title: 'Sessions',
       body: wide
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                filterPill,
-                const SizedBox(height: 10),
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(width: 280, child: cal),
-                      const VerticalDivider(width: 24, color: rule),
-                      Expanded(child: SizedBox(height: 290, child: list)),
-                    ],
-                  ),
-                ),
-              ],
+          ? IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(width: 280, child: cal),
+                  const VerticalDivider(width: 24, color: rule),
+                  Expanded(child: SizedBox(height: 290, child: list)),
+                ],
+              ),
             )
           : Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                filterPill,
-                const SizedBox(height: 8),
                 cal,
                 const Divider(height: 16, color: rule),
                 Flexible(child: list),
@@ -606,38 +515,12 @@ class _DayPickerState extends State<DayPicker> {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             SizedBox(
-              width: 44,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Symbols.mic, size: 13.5, weight: 500, color: on ? madder : ink),
-                  const SizedBox(width: 2),
-                  Text(
-                    '${i + 1}',
-                    style: TextStyle(fontFamily: caps, fontSize: 13.5, color: on ? madder : sepia),
-                  ),
-                ],
-              ),
+              width: 36,
+              child: Text('#${i + 1}',
+                  style: TextStyle(fontFamily: caps, fontSize: 13.5, color: on ? madder : sepia)),
             ),
             Expanded(
-              child: Row(
-                children: [
-                  if (x.isBirdWatch) ...[
-                    Tooltip(
-                      message: 'Hour',
-                      child: Icon(Symbols.self_improvement, size: 16, color: on ? madder : ink),
-                    ),
-                    const SizedBox(width: 5),
-                  ],
-                  Flexible(
-                    child: Text(
-                      when,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontFamily: serif, fontSize: 15.5, color: on ? madder : ink),
-                    ),
-                  ),
-                ],
-              ),
+              child: Text(when, style: TextStyle(fontFamily: serif, fontSize: 15.5, color: on ? madder : ink)),
             ),
             Text(n == 1 ? '1 sp.' : '$n sp.',
                 style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 14, color: sepia)),

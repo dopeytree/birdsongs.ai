@@ -1,8 +1,5 @@
 // Dates and places in plain words, without a locale package.
 
-import 'package:flutter/widgets.dart' show IconData;
-import 'package:material_symbols_icons/symbols.dart';
-
 const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -64,18 +61,4 @@ String weatherWords(Map<String, dynamic>? w) {
           .replaceAll('clearsky', 'clear')
           .replaceAll('andthunder', ' and thunder');
   return [if (t != null) '$t°C', if (sky != null && sky.isNotEmpty) sky].join(', ');
-}
-
-/// A picture for MET Norway's weather symbol ("partlycloudy_day",
-/// "lightrainshowers_night", ...), from Google's Material Symbols pack.
-IconData weatherIcon(String symbol) {
-  final s = symbol.toLowerCase(), night = s.endsWith('_night');
-  if (s.contains('thunder')) return Symbols.thunderstorm;
-  if (s.contains('snow') || s.contains('sleet')) return Symbols.ac_unit;
-  if (s.contains('rain')) return Symbols.water_drop;
-  if (s.startsWith('fog')) return Symbols.foggy;
-  if (s.startsWith('cloudy')) return Symbols.cloud;
-  if (s.startsWith('partlycloudy')) return Symbols.partly_cloudy_day;
-  // clear sky, fair
-  return night ? Symbols.nights_stay : Symbols.wb_sunny;
 }

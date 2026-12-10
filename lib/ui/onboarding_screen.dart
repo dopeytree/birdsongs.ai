@@ -1,11 +1,9 @@
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:record/record.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../app_state.dart';
 import '../engine/model_catalog.dart';
@@ -30,11 +28,13 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
+/// The models offered on first launch; the rest are under Models.
+const _starterIds = ['bnl-v3-10k', 'plus-v3-uk'];
+
 class _OnboardingScreenState extends State<OnboardingScreen> {
   int _step = 0;
   AppMode _mode = AppMode.listen;
-  late final List<String> _starterIds;
-  String _model = 'bnl-v3-10k';
+  String _model = _starterIds.first;
   bool _coreMl = Platform.isIOS || Platform.isMacOS;
   bool? _micAllowed;
   bool? _locAllowed;
@@ -45,25 +45,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Settings get s => app.settings;
   bool get _apple => Platform.isIOS || Platform.isMacOS;
 
-  bool _isUkUser() {
-    final country = PlatformDispatcher.instance.locale.countryCode?.toUpperCase();
-    if (country == 'GB') return true;
-    if (Platform.localeName.toUpperCase().endsWith('_GB')) return true;
-    final lat = s.latitude;
-    final lon = s.longitude;
-    if (lat != null && lon != null && (lat != 0 || lon != 0)) {
-      return lat >= 49.8 && lat <= 60.9 && lon >= -8.7 && lon <= 1.8;
-    }
-    return false;
-  }
-
   @override
   void initState() {
     super.initState();
-    _starterIds = _isUkUser()
-        ? const ['plus-v3-uk', 'bnl-v3-10k']
-        : const ['bnl-v3-10k', 'plus-v3-uk'];
-    _model = _starterIds.first;
     _mode = s.mode;
     _coreMl = _apple;
     _url = TextEditingController(text: s.birdnetUrl);
@@ -346,31 +330,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const Text(
           'You can switch between local and remote at any time from the top bar.',
           style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13.5, color: sepia),
-        ),
-        const SizedBox(height: 6),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            style: TextButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            onPressed: () => launchUrl(
-              Uri.parse('https://birdsongs.ai/privacy'),
-              mode: LaunchMode.externalApplication,
-            ),
-            child: const Text(
-              'Privacy policy',
-              style: TextStyle(
-                fontFamily: serif,
-                fontSize: 13.5,
-                color: sepia,
-                decoration: TextDecoration.underline,
-                decorationColor: sepia,
-              ),
-            ),
-          ),
         ),
       ],
     );

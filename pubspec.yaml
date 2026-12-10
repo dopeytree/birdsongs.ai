@@ -54,9 +54,6 @@ flutter:
     - assets/fonts/
     - assets/app/
     - assets/places/
-    - assets/icons/species/
-    - assets/data/
-    - assets/plates/bats/
 
   # The plate's typeface, so the app's own screens match it.
   # IM Fell English by Igino Marini, SIL Open Font Licence.

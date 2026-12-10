@@ -5,10 +5,8 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../engine/taxonomy_canonicalizer.dart';
 import '../store/codex_curation.dart';
 import 'cutout.dart';
 
@@ -110,9 +108,6 @@ class PlateLibrary {
   /// the choice) or remote choices are merged from iCloud.
   static final ValueNotifier<int> choicesChanged = ValueNotifier<int>(0);
 
-  static const bundledBatAuthor = 'Dr. Rose Pipistrelle';
-  static const bundledBatCredit = 'Dr. Rose Pipistrelle. Bat cut-out for birdsongs.ai.';
-
   static const _art = 'https://raw.githubusercontent.com/arnegiacomo/fugleramme/main/assets';
   static const _commons = 'https://commons.wikimedia.org';
   static const _artists = {
@@ -136,8 +131,6 @@ class PlateLibrary {
   final Map<String, Future<PlateArt?>> _asked = {};
   final Map<String, Future<File>> _fetching = {};
   Timer? _foundSaveTimer;
-  Future<void>? _bundledBatsLoad;
-  final Map<String, List<String>> _bundledBats = {}; // slug (genus-species) -> asset paths, primary first
   Future<void>? _manifestLoad;
   final Map<String, List<String>> _cutouts = {}; // slug -> manifest keys, best first
   final Map<String, String> _cutoutSource = {}; // manifest key -> artist key
@@ -258,7 +251,7 @@ class PlateLibrary {
   static String? resolveCutoutSlug(String sci, Set<String> availableSlugs, Map<String, dynamic> aliases) {
     final direct = _slug(sci);
     if (availableSlugs.contains(direct)) return direct;
-    final syn = TaxonomyCanonicalizer.fuglerammeSlug(sci) ?? v3FugSynonyms[sci];
+    final syn = v3FugSynonyms[sci];
     if (syn != null && availableSlugs.contains(syn)) return syn;
     final aliased = aliases[sci];
     if (aliased is String) {
@@ -301,25 +294,6 @@ class PlateLibrary {
     }
   }
 
-  List<String> _bundledBatPathsFor(String sci) {
-    final direct = _bundledBats[_slug(sci)];
-    if (direct != null && direct.isNotEmpty) return direct;
-    final syn = v3FugSynonyms[sci];
-    if (syn != null) {
-      final bySyn = _bundledBats[syn];
-      if (bySyn != null && bySyn.isNotEmpty) return bySyn;
-    }
-    final aliased = _alias[sci];
-    if (aliased is String) {
-      final byAlias = _bundledBats[_slug(aliased)];
-      if (byAlias != null && byAlias.isNotEmpty) return byAlias;
-    }
-    return const [];
-  }
-
-  /// Whether [sci] has a bundled transparent bat cut-out under `assets/plates/bats/`.
-  bool hasBundledBat(String sci) => _bundledBatPathsFor(sci).isNotEmpty;
-
   List<String> _cutoutKeysFor(String sci) {
     final direct = _cutouts[_slug(sci)];
     if (direct != null && direct.isNotEmpty) return direct;
@@ -346,17 +320,6 @@ class PlateLibrary {
     if ((curation?.of(sci)?.customImageUrls ?? const []).isNotEmpty) return true;
     final key = '${parts ? 'p.' : ''}$sci';
     return _found.containsKey(key);
-  }
-
-  List<PlateCandidate> _bundledBatCandidates(String sci) {
-    final out = <PlateCandidate>[
-      for (final path in _bundledBatPathsFor(sci))
-        PlateCandidate('asset:$path', ready: true, credit: bundledBatCredit),
-    ];
-    if (curation != null) {
-      out.removeWhere((c) => curation!.isImageRejected(sci, c.url));
-    }
-    return out;
   }
 
   List<PlateCandidate> _instantCandidates(String sci) {
@@ -519,23 +482,12 @@ class PlateLibrary {
         debugPrint('preferred plate $sci ($prefUrl): $e');
       }
     }
-    // 1. Bundled transparent bat cut-outs take top priority over server/Fugleramme/Commons.
-    await (_bundledBatsLoad ??= _loadBundledBats());
-    for (final cand in _bundledBatCandidates(sci)) {
-      try {
-        final art = await load(cand, style);
-        _logDiag(sci, 'bundled_bat', cand.url);
-        return art;
-      } catch (e) {
-        debugPrint('bundled bat plate $sci (${cand.url}): $e');
-      }
-    }
-    // 2. Optional self-hosted Unraid / LAN Codex server (instant local cache).
+    // 1. Optional self-hosted Unraid / LAN Codex server first (instant local cache).
     if (_codexServerUrl.isNotEmpty) {
       final fromServer = await _tryCodexServer(sci, style);
       if (fromServer != null) return fromServer;
     }
-    // 3. Fast path: use curated custom URLs or ready-made Fugleramme cut-outs
+    // 2. Fast path: use curated custom URLs or ready-made Fugleramme cut-outs
     // immediately without hitting Wikimedia Commons API at all. Try each
     // candidate in order so a failing custom URL falls back to Fugleramme.
     await (_manifestLoad ??= _loadManifest());
@@ -606,19 +558,15 @@ class PlateLibrary {
   }
 
   /// Every plate on offer for a species, best first: user custom URLs, then
-  /// bundled bat cut-outs, then Fugleramme cut-outs, then up to twelve from
-  /// Commons — filtering out any URL flagged as wrong in [curation].
+  /// Fugleramme cut-outs, then up to twelve from Commons — filtering out any
+  /// URL flagged as wrong in [curation].
   Future<List<PlateCandidate>> candidates(String sci, String common) async {
-    await Future.wait([
-      _bundledBatsLoad ??= _loadBundledBats(),
-      _manifestLoad ??= _loadManifest(),
-    ]);
+    await (_manifestLoad ??= _loadManifest());
     final keys = _cutoutKeysFor(sci);
     final customUrls = curation?.of(sci)?.customImageUrls ?? const <String>[];
     final out = <PlateCandidate>[
       for (final u in customUrls)
         PlateCandidate(u, ready: false, credit: 'Curated custom illustration.'),
-      ..._bundledBatCandidates(sci),
       for (final key in keys)
         PlateCandidate(
           '$_art/artwork/classic/$key',
@@ -770,45 +718,11 @@ class PlateLibrary {
 
   static String _slug(String name) => name.trim().toLowerCase().replaceAll(' ', '-');
 
-  /// Indexes bundled bat cut-out assets named `<common>_(<genus_species>).png`
-  /// (plus optional `-2`/`-3` variants), sorting the primary plate first.
-  @visibleForTesting
-  static Map<String, List<String>> indexBundledBatAssets(Iterable<String> assetPaths) {
-    final re = RegExp(r'\(([a-z]+[_-][a-z]+)\)(?:-(\d+))?\.png$', caseSensitive: false);
-    final out = <String, List<String>>{};
-    for (final raw in assetPaths) {
-      if (!raw.startsWith('assets/plates/bats/') || !raw.toLowerCase().endsWith('.png')) continue;
-      final decoded = Uri.decodeFull(raw);
-      final m = re.firstMatch(decoded);
-      if (m == null) continue;
-      final slug = m.group(1)!.toLowerCase().replaceAll('_', '-');
-      (out[slug] ??= []).add(raw);
-    }
-    for (final list in out.values) {
-      list.sort((a, b) => a.length != b.length ? a.length - b.length : a.compareTo(b));
-    }
-    return out;
-  }
+  /// Loads the Fugleramme cut-out manifest & alias map once (cached 7 days on disk).
+  Future<void> ensureManifest() => _manifestLoad ??= _loadManifest();
 
-  Future<void> _loadBundledBats() async {
-    try {
-      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
-      _bundledBats
-        ..clear()
-        ..addAll(indexBundledBatAssets(manifest.listAssets()));
-    } catch (e) {
-      debugPrint('bundled bats: $e');
-    }
-  }
-
-  /// Loads bundled bat plates and the Fugleramme cut-out manifest & alias map once.
-  Future<void> ensureManifest() => Future.wait([
-        _bundledBatsLoad ??= _loadBundledBats(),
-        _manifestLoad ??= _loadManifest(),
-      ]);
-
-  /// Whether [sci] has a ready-made vintage cut-out in bundled bats or the loaded manifest.
-  bool hasCutout(String sci) => hasBundledBat(sci) || _cutoutKeysFor(sci).isNotEmpty;
+  /// Whether [sci] has a ready-made vintage cut-out in the loaded manifest.
+  bool hasCutout(String sci) => _cutoutKeysFor(sci).isNotEmpty;
 
   /// Number of species with ready-made vintage cut-outs in the loaded manifest.
   int get cutoutCount => _cutouts.length;
@@ -950,9 +864,7 @@ class PlateLibrary {
     final kind = plateKind(t);
     if (kind.isNotEmpty && !parts) return -1;
     var s = 0.0;
-    if (has(r'dr\.?\s*rose\s*pipistrelle|rose\s*pipistrelle')) {
-      s += 200; // bundled/curated bat artworks weighted above all other plates
-    } else if (has(r'albin|selby|frivald|bewick|edwards|donovan|lewin|martinet|natural history of birds|nederlandsche vogelen')) {
+    if (has(r'albin|selby|frivald|bewick|edwards|donovan|lewin|martinet|natural history of birds|nederlandsche vogelen')) {
       s += 100; // figures on plain paper
     } else if (has('buffon')) {
       s += has('oiseaux|birds') ? 100 : 55; // he ran to mammals too, on busier pages
@@ -1024,15 +936,8 @@ class PlateLibrary {
     return _fetching[url] ??= () async {
       try {
         if (await file.exists() && await file.length() > 0) return file;
-        final Uint8List bytes;
-        if (url.startsWith('asset:')) {
-          final data = await rootBundle.load(url.substring(6));
-          bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
-        } else {
-          bytes = await _bytes(url);
-        }
         final part = File('${file.path}.part');
-        await part.writeAsBytes(bytes, flush: true);
+        await part.writeAsBytes(await _bytes(url), flush: true);
         return await part.rename(file.path);
       } finally {
         _fetching.remove(url);

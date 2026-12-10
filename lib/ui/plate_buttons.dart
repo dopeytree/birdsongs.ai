@@ -1,10 +1,9 @@
-import 'dart:async' show Timer;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
-import '../main.dart' show caps, heartRed, ink, madder, paper, sepia, serif;
+import '../main.dart' show caps, ink, madder, paper, sepia, serif;
 import 'paper_surface.dart';
 
 // Controls and menus for the plate (native/native_plate.dart).
@@ -116,7 +115,7 @@ Future<T?> showModernMenu<T>({
                             ),
                             if (item.selected) ...[
                               const SizedBox(width: 8),
-                              const Icon(Symbols.check, size: 16, color: ink),
+                              const Icon(Symbols.check, size: 16, color: madder),
                             ],
                           ],
                         ),
@@ -163,18 +162,11 @@ Future<T?> showModernMenu<T>({
 /// A slim paper notification strip along the top of the screen, matching the
 /// model update banner's look and placement.
 class PlateNote extends StatelessWidget {
-  const PlateNote({
-    super.key,
-    required this.text,
-    this.action,
-    this.onAction,
-    this.alignment = Alignment.topCenter,
-  });
+  const PlateNote({super.key, required this.text, this.action, this.onAction});
 
   final String text;
   final String? action;
   final VoidCallback? onAction;
-  final Alignment alignment;
 
   @override
   Widget build(BuildContext context) {
@@ -189,13 +181,11 @@ class PlateNote extends StatelessWidget {
       ),
     );
     return Align(
-      alignment: alignment,
+      alignment: Alignment.topCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 600),
         child: Padding(
-          padding: alignment == Alignment.topCenter
-              ? const EdgeInsets.fromLTRB(12, 6, 12, 0)
-              : const EdgeInsets.symmetric(horizontal: 16),
+          padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
           child: PaperSurface(
             borderRadius: 14,
             padding: EdgeInsets.fromLTRB(14, 6, action == null ? 14 : 6, 6),
@@ -222,98 +212,6 @@ class PlateNote extends StatelessWidget {
                       ),
                     ],
                   ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Displays a centred translucent [PlateNote] over a subtly faded backdrop on
-/// the root overlay (matching Home, Field Notes, and Finds notifications),
-/// then fades away automatically.
-void showPlateNoteOverlay(
-  BuildContext context,
-  String text, {
-  Duration duration = const Duration(seconds: 2),
-}) {
-  final overlay = Overlay.maybeOf(context, rootOverlay: true);
-  if (overlay == null) return;
-  late final OverlayEntry entry;
-  var removed = false;
-  void remove() {
-    if (removed) return;
-    removed = true;
-    entry.remove();
-  }
-
-  entry = OverlayEntry(
-    builder: (_) => _PlateNoteOverlay(text: text, duration: duration, onDone: remove),
-  );
-  overlay.insert(entry);
-}
-
-class _PlateNoteOverlay extends StatefulWidget {
-  const _PlateNoteOverlay({
-    required this.text,
-    required this.duration,
-    required this.onDone,
-  });
-
-  final String text;
-  final Duration duration;
-  final VoidCallback onDone;
-
-  @override
-  State<_PlateNoteOverlay> createState() => _PlateNoteOverlayState();
-}
-
-class _PlateNoteOverlayState extends State<_PlateNoteOverlay> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 250),
-  );
-  Timer? _timer;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl.forward();
-    _timer = Timer(widget.duration, () {
-      if (!mounted) return;
-      _ctrl.reverse().whenComplete(() {
-        if (mounted) widget.onDone();
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Positioned.fill(
-      child: IgnorePointer(
-        child: FadeTransition(
-          opacity: _ctrl,
-          child: Material(
-            type: MaterialType.transparency,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const ColoredBox(color: Color(0x3D2A241C)),
-                Center(
-                  child: PlateNote(
-                    alignment: Alignment.center,
-                    text: widget.text,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),
@@ -427,6 +325,8 @@ class _RecordButtonState extends State<RecordButton> with SingleTickerProviderSt
   late final AnimationController _pulse =
       AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
 
+  static const _recRed = Color(0xFFC82820);
+
   @override
   void initState() {
     super.initState();
@@ -478,7 +378,7 @@ class _RecordButtonState extends State<RecordButton> with SingleTickerProviderSt
                                 Symbols.stop,
                                 fill: 1.0,
                                 size: 20,
-                                color: heartRed,
+                                color: _recRed,
                               ),
                             ),
                           );
@@ -488,43 +388,10 @@ class _RecordButtonState extends State<RecordButton> with SingleTickerProviderSt
                         Symbols.fiber_manual_record,
                         fill: 1.0,
                         size: 17,
-                        color: heartRed,
+                        color: _recRed,
                       ),
               ),
       ),
-    );
-  }
-}
-
-/// Reusable top-right close (`✕`) control for full-screen / alternate pages
-/// (No pecking order, Most recent / Most heard, Map, and future pages) that
-/// returns directly to the active mode's main view.
-class PageCloseButton extends StatelessWidget {
-  const PageCloseButton({
-    super.key,
-    required this.onClose,
-    this.adaptiveContrast = false,
-    this.tooltip = 'Back to main view',
-  });
-
-  final VoidCallback onClose;
-  final bool adaptiveContrast;
-  final String tooltip;
-
-  @override
-  Widget build(BuildContext context) {
-    final glyph = Icon(Symbols.close, color: adaptiveContrast ? adaptiveInkSource : ink);
-    return IconButton(
-      constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-      padding: EdgeInsets.zero,
-      iconSize: 22,
-      tooltip: tooltip,
-      icon: adaptiveContrast ? AdaptiveContrast(child: glyph) : glyph,
-      color: ink,
-      onPressed: () {
-        hapticTap();
-        onClose();
-      },
     );
   }
 }
