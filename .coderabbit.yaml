@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-GB
+reviews:
+  profile: chill
+  path_filters:
+    - "!assets/**"
+    - "!docs/**"
+    - "!pubspec.lock"
+    - "!.claude/**"
+    - "!.opencode/**"
+    - "!_agents/**"
+    - "!.egmignore"

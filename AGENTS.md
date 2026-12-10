@@ -18,6 +18,11 @@ Multiple AI chats (Antigravity, Claude Code, OpenCode, VS Code) may work on this
 - Clean up merged worktrees with `git worktree remove ../birdsongs-<branch>`.
 - Never commit `.agents/`, `.harness/`, secrets, `.env`, signing files, `build-log.txt`, or user data.
 
+## Pull Requests & CodeRabbit
+
+- **Never auto-merge PRs:** Always leave PRs open for Ed and CodeRabbit to review first; only merge after explicit approval.
+- **Keep PRs ≤ 90 reviewable files:** CodeRabbit's free-tier cap is 100 files — split larger branches into smaller stacked PRs before opening, and keep non-code assets/docs/locks excluded in `.coderabbit.yaml`.
+
 ## EGM (Elephant-Goldfish Model)
 
 EGM artifact directory: .dev/docs
