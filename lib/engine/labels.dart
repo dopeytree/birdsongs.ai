@@ -2,7 +2,7 @@ import 'dart:convert';
 
 /// One class a model can output.
 class SpeciesLabel {
-  const SpeciesLabel(this.sci, this.common, {this.animal = true});
+  const SpeciesLabel(this.sci, this.common, {this.animal = true, this.taxonClass = ''});
 
   final String sci;
   final String common;
@@ -10,8 +10,79 @@ class SpeciesLabel {
   /// False for sound classes such as "Engine" or "Human vocal".
   final bool animal;
 
+  /// Normalized taxonomic class (`'aves'`, `'mammalia'`, `'amphibia'`, `'insecta'`, or `''`).
+  final String taxonClass;
+
   SpeciesLabel withCommon(String name) =>
-      SpeciesLabel(sci, name, animal: animal);
+      SpeciesLabel(sci, name, animal: animal, taxonClass: taxonClass);
+}
+
+final Map<String, String> _knownTaxonClasses = {};
+
+/// Normalizes a raw class / taxon_group cell to `'mammalia'`, `'amphibia'`,
+/// `'insecta'`, `'aves'`, or `''`.
+String normalizeTaxonClass(String raw) {
+  final c = raw.trim().toLowerCase();
+  if (c.isEmpty) return '';
+  if (c.contains('mammal')) return 'mammalia';
+  if (c.contains('amphib')) return 'amphibia';
+  if (c.contains('insect')) return 'insecta';
+  if (c.contains('aves') || c.contains('bird')) return 'aves';
+  return '';
+}
+
+const _mammalGenera = <String>{
+  'Felis', 'Canis', 'Vulpes', 'Cervus', 'Capreolus', 'Dama', 'Muntiacus',
+  'Sciurus', 'Meles', 'Lutra', 'Mustela', 'Martes', 'Erinaceus', 'Lepus',
+  'Oryctolagus', 'Ovis', 'Bos', 'Equus', 'Sus', 'Rattus', 'Mus',
+  'Pipistrellus', 'Nyctalus', 'Myotis', 'Plecotus', 'Eptesicus', 'Rhinolophus',
+  'Phoca', 'Halichoerus', 'Tursiops', 'Delphinus',
+};
+
+const _amphibianGenera = <String>{
+  'Rana', 'Pelophylax', 'Bufo', 'Epidalea', 'Hyla', 'Lissotriton', 'Triturus',
+  'Salamandra', 'Alytes', 'Bombina', 'Xenopus', 'Lithobates', 'Pseudacris',
+  'Anaxyrus',
+};
+
+const _insectGenera = <String>{
+  'Gryllus', 'Acheta', 'Tettigonia', 'Chorthippus', 'Omocestus', 'Pholidoptera',
+  'Metrioptera', 'Cicada', 'Magicicada', 'Neotibicen', 'Oecanthus', 'Nemobius',
+  'Conocephalus', 'Bombus', 'Apis', 'Vespa',
+};
+
+final _mammalWords = RegExp(
+  r'\b(bat|bats|deer|fox|foxes|squirrel|badger|otter|cat|dog|sheep|cow|horse|seal|whale|dolphin|mouse|rat|hedgehog|rabbit|hare)\b',
+  caseSensitive: false,
+);
+final _amphibianWords = RegExp(
+  r'\b(frog|frogs|toad|toads|newt|newts|salamander|peeper|bullfrog|treefrog)\b',
+  caseSensitive: false,
+);
+final _insectWords = RegExp(
+  r'\b(cricket|crickets|grasshopper|katydid|cicada|bush-cricket|locust|bee|bees|wasp|hornet|mosquito)\b',
+  caseSensitive: false,
+);
+
+/// Resolves the normalized taxonomic class (`'mammalia'`, `'amphibia'`,
+/// `'insecta'`, `'aves'`, or `''`) for [sci] and optional [common] name.
+String taxonClassOf(String sci, [String common = '']) {
+  final trimmedSci = sci.trim();
+  if (trimmedSci.isNotEmpty) {
+    final cached = _knownTaxonClasses[trimmedSci];
+    if (cached != null && cached.isNotEmpty) return cached;
+    final genus = trimmedSci.split(' ').first;
+    if (_mammalGenera.contains(genus)) return 'mammalia';
+    if (_amphibianGenera.contains(genus)) return 'amphibia';
+    if (_insectGenera.contains(genus)) return 'insecta';
+  }
+  final trimmedCommon = common.trim();
+  if (trimmedCommon.isNotEmpty) {
+    if (_mammalWords.hasMatch(trimmedCommon)) return 'mammalia';
+    if (_amphibianWords.hasMatch(trimmedCommon)) return 'amphibia';
+    if (_insectWords.hasMatch(trimmedCommon)) return 'insecta';
+  }
+  return '';
 }
 
 final _binomial = RegExp(r"^[A-Z][a-z\-]+ [a-z\-]+( [a-z\-]+)?$");
@@ -96,8 +167,13 @@ List<SpeciesLabel> _parseWithHeader(List<String> lines) {
     String at(int i) => i >= 0 && i < cells.length ? cells[i].trim() : '';
     final sci = at(iSci);
     final common = at(iCom);
+    final rawCls = at(iCls);
+    final normCls = normalizeTaxonClass(rawCls);
+    if (sci.isNotEmpty && normCls.isNotEmpty) {
+      _knownTaxonClasses[sci] = normCls;
+    }
     out.add(SpeciesLabel(sci, common.isEmpty ? sci : common,
-        animal: isAnimalLabel(sci, common, at(iCls))));
+        animal: isAnimalLabel(sci, common, rawCls), taxonClass: normCls));
   }
   return out;
 }

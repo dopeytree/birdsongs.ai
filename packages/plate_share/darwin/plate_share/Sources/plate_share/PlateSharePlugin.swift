@@ -14,6 +14,8 @@ import UserNotifications
 
 public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenterDelegate {
   private static var sharedDelegate: PlateSharePlugin?
+  private var channel: FlutterMethodChannel?
+  private var pendingNotificationSci: String?
 
   private var supportsNotifications: Bool {
     Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
@@ -28,6 +30,7 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
     let channel = FlutterMethodChannel(
       name: "uk.co.edstone.birdsong/plate_share", binaryMessenger: messenger)
     let instance = PlateSharePlugin()
+    instance.channel = channel
     if instance.supportsNotifications {
       let center = UNUserNotificationCenter.current()
       if center.delegate == nil {
@@ -48,6 +51,22 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
     } else {
       completionHandler([.alert, .sound])
     }
+  }
+
+  public func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    let sci = (response.notification.request.content.userInfo["sci"] as? String ?? "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    if !sci.isEmpty {
+      pendingNotificationSci = sci
+      DispatchQueue.main.async {
+        self.channel?.invokeMethod("onNotificationTap", arguments: ["sci": sci])
+      }
+    }
+    completionHandler()
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -143,7 +162,14 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
         return
       }
       let id = args["id"] as? String
-      self.showNotification(title: title, body: body, id: id, result: result)
+      let sci = args["sci"] as? String
+      self.showNotification(title: title, body: body, id: id, sci: sci, result: result)
+      return
+    }
+    if call.method == "consumePendingNotification" {
+      let sci = pendingNotificationSci
+      pendingNotificationSci = nil
+      result(sci)
       return
     }
     if call.method == "shareText" {
@@ -378,7 +404,13 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
     }
   }
 
-  private func showNotification(title: String, body: String, id: String?, result: @escaping FlutterResult) {
+  private func showNotification(
+    title: String,
+    body: String,
+    id: String?,
+    sci: String?,
+    result: @escaping FlutterResult
+  ) {
     guard supportsNotifications else {
       NSLog("[PlateShare] showNotification skipped: not running from a bundled .app")
       result(false)
@@ -394,6 +426,9 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
       content.title = title
       content.body = body
       content.sound = .default
+      if let sci = sci?.trimmingCharacters(in: .whitespacesAndNewlines), !sci.isEmpty {
+        content.userInfo = ["sci": sci]
+      }
       let identifier = (id?.isEmpty == false ? id! : nil) ?? UUID().uuidString
       let req = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
       center.add(req) { error in

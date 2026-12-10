@@ -1,8 +1,11 @@
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+import 'dart:ui' show PlatformDispatcher;
+
+import 'package:flutter/foundation.dart' show FlutterError, TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
 
 import 'app_state.dart';
+import 'store/app_diagnostics.dart';
 import 'ui/splash.dart';
 
 // The page's own --paper, so the app's screens match the plate.
@@ -11,6 +14,7 @@ const ink = Color(0xFF2A241C);
 // The rest of the page's palette (its :root), so the app's own controls
 // wear the plate's colours rather than Material's pinks.
 const madder = Color(0xFF8C3B2A);
+const heartRed = Color(0xFFC82820);
 const paperDeep = Color(0xFFE3D7B8);
 const sepia = Color(0xFF6B5338);
 const rule = Color(0xFFBCAB86);
@@ -22,6 +26,16 @@ const caps = 'IM Fell English SC';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final prevFlutterError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    AppDiagnostics.instance.record('flutter', '${details.exceptionAsString()} (${details.context ?? 'no context'})');
+    prevFlutterError?.call(details);
+  };
+  final prevPlatformError = PlatformDispatcher.instance.onError;
+  PlatformDispatcher.instance.onError = (error, stack) {
+    AppDiagnostics.instance.record('error', '$error');
+    return prevPlatformError?.call(error, stack) ?? false;
+  };
   // iPhone and iPad: the plate fills the screen. No status bar (a swipe
   // down from the top shows it for a moment), and the home bar fades
   // until the bottom edge is touched.

@@ -142,3 +142,17 @@ the old scientific names.
   long-eared bats, Alcathoe (skulls only), European free-tailed bat.
   Molossidae illustrations (43) are other free-tailed bats, not *Tadarida
   teniotis*.
+
+## Worldwide bird conservation sources (evaluated 7 Dec 2026)
+
+Currently the app bundles UK Birds of Conservation Concern 5 (BoCC5) + Schedule 1 status (`lib/native/conservation_status.dart`), labelled **Conservation status**. Candidate global conservation APIs for multi-region support:
+
+- **IUCN Red List API v4** (`api.iucnredlist.org/api/v4`, Bearer token required): Authoritative global extinction-risk categories (`CR`, `EN`, `VU`, `NT`, `LC`, `DD`), population trends, and threat assessments; requires per-server API key and attribution (best suited to the Codex server harvester or periodic static snapshots rather than direct mobile calls).
+- **BirdLife International DataZone** (`datazone.birdlife.org`): Official IUCN Red List Authority for all birds (Aves, 11,000+ species), including 13,000+ Important Bird and Biodiversity Areas (IBAs / KBAs) and global migratory flyways; open download CSVs/factsheets under BirdLife terms.
+- **GBIF Species API** (`api.gbif.org/v1/species/{usageKey}/iucnRedListCategory`, zero-auth REST): Exposes `iucnTaxonID` and synced Red List category directly on GBIF Backbone taxon keys we already resolve (`species_traits.dart`).
+- **Wikidata `P141` / `P627`** (CC0 SPARQL / REST): Maps scientific taxon name (`P225`) directly to IUCN conservation status (`P141`) and IUCN taxon ID (`P627`) with zero API keys — can be harvested in bulk alongside morphology (`P2067` / `P2050`) into the Codex bundle for instant offline global coverage.
+
+### Habitat Classification & Factsheets (evaluated 7 Dec 2026)
+
+- **AVONET Habitat & Ecology (Tobias et al. 2022, CC BY 4.0 — commercial-safe with attribution):** Already used for wingspan and mass; the open Figshare CSV covers all 11,009 bird species with primary `Habitat` (`Forest`, `Woodland`, `Wetland`, `Grassland`, `Shrubland`, `Coastal`, `Human Modified`, etc.), `Habitat.Density`, `Migration`, and `Primary.Lifestyle`. Can be bundled offline directly alongside morphology in `species_traits`.
+- **BirdLife International DataZone Factsheets (e.g. breeding individuals, population trends ↑/↓, IUCN Habitat Classification):** Rich per-species estimates (mature/breeding individuals + increasing/decreasing/stable trends), **but** DataZone terms restrict data to **non-commercial research, education, and conservation use** unless a written licence agreement is arranged with BirdLife International (same commercial constraint as RSPB data). Best handled via direct factsheet links or an official BirdLife/IUCN licence prior to commercial release.

@@ -7,8 +7,9 @@ import 'package:flutter/scheduler.dart';
 
 import '../engine/listen_engine.dart';
 import '../engine/scribble_trace.dart';
-import '../main.dart' show ink, paper, rule, sepia, serif;
+import '../main.dart' show ink, sepia, serif;
 import '../ui/paper_surface.dart';
+import 'sonograph_grid.dart' show SonographPalette;
 
 /// The live sound visualizer along the bottom of the plate, between the
 /// buttons: a high-resolution grayscale sonograph (default unfiltered, or
@@ -213,7 +214,7 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
         );
       }
       final name = _name;
-      final ticketExtra = widget.useTicket ? 26.0 : 18.0;
+      const labelExtra = 18.0;
       var gap = 0.0;
       if (name != null && _open > 0) {
         if (name != _measured || w != _measuredAt) {
@@ -227,11 +228,9 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
           _nameWidth = tp.width;
           tp.dispose();
         }
-        gap = (_nameWidth + ticketExtra) * Curves.easeInOut.transform(_open);
+        gap = (_nameWidth + labelExtra) * Curves.easeInOut.transform(_open);
       }
-      final nameStyle = widget.useTicket
-          ? _nameStyle
-          : (isWave ? _nameStyle.copyWith(color: ink) : _nameStyle.copyWith(color: sepia));
+      final nameStyle = isWave ? _nameStyle.copyWith(color: ink) : _nameStyle.copyWith(color: sepia);
       final linePaint = RepaintBoundary(
         child: CustomPaint(
           painter: isScope
@@ -303,34 +302,16 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
                     child: MouseRegion(
                       cursor: widget.onTapLatest != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
                       child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: math.max(0, w - 40)),
-                        child: widget.useTicket
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
-                                decoration: BoxDecoration(
-                                  color: paper.withValues(alpha: 0.92),
-                                  border: Border.all(color: rule, width: 0.9),
-                                  borderRadius: BorderRadius.circular(4),
-                                  boxShadow: const [
-                                    BoxShadow(color: Color(0x222A241C), offset: Offset(0, 2), blurRadius: 6),
-                                  ],
-                                ),
-                                child: Text(
-                                  name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: nameStyle,
-                                ),
-                              )
-                            : Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                child: Text(
-                                  name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: nameStyle,
-                                ),
-                              ),
+                        constraints: BoxConstraints(maxWidth: math.max(0, w - 48)),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: nameStyle,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -341,6 +322,28 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
       );
     });
   }
+}
+
+List<(double, double)> _visibleBaselineSpans(
+  double w, {
+  double centerGap = 0,
+  double? leftGapCenter,
+  double leftGapWidth = 0,
+}) {
+  final cuts = <(double, double)>[
+    if (leftGapCenter != null && leftGapWidth > 0)
+      (math.max(0.0, leftGapCenter - leftGapWidth / 2), math.min(w, leftGapCenter + leftGapWidth / 2)),
+    if (centerGap > 0)
+      (math.max(0.0, w / 2 - centerGap / 2), math.min(w, w / 2 + centerGap / 2)),
+  ]..sort((a, b) => a.$1.compareTo(b.$1));
+  final spans = <(double, double)>[];
+  var cursor = 0.0;
+  for (final (a, b) in cuts) {
+    if (a > cursor) spans.add((cursor, a));
+    if (b > cursor) cursor = b;
+  }
+  if (cursor < w) spans.add((cursor, w));
+  return spans;
 }
 
 /// A pencil scribble of the sound being heard. Art, not a measurement:
@@ -363,6 +366,8 @@ class SongScribblePainter extends CustomPainter {
     this.base = 0,
     this.shift = 0,
     this.gap = 0,
+    this.leftGapCenter,
+    this.leftGapWidth = 0,
     this.color = sepia,
   });
 
@@ -372,6 +377,8 @@ class SongScribblePainter extends CustomPainter {
   final double base;
   final double shift;
   final double gap;
+  final double? leftGapCenter;
+  final double leftGapWidth;
   final Color color;
 
   @override
@@ -409,12 +416,17 @@ class SongScribblePainter extends CustomPainter {
       var a = _at(level, s);
       final p = _at(pitch, s);
       final theta = _at(swing, s) + seed;
-      // ease down to rest at the ends and either side of the name
+      // ease down to rest at the ends and either side of the name / icon
       final edge = _smooth(math.min(x0, w - x0) / 14);
       final fromMid = (x0 - w / 2).abs();
-      final clear = gap <= 0 ? 1.0 : _smooth((fromMid - half) / 16);
-      a *= edge * clear;
-      if (gap > 0 && fromMid < half) {
+      final centerClear = gap <= 0 ? 1.0 : _smooth((fromMid - half) / 16);
+      final fromLeft = leftGapCenter == null ? double.infinity : (x0 - leftGapCenter!).abs();
+      final leftHalf = leftGapWidth / 2;
+      final leftClear = (leftGapCenter == null || leftGapWidth <= 0)
+          ? 1.0
+          : _smooth((fromLeft - leftHalf) / 14);
+      a *= edge * centerClear * leftClear;
+      if ((gap > 0 && fromMid < half) || (leftGapWidth > 0 && fromLeft < leftHalf)) {
         pts.add(Offset.infinite);
         press.add(0);
         continue;
@@ -478,7 +490,13 @@ class SongScribblePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SongScribblePainter old) =>
-      old.level != level || old.pitch != pitch || old.phase != phase || old.shift != shift || old.gap != gap;
+      old.level != level ||
+      old.pitch != pitch ||
+      old.phase != phase ||
+      old.shift != shift ||
+      old.gap != gap ||
+      old.leftGapCenter != leftGapCenter ||
+      old.leftGapWidth != leftGapWidth;
 }
 
 /// A lightweight single-pass black waveform for less capable / mobile devices.
@@ -488,12 +506,16 @@ class SimpleWavePainter extends CustomPainter {
     required this.level,
     this.shift = 0,
     this.gap = 0,
+    this.leftGapCenter,
+    this.leftGapWidth = 0,
     this.color = ink,
   });
 
   final List<double> level;
   final double shift;
   final double gap;
+  final double? leftGapCenter;
+  final double leftGapWidth;
   final Color color;
 
   @override
@@ -502,35 +524,33 @@ class SimpleWavePainter extends CustomPainter {
     final w = size.width, mid = size.height / 2;
     final span = level.length - 2;
     final half = gap / 2;
+    final leftHalf = leftGapWidth / 2;
     const step = 3.0;
     final path = Path();
-    // Resting baseline (split cleanly around the name gap)
-    if (gap <= 0) {
+    // Resting baseline (split cleanly around the name and left-middle icon gaps)
+    for (final (a, b) in _visibleBaselineSpans(
+      w,
+      centerGap: gap,
+      leftGapCenter: leftGapCenter,
+      leftGapWidth: leftGapWidth,
+    )) {
       path
-        ..moveTo(0, mid)
-        ..lineTo(w, mid);
-    } else {
-      final leftEnd = math.max(0.0, w / 2 - half);
-      final rightStart = math.min(w, w / 2 + half);
-      if (leftEnd > 0) {
-        path
-          ..moveTo(0, mid)
-          ..lineTo(leftEnd, mid);
-      }
-      if (rightStart < w) {
-        path
-          ..moveTo(rightStart, mid)
-          ..lineTo(w, mid);
-      }
+        ..moveTo(a, mid)
+        ..lineTo(b, mid);
     }
     for (var x = 1.5; x < w; x += step) {
       final fromMid = (x - w / 2).abs();
       if (gap > 0 && fromMid < half) continue;
+      final fromLeft = leftGapCenter == null ? double.infinity : (x - leftGapCenter!).abs();
+      if (leftGapWidth > 0 && fromLeft < leftHalf) continue;
       final s = shift + x / w * span;
       var a = SongScribblePainter._at(level, s);
       final edge = SongScribblePainter._smooth(math.min(x, w - x) / 14);
       final clear = gap <= 0 ? 1.0 : SongScribblePainter._smooth((fromMid - half) / 16);
-      a *= edge * clear;
+      final leftClear = (leftGapCenter == null || leftGapWidth <= 0)
+          ? 1.0
+          : SongScribblePainter._smooth((fromLeft - leftHalf) / 14);
+      a *= edge * clear * leftClear;
       final h = a * size.height * .44;
       if (h > .6) {
         path
@@ -550,7 +570,12 @@ class SimpleWavePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SimpleWavePainter old) =>
-      old.level != level || old.shift != shift || old.gap != gap || old.color != color;
+      old.level != level ||
+      old.shift != shift ||
+      old.gap != gap ||
+      old.leftGapCenter != leftGapCenter ||
+      old.leftGapWidth != leftGapWidth ||
+      old.color != color;
 }
 
 /// Double-buffered RGBA8888 GPU texture builder for [SonographPainter].
@@ -573,12 +598,14 @@ class SonographTexture {
   int _lastBase = -1;
   int _lastCols = -1;
   int _lastStride = -1;
+  SonographPalette? _lastPalette;
 
   bool _needsRedecode = false;
   ScribbleTrace? _pendingTrace;
   int _pendingBase = 0;
   int _pendingCols = 0;
   int _pendingStride = 1;
+  SonographPalette? _pendingPalette;
   VoidCallback? _pendingOnReady;
 
   void update(
@@ -586,6 +613,7 @@ class SonographTexture {
     int base,
     int cols, {
     int binStride = 1,
+    SonographPalette? palette,
     required VoidCallback onReady,
   }) {
     if (_disposed || cols < 2) return;
@@ -593,7 +621,8 @@ class SonographTexture {
     if (trace.sonographCount == _lastCount &&
         base == _lastBase &&
         cols == _lastCols &&
-        stride == _lastStride) {
+        stride == _lastStride &&
+        palette == _lastPalette) {
       return;
     }
     if (_decoding) {
@@ -602,10 +631,11 @@ class SonographTexture {
       _pendingBase = base;
       _pendingCols = cols;
       _pendingStride = stride;
+      _pendingPalette = palette;
       _pendingOnReady = onReady;
       return;
     }
-    _decode(trace, base, cols, stride: stride, onReady: onReady);
+    _decode(trace, base, cols, stride: stride, palette: palette, onReady: onReady);
   }
 
   void _decode(
@@ -613,6 +643,7 @@ class SonographTexture {
     int base,
     int cols, {
     required int stride,
+    required SonographPalette? palette,
     required VoidCallback onReady,
   }) {
     _decoding = true;
@@ -620,6 +651,7 @@ class SonographTexture {
     _lastBase = base;
     _lastCols = cols;
     _lastStride = stride;
+    _lastPalette = palette;
 
     const totalBins = ScribbleTrace.spectrumBins;
     final rows = (totalBins + stride - 1) ~/ stride;
@@ -635,49 +667,78 @@ class SonographTexture {
     _useA = !_useA;
 
     final words = buf.buffer.asUint32List(buf.offsetInBytes, cols * rows);
-    final isLittle = Endian.host == Endian.little;
     final spec = trace.spectrumWindow(base, cols);
 
-    if (stride == 1) {
-      // Full native 1:1 HD FFT resolution (464 vertical pixels).
-      if (isLittle) {
+    if (palette != null) {
+      final lut = palette.rgbaLut(transparentZero: true);
+      if (stride == 1) {
         for (var y = 0; y < rows; y++) {
           final b = totalBins - 1 - y;
           final rowOff = y * cols;
           var src = b;
           for (var x = 0; x < cols; x++) {
-            final v = spec[src];
+            words[rowOff + x] = lut[spec[src]];
             src += totalBins;
-            words[rowOff + x] = v == 0 ? 0 : (((v * 246) ~/ 255) << 24);
           }
         }
       } else {
         for (var y = 0; y < rows; y++) {
-          final b = totalBins - 1 - y;
+          final bHigh = totalBins - 1 - y * stride;
+          final bLow = math.max(0, bHigh - stride + 1);
           final rowOff = y * cols;
-          var src = b;
           for (var x = 0; x < cols; x++) {
-            final v = spec[src];
-            src += totalBins;
-            words[rowOff + x] = v == 0 ? 0 : ((v * 246) ~/ 255);
+            final colOff = x * totalBins;
+            var peak = 0;
+            for (var b = bLow; b <= bHigh; b++) {
+              final v = spec[colOff + b];
+              if (v > peak) peak = v;
+            }
+            words[rowOff + x] = lut[peak];
           }
         }
       }
     } else {
-      // Compact strip: max-pool across each `stride` bins so thin whistles stay sharp.
-      for (var y = 0; y < rows; y++) {
-        final bHigh = totalBins - 1 - y * stride;
-        final bLow = math.max(0, bHigh - stride + 1);
-        final rowOff = y * cols;
-        for (var x = 0; x < cols; x++) {
-          final colOff = x * totalBins;
-          var peak = 0;
-          for (var b = bLow; b <= bHigh; b++) {
-            final v = spec[colOff + b];
-            if (v > peak) peak = v;
+      // Main-screen strip default: pure black ink with premultiplied alpha.
+      final isLittle = Endian.host == Endian.little;
+      if (stride == 1) {
+        if (isLittle) {
+          for (var y = 0; y < rows; y++) {
+            final b = totalBins - 1 - y;
+            final rowOff = y * cols;
+            var src = b;
+            for (var x = 0; x < cols; x++) {
+              final v = spec[src];
+              src += totalBins;
+              words[rowOff + x] = v == 0 ? 0 : (((v * 246) ~/ 255) << 24);
+            }
           }
-          final a = peak == 0 ? 0 : (peak * 244) ~/ 255;
-          words[rowOff + x] = isLittle ? (a << 24) : a;
+        } else {
+          for (var y = 0; y < rows; y++) {
+            final b = totalBins - 1 - y;
+            final rowOff = y * cols;
+            var src = b;
+            for (var x = 0; x < cols; x++) {
+              final v = spec[src];
+              src += totalBins;
+              words[rowOff + x] = v == 0 ? 0 : ((v * 246) ~/ 255);
+            }
+          }
+        }
+      } else {
+        for (var y = 0; y < rows; y++) {
+          final bHigh = totalBins - 1 - y * stride;
+          final bLow = math.max(0, bHigh - stride + 1);
+          final rowOff = y * cols;
+          for (var x = 0; x < cols; x++) {
+            final colOff = x * totalBins;
+            var peak = 0;
+            for (var b = bLow; b <= bHigh; b++) {
+              final v = spec[colOff + b];
+              if (v > peak) peak = v;
+            }
+            final a = peak == 0 ? 0 : (peak * 244) ~/ 255;
+            words[rowOff + x] = isLittle ? (a << 24) : a;
+          }
         }
       }
     }
@@ -703,7 +764,8 @@ class SonographTexture {
           final t = _pendingTrace;
           final cb = _pendingOnReady;
           if (t != null && cb != null) {
-            _decode(t, _pendingBase, _pendingCols, stride: _pendingStride, onReady: cb);
+            _decode(t, _pendingBase, _pendingCols,
+                stride: _pendingStride, palette: _pendingPalette, onReady: cb);
           }
         }
       },
@@ -728,9 +790,13 @@ class SonographPainter extends CustomPainter {
     required this.from,
     required this.span,
     this.gap = 0,
+    this.leftGapCenter,
+    this.leftGapWidth = 0,
     this.showBaseline = true,
     this.fadeEdges = true,
     this.verticalPadding = 3.0,
+    this.bandTop,
+    this.bandHeight,
   });
 
   final ui.Image? image;
@@ -739,9 +805,13 @@ class SonographPainter extends CustomPainter {
   final double from;
   final double span;
   final double gap;
+  final double? leftGapCenter;
+  final double leftGapWidth;
   final bool showBaseline;
   final bool fadeEdges;
   final double verticalPadding;
+  final double? bandTop;
+  final double? bandHeight;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -754,23 +824,15 @@ class SonographPainter extends CustomPainter {
 
     if (showBaseline) {
       final basePath = Path();
-      if (gap <= 0) {
+      for (final (a, b) in _visibleBaselineSpans(
+        w,
+        centerGap: gap,
+        leftGapCenter: leftGapCenter,
+        leftGapWidth: leftGapWidth,
+      )) {
         basePath
-          ..moveTo(0, mid)
-          ..lineTo(w, mid);
-      } else {
-        final leftEnd = math.max(0.0, w / 2 - half);
-        final rightStart = math.min(w, w / 2 + half);
-        if (leftEnd > 0) {
-          basePath
-            ..moveTo(0, mid)
-            ..lineTo(leftEnd, mid);
-        }
-        if (rightStart < w) {
-          basePath
-            ..moveTo(rightStart, mid)
-            ..lineTo(w, mid);
-        }
+          ..moveTo(a, mid)
+          ..lineTo(b, mid);
       }
       canvas.drawPath(
         basePath,
@@ -789,53 +851,86 @@ class SonographPainter extends CustomPainter {
     final srcLeft = (from - imageBase).clamp(0.0, maxLeft).toDouble();
     final srcWidth = span.clamp(1.0, math.max(1.0, imageCols - srcLeft)).toDouble();
     final src = Rect.fromLTWH(srcLeft, 0, srcWidth, img.height.toDouble());
-    final dst = Rect.fromLTWH(0, verticalPadding, w, math.max(4.0, h - verticalPadding * 2));
+    final dst = bandTop != null && bandHeight != null && bandHeight! > 0
+        ? Rect.fromLTWH(0, bandTop!, w, bandHeight!)
+        : Rect.fromLTWH(0, verticalPadding, w, math.max(4.0, h - verticalPadding * 2));
     final imgPaint = Paint()..filterQuality = FilterQuality.high;
+    final hasLeftGap = leftGapCenter != null && leftGapWidth > 0;
 
-    if (fadeEdges || gap > 0) {
+    if (fadeEdges || gap > 0 || hasLeftGap) {
       canvas.saveLayer(dst, Paint());
       canvas.drawImageRect(img, src, dst, imgPaint);
 
       final edgeFrac = fadeEdges ? (14.0 / w).clamp(0.0, 0.25) : 0.0;
-      final List<Color> colors;
-      final List<double> stops;
-      if (gap > 0) {
-        final halfFrac = (half / w).clamp(0.0, 0.5);
-        final clearFrac = (16.0 / w).clamp(0.0, 0.2);
-        final gL0 = (0.5 - halfFrac - clearFrac).clamp(edgeFrac, 0.5);
-        final gL1 = (0.5 - halfFrac).clamp(gL0, 0.5);
-        final gR0 = (0.5 + halfFrac).clamp(0.5, 1.0 - edgeFrac);
-        final gR1 = (0.5 + halfFrac + clearFrac).clamp(gR0, 1.0 - edgeFrac);
-        colors = const [
-          Color(0x00000000),
-          Color(0xFF000000),
-          Color(0xFF000000),
-          Color(0x00000000),
-          Color(0x00000000),
-          Color(0xFF000000),
-          Color(0xFF000000),
-          Color(0x00000000),
-        ];
-        stops = [0.0, edgeFrac, gL0, gL1, gR0, gR1, 1.0 - edgeFrac, 1.0];
-      } else {
-        colors = const [
-          Color(0x00000000),
-          Color(0xFF000000),
-          Color(0xFF000000),
-          Color(0x00000000),
-        ];
-        stops = [0.0, edgeFrac, 1.0 - edgeFrac, 1.0];
+      if (fadeEdges || gap > 0) {
+        final List<Color> colors;
+        final List<double> stops;
+        if (gap > 0) {
+          final halfFrac = (half / w).clamp(0.0, 0.5);
+          final clearFrac = (16.0 / w).clamp(0.0, 0.2);
+          final gL0 = (0.5 - halfFrac - clearFrac).clamp(edgeFrac, 0.5);
+          final gL1 = (0.5 - halfFrac).clamp(gL0, 0.5);
+          final gR0 = (0.5 + halfFrac).clamp(0.5, 1.0 - edgeFrac);
+          final gR1 = (0.5 + halfFrac + clearFrac).clamp(gR0, 1.0 - edgeFrac);
+          colors = const [
+            Color(0x00000000),
+            Color(0xFF000000),
+            Color(0xFF000000),
+            Color(0x00000000),
+            Color(0x00000000),
+            Color(0xFF000000),
+            Color(0xFF000000),
+            Color(0x00000000),
+          ];
+          stops = [0.0, edgeFrac, gL0, gL1, gR0, gR1, 1.0 - edgeFrac, 1.0];
+        } else {
+          colors = const [
+            Color(0x00000000),
+            Color(0xFF000000),
+            Color(0xFF000000),
+            Color(0x00000000),
+          ];
+          stops = [0.0, edgeFrac, 1.0 - edgeFrac, 1.0];
+        }
+        canvas.drawRect(
+          dst,
+          Paint()
+            ..shader = LinearGradient(colors: colors, stops: stops).createShader(dst)
+            ..blendMode = BlendMode.dstIn,
+        );
       }
 
-      canvas.drawRect(
-        dst,
-        Paint()
-          ..shader = LinearGradient(colors: colors, stops: stops).createShader(dst)
-          ..blendMode = BlendMode.dstIn,
-      );
+      if (hasLeftGap) {
+        final cFrac = (leftGapCenter! / w).clamp(0.0, 1.0);
+        final halfFrac = (leftGapWidth / 2 / w).clamp(0.0, 0.5);
+        final clearFrac = (14.0 / w).clamp(0.0, 0.2);
+        final l0 = (cFrac - halfFrac - clearFrac).clamp(0.0, 1.0);
+        final l1 = (cFrac - halfFrac).clamp(l0, 1.0);
+        final r0 = (cFrac + halfFrac).clamp(l1, 1.0);
+        final r1 = (cFrac + halfFrac + clearFrac).clamp(r0, 1.0);
+        canvas.drawRect(
+          dst,
+          Paint()
+            ..shader = LinearGradient(
+              colors: const [
+                Color(0xFF000000),
+                Color(0xFF000000),
+                Color(0x00000000),
+                Color(0x00000000),
+                Color(0xFF000000),
+                Color(0xFF000000),
+              ],
+              stops: [0.0, l0, l1, r0, r1, 1.0],
+            ).createShader(dst)
+            ..blendMode = BlendMode.dstIn,
+        );
+      }
       canvas.restore();
     } else {
+      canvas.save();
+      canvas.clipRect(Offset.zero & size);
       canvas.drawImageRect(img, src, dst, imgPaint);
+      canvas.restore();
     }
   }
 
@@ -847,7 +942,11 @@ class SonographPainter extends CustomPainter {
       old.from != from ||
       old.span != span ||
       old.gap != gap ||
+      old.leftGapCenter != leftGapCenter ||
+      old.leftGapWidth != leftGapWidth ||
       old.showBaseline != showBaseline ||
       old.fadeEdges != fadeEdges ||
-      old.verticalPadding != verticalPadding;
+      old.verticalPadding != verticalPadding ||
+      old.bandTop != bandTop ||
+      old.bandHeight != bandHeight;
 }

@@ -2,8 +2,10 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:birdsong_app/engine/labels.dart';
+import 'package:birdsong_app/engine/listen_engine.dart';
 import 'package:birdsong_app/engine/resampler.dart';
 import 'package:birdsong_app/engine/ring_buffer.dart';
+import 'package:birdsong_app/engine/silero_vad.dart';
 import 'package:birdsong_app/store/detection_store.dart';
 import 'package:birdsong_app/store/media.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -141,5 +143,40 @@ void main() {
     expect(lasting(const Duration(hours: 2)), '2hr');
     final t = DateTime(2026, 11, 18, 22, 19);
     expect(span(t, t.add(const Duration(minutes: 13))), endsWith('.  22:19 ~ 13m'));
+  });
+
+  test('human voice audio privacy detects speech classes without flagging birds', () {
+    const labels = [
+      SpeciesLabel('Erithacus rubecula', 'European Robin'),
+      SpeciesLabel('Homo sapiens', 'Human vocal', animal: false),
+      SpeciesLabel('Environmental', 'Speech', animal: false),
+    ];
+    expect(isHumanVoiceLabel(labels[0]), isFalse);
+    expect(isHumanVoiceLabel(labels[1]), isTrue);
+    expect(isHumanVoiceLabel(labels[2]), isTrue);
+    expect(hasHumanVoiceInScores(labels, [0.95, 0.05, 0.02]), isFalse);
+    expect(hasHumanVoiceInScores(labels, [0.85, 0.25, 0.01]), isTrue);
+  });
+
+  test('Session preserves isBirdWatch flag in JSON serialization', () {
+    final s = Session(id: 7, start: DateTime(2026, 12, 7, 9, 0), isBirdWatch: true);
+    final json = s.toJson(const []);
+    expect(json['birdWatch'], isTrue);
+    final restored = Session.fromJson(json, 'folder');
+    expect(restored.isBirdWatch, isTrue);
+  });
+
+  test('SileroVad resamples 48kHz to 16kHz and requires consecutive speech frames', () {
+    // 1 second of 48 kHz -> ~16,000 samples at 16 kHz.
+    final pcm48 = Float32List(48000);
+    for (var i = 0; i < pcm48.length; i++) {
+      pcm48[i] = math.sin(2 * math.pi * 440 * i / 48000);
+    }
+    final pcm16 = SileroVad.resampleTo16k(pcm48, inRate: 48000);
+    expect(pcm16.length, inInclusiveRange(15900, 16050));
+
+    // Single brief spike should not trigger speech run, whereas 2+ consecutive frames do.
+    expect(SileroVad.hasSpeechRun([0.05, 0.72, 0.10, 0.80, 0.08]), isFalse);
+    expect(SileroVad.hasSpeechRun([0.10, 0.52, 0.68, 0.15]), isTrue);
   });
 }

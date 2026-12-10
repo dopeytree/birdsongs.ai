@@ -50,3 +50,10 @@ macos/
 
 # Claude Code: personal settings stay local
 .claude/settings.local.json
+
+# Local secrets and scratch (never commit)
+.env
+.env.*
+.harness/
+# EGM scratch briefs, drafts, and review reports before approval
+.dev/docs/

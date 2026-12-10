@@ -7,6 +7,7 @@ typedef NotificationDeliverer = Future<bool> Function({
   required String title,
   required String body,
   String? id,
+  String? sci,
 });
 
 /// Posts a local notification when a brand-new lifetime species is detected.
@@ -49,6 +50,7 @@ class SpeciesNotifier {
       title: notificationTitle,
       body: formatBody(label),
       id: 'new-species-$key',
+      sci: key,
     );
   }
 
@@ -66,6 +68,7 @@ class SpeciesNotifier {
       title: notificationTitle,
       body: formatBody(label),
       id: 'species-$key-${DateTime.now().millisecondsSinceEpoch}-${_testSeq++}',
+      sci: key,
     );
   }
 
@@ -78,6 +81,7 @@ class SpeciesNotifier {
       title: notificationTitle,
       body: formatBody('Northern Cardinal'),
       id: 'test-species-${DateTime.now().millisecondsSinceEpoch}-${_testSeq++}',
+      sci: 'Cardinalis cardinalis',
     );
   }
 }
