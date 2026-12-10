@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:birdsong_app/native/conservation_status.dart';
 import 'package:birdsong_app/store/detection_store.dart';
 import 'package:birdsong_app/store/ecological_export.dart';
 import 'package:birdsong_app/store/media.dart';
@@ -87,8 +88,8 @@ void main() {
       lat: 51.14321,
       lon: -2.81234,
       species: const [
-        (sci: 'Apus apus', common: 'Common Swift', count: 4, activeMinutes: 3),
-        (sci: 'Tyto alba', common: 'Barn Owl', count: 1, activeMinutes: 1),
+        ChecklistSpecies(sci: 'Apus apus', common: 'Common Swift', count: 4, activeMinutes: 3),
+        ChecklistSpecies(sci: 'Tyto alba', common: 'Barn Owl', count: 1, activeMinutes: 1),
       ],
       observer: 'Ed Stone',
     );
@@ -97,6 +98,8 @@ void main() {
     expect(btoLines[1], contains('"Ham Wall, Somerset"'));
     expect(btoLines[1], contains(',Red list,No,'));
     expect(btoLines[1], contains(',Traveling,'));
+    expect(btoLines[1], contains(',2000,')); // Whole checklist blurred when any species is sensitive
+    expect(btoLines[1], isNot(contains('51.14321')));
     expect(btoLines[2], contains(',Yes,')); // Schedule 1 = Yes
     expect(btoLines[2], contains(',2000,')); // Blurred
 
@@ -190,7 +193,9 @@ void main() {
       start: t,
       lat: 51.14321,
       lon: -2.81234,
-      species: const [(sci: 'Tyto alba', common: 'Barn Owl', count: 1, activeMinutes: 1)],
+      species: const [
+        ChecklistSpecies(sci: 'Tyto alba', common: 'Barn Owl', count: 1, activeMinutes: 1),
+      ],
     )) as Map<String, dynamic>;
     expect(bto['schema'], 'BTO/eBird');
     expect(((bto['species'] as List).single as Map)['schedule1'], 'Yes');
@@ -210,5 +215,65 @@ void main() {
     final hours = gcse['hours'] as List;
     expect(hours.length, 24);
     expect((hours[7] as Map)['Species richness'], 5);
+  });
+
+  test('Astur gentilis resolves to UK Schedule 1 and checklist isBat blurs whole checklist', () {
+    expect(isUkSchedule1('Astur gentilis'), isTrue);
+    final pos = applyCoordinatePrivacy(
+      lat: 51.14321,
+      lon: -2.81234,
+      sci: 'Astur gentilis',
+    );
+    expect(pos.uncertaintyM, 2000);
+    expect(pos.lat, isNot(51.14321));
+
+    final bto = exportBirdTrackChecklistCsv(
+      locationName: 'Somerset Levels',
+      start: DateTime(2026, 12, 7, 21, 0),
+      lat: 51.14321,
+      lon: -2.81234,
+      species: const [
+        ChecklistSpecies(
+          sci: 'Erithacus rubecula',
+          common: 'European Robin',
+          count: 1,
+          activeMinutes: 1,
+        ),
+        ChecklistSpecies(
+          sci: 'Chiroptera sp',
+          common: 'Unidentified Bat Call',
+          count: 5,
+          activeMinutes: 3,
+          isBat: true,
+        ),
+      ],
+    );
+    final lines = bto.trim().split('\n');
+    expect(lines.length, 3);
+    expect(lines[1], contains(',2000,'));
+    expect(lines[1], isNot(contains('51.14321')));
+    expect(lines[2], contains(',2000,'));
+    expect(lines[2], isNot(contains('51.14321')));
+  });
+
+  test('GCSE hourly exports leave unavailable series blank/omitted rather than emitting 0', () {
+    final csv = exportGcseFieldworkCsv(
+      dateLabel: 'Mon 7 Dec',
+      hourlySpecies: List<int>.generate(24, (h) => h == 7 ? 5 : 0),
+      hourlyActiveMinutes: null,
+      hourlyCalls: List<int>.generate(24, (h) => h == 7 ? 20 : 0),
+    );
+    expect(csv.trim().split('\n')[8], 'Mon 7 Dec,07:00,5,,20,,');
+
+    final decoded = jsonDecode(exportGcseFieldworkJson(
+      dateLabel: 'Mon 7 Dec',
+      hourlySpecies: List<int>.generate(24, (h) => h == 7 ? 5 : 0),
+      hourlyActiveMinutes: null,
+      hourlyCalls: List<int>.generate(24, (h) => h == 7 ? 20 : 0),
+    )) as Map<String, dynamic>;
+    final h7 = (decoded['hours'] as List)[7] as Map<String, dynamic>;
+    expect(h7['Species richness'], 5);
+    expect(h7['Calls'], 20);
+    expect(h7.containsKey('Active minutes'), isFalse);
   });
 }

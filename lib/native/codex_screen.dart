@@ -15,6 +15,7 @@ import '../app_state.dart';
 import '../config/release_flags.dart';
 import '../engine/geo_advisor.dart';
 import '../main.dart' show caps, heartRed, ink, paper, paperDeep, rule, sepia, serif;
+import '../store/ecological_export.dart';
 import '../store/journal_store.dart';
 import '../ui/paper_surface.dart';
 import '../ui/plate_buttons.dart' show ModernMenuItem, PlateNote, showModernMenu;
@@ -568,6 +569,59 @@ class _CodexScreenState extends State<CodexScreen> {
           _filterOpen = false;
         });
       },
+    );
+  }
+
+  Future<void> _exportFieldNotes(BuildContext ctx) async {
+    final entries = app.journal.activeEntries(app.settings)
+      ..sort((a, b) => a.firstSeenAt.compareTo(b.firstSeenAt));
+    if (entries.isEmpty) {
+      _say('No Field Notes species to export yet.');
+      return;
+    }
+    final byUuid = {for (final s in app.store.sessions) s.uuid: s};
+    final fallbackLocations = <String, ({double lat, double lon})>{};
+    for (final d in app.store.all) {
+      final lat = d.lat ?? (d.sessionUuid == null ? null : byUuid[d.sessionUuid!]?.lat);
+      final lon = d.lon ?? (d.sessionUuid == null ? null : byUuid[d.sessionUuid!]?.lon);
+      if (lat == null || lon == null) continue;
+      fallbackLocations.putIfAbsent(d.sci, () => (lat: lat, lon: lon));
+    }
+    final records = <EcologicalRecord>[];
+    final checklist = <ChecklistSpecies>[];
+    for (final e in entries) {
+      final common = app.curation.commonName(e.sci, e.common);
+      final fallback = fallbackLocations[e.sci];
+      records.add(EcologicalRecord(
+        occurrenceId: 'journal-${e.sci}',
+        eventId: e.firstSessionUuid ?? 'field-notes',
+        at: e.firstSeenAt,
+        sci: e.sci,
+        common: common,
+        confidence: e.confidence ?? 1.0,
+        model: 'Field Notes',
+        lat: e.lat ?? fallback?.lat,
+        lon: e.lon ?? fallback?.lon,
+        samplingProtocol: 'Lifetime species journal',
+      ));
+      checklist.add(ChecklistSpecies(
+        sci: e.sci,
+        common: common,
+        count: e.count,
+        activeMinutes: 0,
+      ));
+    }
+    await EcologicalExportDialog.show(
+      ctx,
+      records: records,
+      locationName: 'Field Notes',
+      dateLabel: 'All time',
+      start: entries.first.firstSeenAt,
+      species: checklist,
+      hourlySpecies: null,
+      hourlyActiveMinutes: null,
+      hourlyCalls: null,
+      verifierName: app.settings.verifierName,
     );
   }
 
@@ -1200,14 +1254,18 @@ class _CodexScreenState extends State<CodexScreen> {
                                   items: [
                                     const ModernMenuItem(value: 'share', icon: Symbols.ios_share, label: 'Share'),
                                     const ModernMenuItem(value: 'save', icon: Symbols.photo_library, label: 'Save to Photos'),
-                                    if (widget.onExport != null)
+                                    if (widget.journalOnly || widget.onExport != null)
                                       const ModernMenuItem(value: 'export', icon: Symbols.download, label: 'Export data'),
                                   ],
                                 );
                                 if (picked == 'share') unawaited(_shareScreenshot());
                                 if (picked == 'save') unawaited(_saveScreenshot());
-                                if (picked == 'export' && widget.onExport != null && bc.mounted) {
-                                  unawaited(widget.onExport!(bc));
+                                if (picked == 'export' && bc.mounted) {
+                                  if (widget.journalOnly) {
+                                    unawaited(_exportFieldNotes(bc));
+                                  } else if (widget.onExport != null) {
+                                    unawaited(widget.onExport!(bc));
+                                  }
                                 }
                               },
                             ),

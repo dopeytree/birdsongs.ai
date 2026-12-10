@@ -2409,7 +2409,7 @@ class _SparkbarPainter extends CustomPainter {
 
 enum _ExportFormat {
   dwc('Darwin Core', 'NBN Atlas / GBIF (MachineObservation)'),
-  bto('BTO / eBird', 'Effort-normalised checklist with BoCC5'),
+  bto('Species Checklist', 'Effort-normalised intermediate CSV for BirdTrack / eBird (with BoCC5)'),
   irecord('iRecord', 'Verification status & precision CSV'),
   gcse('GCSE Hourly', '24-hour richness, active minutes & weather');
 
@@ -2447,10 +2447,10 @@ class EcologicalExportDialog extends StatefulWidget {
   final double? distanceKm;
   final double? lat;
   final double? lon;
-  final List<({String sci, String common, int count, int activeMinutes})> species;
-  final List<int> hourlySpecies;
-  final List<int> hourlyActiveMinutes;
-  final List<int> hourlyCalls;
+  final List<ChecklistSpecies> species;
+  final List<int>? hourlySpecies;
+  final List<int>? hourlyActiveMinutes;
+  final List<int>? hourlyCalls;
   final Map<String, dynamic>? weather;
   final String verifierName;
 
@@ -2464,10 +2464,10 @@ class EcologicalExportDialog extends StatefulWidget {
     double? distanceKm,
     double? lat,
     double? lon,
-    required List<({String sci, String common, int count, int activeMinutes})> species,
-    required List<int> hourlySpecies,
-    required List<int> hourlyActiveMinutes,
-    required List<int> hourlyCalls,
+    required List<ChecklistSpecies> species,
+    List<int>? hourlySpecies,
+    List<int>? hourlyActiveMinutes,
+    List<int>? hourlyCalls,
     Map<String, dynamic>? weather,
     String verifierName = '',
   }) {
@@ -2510,6 +2510,38 @@ class _EcologicalExportDialogState extends State<EcologicalExportDialog> {
   _ExportFormat _format = _ExportFormat.dwc;
   _ExportFileType _fileType = _ExportFileType.csv;
   CoordinatePrivacy _privacy = CoordinatePrivacy.publicBlurred2km;
+
+  bool get _hasOccurrences => widget.records.isNotEmpty;
+  bool get _hasChecklist => widget.species.isNotEmpty;
+  bool get _hasHourly =>
+      widget.hourlySpecies != null ||
+      widget.hourlyActiveMinutes != null ||
+      widget.hourlyCalls != null;
+
+  bool _isAvailable(_ExportFormat fmt) => switch (fmt) {
+        _ExportFormat.dwc || _ExportFormat.irecord => _hasOccurrences,
+        _ExportFormat.bto => _hasChecklist,
+        _ExportFormat.gcse => _hasHourly,
+      };
+
+  String _unavailableReason(_ExportFormat fmt) => switch (fmt) {
+        _ExportFormat.dwc ||
+        _ExportFormat.irecord =>
+          'Individual call records are unavailable for multi-day summaries — use Species Checklist or open a single day.',
+        _ExportFormat.bto => 'No species recorded in this period.',
+        _ExportFormat.gcse => 'Hourly breakdown is unavailable for this period.',
+      };
+
+  @override
+  void initState() {
+    super.initState();
+    for (final fmt in _ExportFormat.values) {
+      if (_isAvailable(fmt)) {
+        _format = fmt;
+        break;
+      }
+    }
+  }
 
   String _buildPayload() => switch ((_format, _fileType)) {
         (_ExportFormat.dwc, _ExportFileType.csv) => exportDarwinCoreCsv(
@@ -2644,6 +2676,7 @@ class _EcologicalExportDialogState extends State<EcologicalExportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final canExport = _isAvailable(_format);
     final showPrivacy = _format != _ExportFormat.gcse;
     return AlertDialog(
       backgroundColor: paper,
@@ -2684,8 +2717,13 @@ class _EcologicalExportDialogState extends State<EcologicalExportDialog> {
               ),
               const SizedBox(height: 6),
               Text(
-                _format.description,
-                style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13, color: sepia),
+                canExport ? _format.description : _unavailableReason(_format),
+                style: TextStyle(
+                  fontFamily: serif,
+                  fontStyle: FontStyle.italic,
+                  fontSize: 13,
+                  color: canExport ? sepia : heartRed,
+                ),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -2726,13 +2764,13 @@ class _EcologicalExportDialogState extends State<EcologicalExportDialog> {
       actions: [
         IconButton(
           tooltip: 'Download ${_fileType.label}',
-          icon: const Icon(Symbols.download, size: 20, color: ink),
-          onPressed: () => _downloadExport(context),
+          icon: Icon(Symbols.download, size: 20, color: canExport ? ink : ink.withValues(alpha: 0.35)),
+          onPressed: canExport ? () => _downloadExport(context) : null,
         ),
         IconButton(
           tooltip: 'Share ${_fileType.label}',
-          icon: const Icon(Symbols.ios_share, size: 20, color: ink),
-          onPressed: () => _shareExport(context),
+          icon: Icon(Symbols.ios_share, size: 20, color: canExport ? ink : ink.withValues(alpha: 0.35)),
+          onPressed: canExport ? () => _shareExport(context) : null,
         ),
       ],
     );

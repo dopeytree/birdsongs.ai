@@ -278,6 +278,23 @@ String exportDarwinCoreJson(
       'records': _stripNulls(_darwinCoreRows(records, privacy: privacy, defaultObserver: defaultObserver)),
     });
 
+/// Species summary row for BTO BirdTrack / eBird checklist exports.
+class ChecklistSpecies {
+  const ChecklistSpecies({
+    required this.sci,
+    required this.common,
+    required this.count,
+    required this.activeMinutes,
+    this.isBat = false,
+  });
+
+  final String sci;
+  final String common;
+  final int count;
+  final int activeMinutes;
+  final bool isBat;
+}
+
 const List<String> _btoColumns = [
   'scientificName',
   'commonName',
@@ -304,23 +321,33 @@ List<Map<String, Object?>> _birdTrackRows({
   double? distanceKm,
   double? lat,
   double? lon,
-  required List<({String sci, String common, int count, int activeMinutes})> species,
+  required List<ChecklistSpecies> species,
   CoordinatePrivacy privacy = CoordinatePrivacy.publicBlurred2km,
   String observer = '',
 }) {
   final protocol = distanceKm != null && distanceKm >= 0.05 ? 'Traveling' : 'Stationary';
   final durMin = duration?.inMinutes;
   final distStr = distanceKm?.toStringAsFixed(2);
+  // All checklist rows share one survey location, so blur the entire
+  // checklist whenever any included species is protected or a bat.
+  final hasSensitive = species.any(
+    (sp) =>
+        sp.isBat ||
+        isSensitiveLocationSpecies(
+          sp.sci,
+          common: sp.common,
+        ),
+  );
+  final pos = applyCoordinatePrivacy(
+    lat: lat,
+    lon: lon,
+    sci: '',
+    classification: hasSensitive ? 'bat' : null,
+    privacy: privacy,
+  );
   return [
     for (final sp in species)
       () {
-        final pos = applyCoordinatePrivacy(
-          lat: lat,
-          lon: lon,
-          sci: sp.sci,
-          common: sp.common,
-          privacy: privacy,
-        );
         final cons = conservationStatusOf(sp.sci);
         return <String, Object?>{
           'scientificName': sp.sci,
@@ -344,7 +371,7 @@ List<Map<String, Object?>> _birdTrackRows({
   ];
 }
 
-/// Effort-normalised BTO BirdTrack / eBird checklist CSV.
+/// Effort-normalised intermediate species checklist CSV for BTO BirdTrack / eBird workflows.
 String exportBirdTrackChecklistCsv({
   required String locationName,
   required DateTime start,
@@ -352,7 +379,7 @@ String exportBirdTrackChecklistCsv({
   double? distanceKm,
   double? lat,
   double? lon,
-  required List<({String sci, String common, int count, int activeMinutes})> species,
+  required List<ChecklistSpecies> species,
   CoordinatePrivacy privacy = CoordinatePrivacy.publicBlurred2km,
   String observer = '',
 }) =>
@@ -371,7 +398,7 @@ String exportBirdTrackChecklistCsv({
       ),
     );
 
-/// Effort-normalised BTO BirdTrack / eBird checklist JSON matching [exportBirdTrackChecklistCsv].
+/// Effort-normalised intermediate species checklist JSON matching [exportBirdTrackChecklistCsv].
 String exportBirdTrackChecklistJson({
   required String locationName,
   required DateTime start,
@@ -379,7 +406,7 @@ String exportBirdTrackChecklistJson({
   double? distanceKm,
   double? lat,
   double? lon,
-  required List<({String sci, String common, int count, int activeMinutes})> species,
+  required List<ChecklistSpecies> species,
   CoordinatePrivacy privacy = CoordinatePrivacy.publicBlurred2km,
   String observer = '',
 }) =>
@@ -483,9 +510,9 @@ const List<String> _gcseColumns = [
 
 List<Map<String, Object?>> _gcseRows({
   required String dateLabel,
-  required List<int> hourlySpecies,
-  required List<int> hourlyActiveMinutes,
-  required List<int> hourlyCalls,
+  List<int>? hourlySpecies,
+  List<int>? hourlyActiveMinutes,
+  List<int>? hourlyCalls,
   Map<String, dynamic>? weather,
 }) {
   final temp = weather?['temperatureC'] as num?;
@@ -495,9 +522,10 @@ List<Map<String, Object?>> _gcseRows({
       <String, Object?>{
         'Date': dateLabel,
         'Hour': '${_two(h)}:00',
-        'Species richness': h < hourlySpecies.length ? hourlySpecies[h] : 0,
-        'Active minutes': h < hourlyActiveMinutes.length ? hourlyActiveMinutes[h] : 0,
-        'Calls': h < hourlyCalls.length ? hourlyCalls[h] : 0,
+        'Species richness': hourlySpecies != null && h < hourlySpecies.length ? hourlySpecies[h] : null,
+        'Active minutes':
+            hourlyActiveMinutes != null && h < hourlyActiveMinutes.length ? hourlyActiveMinutes[h] : null,
+        'Calls': hourlyCalls != null && h < hourlyCalls.length ? hourlyCalls[h] : null,
         'Temperature C': temp,
         'Weather': symbol,
       },
@@ -507,9 +535,9 @@ List<Map<String, Object?>> _gcseRows({
 /// GCSE Natural History / Geography hourly fieldwork CSV (`00:00`..`23:00`).
 String exportGcseFieldworkCsv({
   required String dateLabel,
-  required List<int> hourlySpecies,
-  required List<int> hourlyActiveMinutes,
-  required List<int> hourlyCalls,
+  List<int>? hourlySpecies,
+  List<int>? hourlyActiveMinutes,
+  List<int>? hourlyCalls,
   Map<String, dynamic>? weather,
 }) =>
     _mapsToCsv(
@@ -526,9 +554,9 @@ String exportGcseFieldworkCsv({
 /// GCSE Natural History / Geography hourly fieldwork JSON (`00:00`..`23:00`).
 String exportGcseFieldworkJson({
   required String dateLabel,
-  required List<int> hourlySpecies,
-  required List<int> hourlyActiveMinutes,
-  required List<int> hourlyCalls,
+  List<int>? hourlySpecies,
+  List<int>? hourlyActiveMinutes,
+  List<int>? hourlyCalls,
   Map<String, dynamic>? weather,
 }) =>
     _prettyJson({

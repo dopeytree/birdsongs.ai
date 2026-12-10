@@ -1,8 +1,9 @@
 /// Compile-time feature flags for TestFlight / App Store builds.
 ///
 /// Defaults are release-safe (`false`) so internal curation controls, debug
-/// readouts, non-commercial test models, and unrefined GBIF bird overlays stay
-/// hidden in public builds.
+/// readouts, and unrefined GBIF bird overlays stay hidden in public builds.
+/// (This app is non-commercial, so CC BY-NC-SA models such as BirdNET v2.4
+/// remain available.)
 ///
 /// To re-enable everything locally during development, pass:
 ///   --dart-define=DEV_TOOLS=true

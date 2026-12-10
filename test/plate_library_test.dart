@@ -66,12 +66,15 @@ void main() {
 
   test('Dr. Rose Pipistrelle artworks score strictly higher than other bat illustrators', () {
     const sci = 'Pipistrellus pipistrellus', common = 'Common Pipistrelle';
-    final rose = PlateLibrary.scorePlate('Common pipistrelle Dr. Rose Pipistrelle.png', sci, common);
-    final thorburn = PlateLibrary.scorePlate('British mammals (Pl. 3) Thorburn.jpg', sci, common);
-    final macgillivray = PlateLibrary.scorePlate('British quadrupeds Macgillivray.jpg', sci, common);
+    final plain = PlateLibrary.scorePlate('Pipistrellus pipistrellus plate.png', sci, common);
+    final rose = PlateLibrary.scorePlate('Pipistrellus pipistrellus Dr. Rose Pipistrelle.png', sci, common);
+    final thorburn = PlateLibrary.scorePlate('Pipistrellus pipistrellus Thorburn.jpg', sci, common);
+    final macgillivray = PlateLibrary.scorePlate('Pipistrellus pipistrellus Macgillivray.jpg', sci, common);
     final brehm = PlateLibrary.scorePlate('Pipistrellus pipistrellus Brehm.jpg', sci, common);
-    final dobson = PlateLibrary.scorePlate('Dobson Chiroptera plate.jpg', sci, common);
-    final iconographia = PlateLibrary.scorePlate('Vespertilio pipistrellus Iconographia Zoologica.tif', sci, common);
+    final dobson = PlateLibrary.scorePlate('Pipistrellus pipistrellus Dobson.jpg', sci, common);
+    final iconographia =
+        PlateLibrary.scorePlate('Pipistrellus pipistrellus Iconographia Zoologica.tif', sci, common);
+    expect(rose - plain, 200);
     expect(rose, greaterThan(thorburn));
     expect(rose, greaterThan(macgillivray));
     expect(rose, greaterThan(brehm));

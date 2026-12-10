@@ -183,13 +183,11 @@ class _Cluster {
     required this.anchorAt,
     required this.representative,
     required String sourceKey,
-  })  : seenSources = {if (sourceKey.isNotEmpty) sourceKey},
-        lastAtBySource = {if (sourceKey.isNotEmpty) sourceKey: representative.at};
+  }) : seenSources = {if (sourceKey.isNotEmpty) sourceKey};
 
   final DateTime anchorAt;
   StationCall representative;
   final Set<String> seenSources;
-  final Map<String, DateTime> lastAtBySource;
 }
 
 /// Deduplicates simultaneous detections of the same species across multiple
@@ -240,9 +238,8 @@ DedupResult deduplicateStationCalls(
           if (sinceAnchorMs <= multiMs) {
             merged = true;
           }
-        } else if (active.lastAtBySource.containsKey(srcKey)) {
-          final sinceSameSrcMs = c.at.difference(active.lastAtBySource[srcKey]!).inMilliseconds;
-          if (sinceSameSrcMs <= multiMs) {
+        } else if (active.seenSources.contains(srcKey)) {
+          if (sinceAnchorMs <= multiMs) {
             merged = true;
           }
         } else if (crossSource && !active.seenSources.contains(srcKey) && sinceAnchorMs <= crossMs) {
@@ -260,7 +257,6 @@ DedupResult deduplicateStationCalls(
         }
         if (srcKey.isNotEmpty) {
           active.seenSources.add(srcKey);
-          active.lastAtBySource[srcKey] = c.at;
         }
       } else {
         if (active != null) out.add(active.representative);

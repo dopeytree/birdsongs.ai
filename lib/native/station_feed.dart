@@ -221,6 +221,25 @@ class StationSpecies {
         hourly: hourly,
         bwId: bwId,
       );
+
+  StationSpecies withBwId(String id) => StationSpecies(
+        sci: sci,
+        common: common,
+        count: count,
+        rawCount: rawCount,
+        activeMinutes: activeMinutes,
+        visits: visits,
+        isBat: isBat,
+        displayWeight: displayWeight,
+        sources: sources,
+        first: first,
+        last: last,
+        maxConf: maxConf,
+        avgConf: avgConf,
+        daysKnown: daysKnown,
+        hourly: hourly,
+        bwId: id,
+      );
 }
 
 /// One of a species' latest recordings at a station.
@@ -262,6 +281,7 @@ class StationCall {
     this.sourceName,
     this.modelType,
     this.speciesClass,
+    this.bwSpeciesId,
   });
 
   /// The station's own number for it.
@@ -293,6 +313,9 @@ class StationCall {
 
   /// Taxon classification from BirdWeather (`"avian"` or `"bat"`).
   final String? speciesClass;
+
+  /// BirdWeather's species ID for archival queries without losing per-species lookups.
+  final String? bwSpeciesId;
 }
 
 /// BirdNET-Go's daily lists for several [dates] ({date: [{scientific_name,
@@ -583,6 +606,22 @@ class StationFeed extends ChangeNotifier {
   String get _bwId => station.birdweather.replaceAll(RegExp(r'\D'), '');
 
   int _run = 0;
+  final Map<String, String> _bwSpeciesIds = {};
+
+  List<StationSpecies> _rememberAndFillBwIds(List<StationSpecies> rows) {
+    for (final r in rows) {
+      if (r.bwId != null && r.bwId!.isNotEmpty) {
+        _bwSpeciesIds[r.sci] = r.bwId!;
+      }
+    }
+    return [
+      for (final r in rows)
+        if ((r.bwId == null || r.bwId!.isEmpty) && _bwSpeciesIds.containsKey(r.sci))
+          r.withBwId(_bwSpeciesIds[r.sci]!)
+        else
+          r,
+    ];
+  }
 
   @override
   void dispose() {
@@ -766,7 +805,7 @@ class StationFeed extends ChangeNotifier {
       notifyListeners();
     }
     try {
-      var got = _bw ? await _speciesBW() : await _speciesGo();
+      var (got, fetchedCalls) = _bw ? await _speciesBW() : await _speciesGo();
       if (run != _run) return;
       lightNote = null;
       if (light != Light.all && !_bw) {
@@ -783,6 +822,7 @@ class StationFeed extends ChangeNotifier {
         }
       }
       species = got;
+      dayCalls = fetchedCalls;
       error = null;
       // one day on show: keep it (today's again, as it fills); then the
       // back days, quietly
@@ -824,17 +864,18 @@ class StationFeed extends ChangeNotifier {
     return jsonDecode(body);
   }
 
-  Future<List<StationSpecies>> _speciesGo() async {
+  Future<(List<StationSpecies>, List<StationCall>?)> _speciesGo() async {
     final (from, to) = _range;
     final today = _dayOf(DateTime.now());
     // One day is counted from the raw detections: BirdNET-Go's daily summary
     // leaves out bat species the detections list has (its own page shows
     // them). A range keeps the summary, which is small enough to ask for whole.
     final List<StationSpecies> rows;
+    List<StationCall>? fetchedCalls;
     if (from == to) {
-      rows = await _dayFromDetections(from);
+      (rows, fetchedCalls) = await _dayFromDetections(from);
     } else {
-      dayCalls = null;
+      fetchedCalls = null;
       if (day == null && span == Span.all) {
         final saved = archive == null ? null : await archive!.allSavedCalls(before: today);
         List<StationCall>? todayCalls;
@@ -913,7 +954,7 @@ class StationFeed extends ChangeNotifier {
     } else {
       weather = null;
     }
-    return rows;
+    return (rows, fetchedCalls);
   }
 
   bool _askedPlace = false;
@@ -978,25 +1019,25 @@ class StationFeed extends ChangeNotifier {
   /// One day's species, counted from the raw detections rather than the
   /// summary. Falls back to the day's summary if the station won't list its
   /// calls.
-  Future<List<StationSpecies>> _dayFromDetections(DateTime d) async {
+  Future<(List<StationSpecies>, List<StationCall>?)> _dayFromDetections(DateTime d) async {
     final today = _dayOf(DateTime.now());
     if (d.isBefore(today) && archive != null) {
       final cached = await archive!.callsOn(d);
       if (cached != null) {
-        dayCalls = cached;
-        return speciesOfCalls(cached, filter: station.filterConfig);
+        return (speciesOfCalls(cached, filter: station.filterConfig), cached);
       }
     }
     try {
       final calls = await _callsGo(d);
-      dayCalls = calls;
-      return speciesOfCalls(calls, filter: station.filterConfig);
+      return (speciesOfCalls(calls, filter: station.filterConfig), calls);
     } catch (e) {
       debugPrint('station day from detections: $e');
-      dayCalls = null;
-      return applyStationWeights(
-        birdnetRows(await _get('/api/v2/analytics/species/daily?date=${ymd(d)}'), d),
-        station.filterConfig,
+      return (
+        applyStationWeights(
+          birdnetRows(await _get('/api/v2/analytics/species/daily?date=${ymd(d)}'), d),
+          station.filterConfig,
+        ),
+        null,
       );
     }
   }
@@ -1072,7 +1113,7 @@ class StationFeed extends ChangeNotifier {
     for (var page = 0; page < 100; page++) {
       final j = await _gql(
           r'query($ids:[ID!],$p:InputDuration,$after:String){detections(stationIds:$ids,period:$p,first:100,after:$after)'
-          r'{pageInfo{hasNextPage endCursor} nodes{id timestamp confidence species{commonName scientificName classification}'
+          r'{pageInfo{hasNextPage endCursor} nodes{id timestamp confidence species{id commonName scientificName classification}'
           r' soundscape{url startTime endTime}}}}',
           {'ids': [_bwId], 'p': _bwPeriod((d, d)), 'after': after});
       final c = (j['detections'] as Map?) ?? const {};
@@ -1093,6 +1134,7 @@ class StationFeed extends ChangeNotifier {
           audioUrl: sc['url'] as String?,
           clip: a != null && b != null && b > a ? (a, b) : null,
           speciesClass: sp['classification'] as String?,
+          bwSpeciesId: sp['id'] != null ? '${sp['id']}' : null,
         ));
       }
       final info = (c['pageInfo'] as Map?) ?? const {};
@@ -1167,7 +1209,7 @@ class StationFeed extends ChangeNotifier {
 
   bool _checked = false;
 
-  Future<List<StationSpecies>> _speciesBW() async {
+  Future<(List<StationSpecies>, List<StationCall>?)> _speciesBW() async {
     if (!_checked) {
       // once: the station exists and is public, when its records begin,
       // its time zone and where it is
@@ -1188,11 +1230,9 @@ class StationFeed extends ChangeNotifier {
     if (from == to && from.isBefore(today) && archive != null) {
       final cached = await archive!.callsOn(from);
       if (cached != null) {
-        dayCalls = cached;
-        return speciesOfCalls(cached, filter: station.filterConfig);
+        return (_rememberAndFillBwIds(speciesOfCalls(cached, filter: station.filterConfig)), cached);
       }
     }
-    dayCalls = null;
     List<StationSpecies>? archivedForRange;
     if (from != to && archive != null) {
       if (day == null && span == Span.all) {
@@ -1203,7 +1243,7 @@ class StationFeed extends ChangeNotifier {
       } else {
         final partial = await archive!.callsInRangePartial(from, to);
         if (partial.complete && to.isBefore(today)) {
-          return speciesOfCalls(partial.calls, filter: station.filterConfig);
+          return (_rememberAndFillBwIds(speciesOfCalls(partial.calls, filter: station.filterConfig)), null);
         }
         if (partial.calls.isNotEmpty) {
           archivedForRange = speciesOfCalls(partial.calls, filter: station.filterConfig);
@@ -1238,12 +1278,13 @@ class StationFeed extends ChangeNotifier {
           count: count,
           isBat: isBatSpecies(sci, common: common, classification: s['classification'] as String?),
           last: lastBySci[sci],
-          bwId: '${o['speciesId']}'));
+          bwId: o['speciesId'] != null ? '${o['speciesId']}' : null));
     }
-    return applyStationWeights(
+    final weighted = applyStationWeights(
       archivedForRange == null ? out : mergeArchivedVisits(out, archivedForRange),
       station.filterConfig,
     );
+    return (_rememberAndFillBwIds(weighted), null);
   }
 
   // ---- a bird's card -------------------------------------------------------------

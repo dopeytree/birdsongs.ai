@@ -114,6 +114,7 @@ class _Row {
 class _NativePlateState extends State<NativePlate> {
   PlateLibrary? _lib;
   SpeciesTraits? _traits;
+  String? _pendingOpenSci;
 
   // the map's extras, shared by the map and "Passed on the way"
   final _landmarks = LandmarkLookup();
@@ -422,6 +423,13 @@ class _NativePlateState extends State<NativePlate> {
       lib.codexServerUrl = app.settings.codexServerBase;
       if (mounted) {
         setState(() => _lib = lib);
+        final pending = _pendingOpenSci;
+        if (pending != null) {
+          _pendingOpenSci = null;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _openCardBySci(pending);
+          });
+        }
       } else {
         lib.close();
       }
@@ -1305,9 +1313,7 @@ class _NativePlateState extends State<NativePlate> {
     final cleanSci = sci.trim();
     if (!mounted || cleanSci.isEmpty) return;
     if (_lib == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _lib != null) _openCardBySci(cleanSci);
-      });
+      _pendingOpenSci = cleanSci;
       return;
     }
     final ses = _feed == null ? app.store.selected : null;
@@ -1375,13 +1381,20 @@ class _NativePlateState extends State<NativePlate> {
   Future<void> _openCurrentExport(BuildContext ctx, {Session? localSession}) async {
     final f = localSession != null ? null : _feed;
     if (f != null) {
-      final species = f.species ?? const <StationSpecies>[];
+      final species = [
+        for (final s in f.species ?? const <StationSpecies>[])
+          if (!app.settings.isIgnoredSpecies(s.common, s.sci)) s,
+      ];
       final calls = f.dayCalls == null
           ? null
           : [
               for (final c in f.dayCalls!)
                 if (!app.settings.isIgnoredSpecies(c.common, c.sci)) c,
             ];
+      if (species.isEmpty && (calls == null || calls.isEmpty)) {
+        _say('Nothing heard in this period yet.');
+        return;
+      }
       final records = [
         for (final c in calls ?? const <StationCall>[])
           EcologicalRecord.fromStationCall(c, f.station, place: f.place),
@@ -1389,8 +1402,10 @@ class _NativePlateState extends State<NativePlate> {
       final hourlySp = List<int>.filled(24, 0);
       final hourlyCalls = List<int>.filled(24, 0);
       final hourlyMinBins = List.generate(24, (_) => <int>{});
+      var hasHourly = false;
       for (final s in species) {
         if (s.hourly != null && s.hourly!.length == 24) {
+          hasHourly = true;
           for (var h = 0; h < 24; h++) {
             if (s.hourly![h] > 0) {
               hourlySp[h]++;
@@ -1407,21 +1422,22 @@ class _NativePlateState extends State<NativePlate> {
         records: records,
         locationName: f.station.name,
         dateLabel: f.dates,
-        start: f.day ?? DateTime.now(),
+        start: f.day ?? f.range.$1,
         lat: f.place?.$1,
         lon: f.place?.$2,
         species: [
           for (final s in species)
-            (
+            ChecklistSpecies(
               sci: s.sci,
               common: app.curation.commonName(s.sci, s.common),
               count: s.count,
               activeMinutes: s.activeMinutes,
+              isBat: s.isBat,
             ),
         ],
-        hourlySpecies: hourlySp,
-        hourlyActiveMinutes: [for (final b in hourlyMinBins) b.length],
-        hourlyCalls: hourlyCalls,
+        hourlySpecies: hasHourly ? hourlySp : null,
+        hourlyActiveMinutes: calls != null ? [for (final b in hourlyMinBins) b.length] : null,
+        hourlyCalls: hasHourly ? hourlyCalls : null,
         weather: f.weather,
         verifierName: app.settings.verifierName,
       );
@@ -1473,7 +1489,7 @@ class _NativePlateState extends State<NativePlate> {
       lon: ses.lon,
       species: [
         for (final e in bySci.entries)
-          (
+          ChecklistSpecies(
             sci: e.key,
             common: e.value.common,
             count: e.value.count,
@@ -1562,50 +1578,54 @@ class _NativePlateState extends State<NativePlate> {
         _say('Nothing heard in this period yet.');
         return;
       }
+      final snapshotDates = f.dates;
+      final snapshotWeather = f.weather;
+      final snapshotPlace = f.place;
+      final snapshotIsSingleDay = f.day != null || f.span == Span.today;
+      final snapshotDayCalls = f.dayCalls == null
+          ? null
+          : [
+              for (final c in f.dayCalls!)
+                if (!app.settings.isIgnoredSpecies(c.common, c.sci)) c,
+            ];
       var stationPlaceName = _stationPlaceNames[f.station.id];
       var stationPlaceArea = _stationPlaceAreas[f.station.id];
-      if (f.place != null && (stationPlaceName == null || stationPlaceArea == null)) {
+      if (snapshotPlace != null && (stationPlaceName == null || stationPlaceArea == null)) {
         if (stationPlaceName == null) {
-          final resolved = await nearestPlace(f.place!.$1, f.place!.$2);
-          if (!mounted) return;
+          final resolved = await nearestPlace(snapshotPlace.$1, snapshotPlace.$2);
+          if (!mounted || _feed != f) return;
           if (resolved != null) {
             _stationPlaceNames[f.station.id] = resolved;
             stationPlaceName = resolved;
           }
         }
         if (stationPlaceArea == null) {
-          final resolvedArea = await areaOfWalk([f.place!]);
-          if (!mounted) return;
+          final resolvedArea = await areaOfWalk([snapshotPlace]);
+          if (!mounted || _feed != f) return;
           if (resolvedArea != null) {
             _stationPlaceAreas[f.station.id] = resolvedArea;
             stationPlaceArea = resolvedArea;
           }
         }
       }
-      final calls = f.dayCalls == null
-          ? null
-          : [
-              for (final c in f.dayCalls!)
-                if (!app.settings.isIgnoredSpecies(c.common, c.sci)) c,
-            ];
       final rarest = _rarestOf([
         for (final s in species)
           (sci: s.sci, common: app.curation.commonName(s.sci, s.common), count: s.count),
       ]);
       final summary = FieldNoteSummary.fromStationDay(
         station: f.station,
-        dateLabel: f.dates,
+        dateLabel: snapshotDates,
         species: species,
-        calls: calls,
-        weather: f.weather,
-        stationPlace: f.place,
+        calls: snapshotDayCalls,
+        weather: snapshotWeather,
+        stationPlace: snapshotPlace,
         placeName: stationPlaceName,
         placeArea: stationPlaceArea,
         rarestSpecies: rarest,
-        isSingleDay: f.day != null || f.span == Span.today,
+        isSingleDay: snapshotIsSingleDay,
         displayName: (sci, fallback) => app.curation.commonName(sci, fallback),
       );
-      final featuredSonograph = _pickFeaturedRemoteSonograph(summary, calls);
+      final featuredSonograph = _pickFeaturedRemoteSonograph(summary, snapshotDayCalls);
       if (!mounted) return;
       await WalkSummarySheet.show(
         context,
@@ -1861,6 +1881,7 @@ class _NativePlateState extends State<NativePlate> {
   }
 
   Future<void> _openStationSummaryWhenReady(StationFeed f, {bool force = false}) async {
+    var timedOut = false;
     if (f.loading) {
       final done = Completer<void>();
       void onFeed() {
@@ -1869,12 +1890,19 @@ class _NativePlateState extends State<NativePlate> {
 
       f.addListener(onFeed);
       try {
-        await done.future.timeout(const Duration(seconds: 6), onTimeout: () {});
+        await done.future.timeout(
+          const Duration(seconds: 6),
+          onTimeout: () {
+            timedOut = true;
+          },
+        );
       } finally {
         f.removeListener(onFeed);
       }
     }
-    if (!mounted || _feed != f || (!force && !app.settings.autoShowSummary)) return;
+    if (timedOut || f.loading || !mounted || _feed != f || (!force && !app.settings.autoShowSummary)) {
+      return;
+    }
     final hasSpecies = (f.species ?? const <StationSpecies>[]).any(
       (s) => !app.settings.isIgnoredSpecies(s.common, s.sci),
     );
@@ -2147,7 +2175,7 @@ class _NativePlateState extends State<NativePlate> {
       _watchTick?.cancel();
       _watchTick = null;
       _watchEndsAt = null;
-      final ended = app.store.selected;
+      final ended = engine.session ?? app.store.selected;
       await engine.stop();
       if (!mounted || ended == null) return;
       final hasBirds = app.store
@@ -2528,6 +2556,7 @@ class _NativePlateState extends State<NativePlate> {
       for (final d in store.forPlate(model))
         if (!app.settings.isIgnoredSpecies(d.common, d.sci)) d
     ];
+    final cardSession = store.selected;
     BirdCard.show(
       context,
       BirdCard(
@@ -2552,12 +2581,10 @@ class _NativePlateState extends State<NativePlate> {
         onOpenNearby: openNearby,
         onOpenFullMap: openFullMap,
         onDeleteDetection: (d) => store.deleteDetection(d),
-        onDeleteSpeciesFromSession: store.selected == null
+        onDeleteSpeciesFromSession: cardSession == null
             ? null
             : () async {
-                final ses = store.selected;
-                if (ses == null) return;
-                final removed = await store.deleteSpeciesFromSession(ses, r.sci);
+                final removed = await store.deleteSpeciesFromSession(cardSession, r.sci);
                 if (mounted && removed > 0) {
                   _say('Removed ${r.common} from this session.');
                 }
@@ -3960,7 +3987,7 @@ class _NativePlateState extends State<NativePlate> {
       if (!_homeSortAsc) {
         switch (_homeSort) {
           case 'visits':
-            return (r.visits > 0 ? r.visits : r.count).toDouble();
+            return r.displayWeight ?? (r.visits > 0 ? r.visits : r.count).toDouble();
           case 'calls':
             return r.displayWeight ?? r.count.toDouble();
           case 'wingspan':

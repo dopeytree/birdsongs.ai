@@ -57,6 +57,7 @@ const Map<String, String> _conservationSynonyms = {
   'Sylvia undata': 'Curruca undata',
   'Parus cristatus': 'Lophophanes cristatus',
   'Sterna caspia': 'Hydroprogne caspia',
+  'Astur gentilis': 'Accipiter gentilis',
 };
 
 String _normalizeConservationSci(String sci) {

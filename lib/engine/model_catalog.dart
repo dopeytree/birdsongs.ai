@@ -5,8 +5,8 @@
 // (assets/models/model_config.json). Every model is downloaded on the device
 // at runtime; nothing large is committed to this repo.
 //
-// TEST BUILD: models marked `releaseOk: false` are here for research and
-// comparison only and must be dropped before anything is sold.
+// This app is non-commercial, so CC BY-NC-SA models (e.g. BirdNET v2.4) are
+// permitted in release builds alongside MIT / CC-BY models.
 
 /// How a model's raw output becomes a 0..1 score per species.
 enum Activation {
@@ -293,7 +293,7 @@ final catalog = <ModelSpec>[
     name: 'BirdNET v2.4, FP32',
     family: 'BirdNET v2.4',
     licence: 'CC BY-NC-SA 4.0',
-    releaseOk: false,
+    releaseOk: true,
     sampleRate: 48000,
     windowSeconds: 3,
     activation: Activation.sigmoid,
@@ -307,7 +307,7 @@ final catalog = <ModelSpec>[
       'birdnet_v2.4_labels.txt',
       0,
     ),
-    note: 'What most BirdNET-Go stations run. Non-commercial: testing only.',
+    note: 'What most BirdNET-Go stations run. CC BY-NC-SA 4.0 (non-commercial).',
   ),
 ];
 

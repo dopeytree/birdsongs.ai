@@ -10,6 +10,7 @@ import 'package:birdsong_app/store/detection_store.dart';
 import 'package:birdsong_app/store/journal_store.dart';
 import 'package:birdsong_app/ui/paper_surface.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -201,6 +202,7 @@ void main() {
     );
 
     String? openedSci;
+    var openedMap = false;
     var openedFinds = false;
     var steppedPrev = false;
     var openedCal = false;
@@ -210,7 +212,7 @@ void main() {
           body: WalkSummarySheet(
             summary: summary,
             onOpenSpecies: (sci) => openedSci = sci,
-            onOpenMap: () {},
+            onOpenMap: () => openedMap = true,
             onOpenFinds: () => openedFinds = true,
             canStepPrev: true,
             onStepPrev: () => steppedPrev = true,
@@ -249,6 +251,10 @@ void main() {
     await tester.tap(find.byTooltip('Calendar'));
     await tester.pump();
     expect(openedCal, isTrue);
+
+    await tester.tap(find.byType(FlutterMap));
+    await tester.pump();
+    expect(openedMap, isTrue);
 
     await tester.tap(find.text('Common Swift').first);
     await tester.pumpAndSettle();

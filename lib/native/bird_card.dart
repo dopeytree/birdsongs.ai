@@ -781,6 +781,13 @@ class _BirdCardState extends State<BirdCard> {
             darkBackground: _sonographPalette.isDark,
             palette: _sonographPalette,
             showPlayButton: true,
+            canPlay: () {
+              if (widget.isRecording?.call() == true) {
+                _notifyPlaybackBlocked();
+                return false;
+              }
+              return true;
+            },
           ),
         ),
       );
@@ -1236,7 +1243,22 @@ class _BirdCardState extends State<BirdCard> {
       if (!mounted) return;
       setState(() => _playing = null);
     }
-    await onDelete(det);
+    try {
+      await onDelete(det);
+    } catch (e) {
+      debugPrint('delete detection: $e');
+      if (mounted) {
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.hideCurrentSnackBar();
+        messenger?.showSnackBar(
+          const SnackBar(
+            content: Text('Could not delete recording.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
     if (!mounted) return;
     final remaining = visibleRecs.where((x) => x.key != r.key).toList();
     setState(() => _deletedKeys.add(r.key));
