@@ -15,6 +15,7 @@ Rules in brief:
   exists), work inside that sibling folder, and tell Ed the path. Clean up
   merged worktrees with `git worktree remove ../birdsongs-<branch>`.
 - Commit on the current branch; push every branch. `git add` by name.
+- Never auto-merge PRs — leave every PR open for Ed and CodeRabbit, and keep each PR ≤ 90 reviewable files (splitting larger branches into stacked PRs).
 - Ask Ed before large or visual decisions, and before starting the next
   piece of the refactor. Show an idea or a small test first. The look is
   vintage: paper, sepia ink, serif, engraved plates. Never modern or
