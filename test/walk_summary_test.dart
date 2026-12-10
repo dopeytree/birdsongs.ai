@@ -252,7 +252,7 @@ void main() {
     await tester.pump();
     expect(openedCal, isTrue);
 
-    await tester.tap(find.byType(FlutterMap));
+    await tester.tap(find.byType(FlutterMap), warnIfMissed: false);
     await tester.pump();
     expect(openedMap, isTrue);
 
@@ -291,19 +291,30 @@ void main() {
         lon: -2.75,
         placeName: 'Stockhill',
       ),
+      // Re-hearing an earlier lifer later should NOT override Latest find or Last discovery location.
+      JournalEntry(
+        sci: 'Erithacus rubecula',
+        common: 'European Robin',
+        firstSeenAt: DateTime(2026, 11, 5, 7, 30),
+        lastSeenAt: DateTime(2026, 12, 9, 10, 0),
+        count: 14,
+        lat: 51.01,
+        lon: -2.99,
+        placeName: 'Back Garden',
+      ),
     ];
 
     final summary = FieldNoteSummary.fromJournal(entries: entries, sessionCount: 12);
     expect(summary.isJournal, isTrue);
-    expect(summary.sourceTag, '2');
+    expect(summary.sourceTag, '3');
     expect(summary.sessionCount, 12);
     expect(summary.encouragementText, isNull);
-    expect(summary.subtitle, 'Hooray — 2 species discovered so far!');
+    expect(summary.subtitle, 'Hooray — 3 species discovered so far!');
     expect(summary.whereText, startsWith('Last discovery · Stockhill'));
-    expect(summary.mapPoints.length, 2);
+    expect(summary.mapPoints.length, 3);
     expect(summary.redListSpecies, isEmpty);
     expect(summary.rarestSpecies, isNull);
-    expect(summary.journalHighlights.any((h) => h.label == 'First find' && h.sci == 'Apus apus'), isTrue);
+    expect(summary.journalHighlights.any((h) => h.label == 'First find' && h.sci == 'Erithacus rubecula'), isTrue);
     expect(summary.journalHighlights.any((h) => h.label == 'Latest find' && h.sci == 'Strix aluco'), isTrue);
     final foundIds = [for (final c in summary.categoryBreakdown) if (c.count > 0) c.tag.id];
     expect(foundIds.indexOf('swallows_swifts'), lessThan(foundIds.indexOf('owls')));
@@ -336,12 +347,12 @@ void main() {
       find.byWidgetPredicate(
         (w) =>
             w is RichText &&
-            w.text.toPlainText().contains('Hooray – 2') &&
+            w.text.toPlainText().contains('Hooray – 3') &&
             w.text.toPlainText().contains('species discovered so far!'),
       ),
       findsOneWidget,
     );
-    expect(loadedRequests, containsAll(['Apus apus', 'Strix aluco']));
+    expect(loadedRequests, containsAll(['Erithacus rubecula', 'Strix aluco']));
     expect(find.text('1×'), findsWidgets);
     expect(find.text('Milestones & records'), findsOneWidget);
     expect(find.text('Finds'), findsNothing);

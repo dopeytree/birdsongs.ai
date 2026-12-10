@@ -1497,8 +1497,10 @@ class SonographSpeciesGrid extends StatefulWidget {
 
 class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
   static const int _maxConcurrent = 4;
+  static const Duration _retryCooldown = Duration(seconds: 30);
 
   final Map<String, File?> _loaded = {};
+  final Map<String, DateTime> _failedAt = {};
   final Map<String, ({File? audioFile, String? audioUrl})> _loadedAudio = {};
   final Set<String> _enqueued = {};
   final Queue<String> _queue = Queue<String>();
@@ -1543,6 +1545,9 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
       return;
     }
     if (_loadingAudioSci == item.sci) return;
+    if (_failedAt.remove(item.sci) != null) {
+      _ensureRequested(item.sci);
+    }
     final seq = ++_playSeq;
     File? file = audioFile;
     String? url = audioUrl;
@@ -1592,6 +1597,8 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
 
   void _ensureRequested(String sci) {
     if (_loaded.containsKey(sci) || _enqueued.contains(sci) || _disposed) return;
+    final failedAt = _failedAt[sci];
+    if (failedAt != null && DateTime.now().difference(failedAt) < _retryCooldown) return;
     _enqueued.add(sci);
     _queue.add(sci);
     _drain();
@@ -1609,6 +1616,7 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
           _enqueued.remove(sci);
           if (_disposed || !mounted) return;
           setState(() {
+            _failedAt.remove(sci);
             _loaded[sci] = media?.sonogram;
             if (media != null) {
               _loadedAudio[sci] = (audioFile: media.audioFile, audioUrl: media.audioUrl);
@@ -1619,7 +1627,7 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
           _inFlight--;
           _enqueued.remove(sci);
           if (_disposed || !mounted) return;
-          setState(() => _loaded[sci] = null);
+          setState(() => _failedAt[sci] = DateTime.now());
           _drain();
         });
       } else {
@@ -1630,13 +1638,16 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
           _inFlight--;
           _enqueued.remove(sci);
           if (_disposed || !mounted) return;
-          setState(() => _loaded[sci] = file);
+          setState(() {
+            _failedAt.remove(sci);
+            _loaded[sci] = file;
+          });
           _drain();
         }).catchError((Object _) {
           _inFlight--;
           _enqueued.remove(sci);
           if (_disposed || !mounted) return;
-          setState(() => _loaded[sci] = null);
+          setState(() => _failedAt[sci] = DateTime.now());
           _drain();
         });
       }
@@ -1649,11 +1660,12 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
     if (!resolved) {
       _ensureRequested(item.sci);
     }
+    final refAudio = _loadedAudio[item.sci];
+    final showingRefMedia = refFile != null && refAudio != null;
     final activeFile = refFile ?? item.fallbackFile;
     final activeUrl = activeFile == null ? item.fallbackUrl : null;
-    final refAudio = _loadedAudio[item.sci];
-    final activeAudioFile = refAudio?.audioFile ?? item.fallbackAudioFile;
-    final activeAudioUrl = refAudio?.audioUrl ?? item.fallbackAudioUrl;
+    final File? activeAudioFile = showingRefMedia ? refAudio.audioFile : item.fallbackAudioFile;
+    final String? activeAudioUrl = showingRefMedia ? refAudio.audioUrl : item.fallbackAudioUrl;
     final canPlay = activeAudioFile != null ||
         (activeAudioUrl != null && activeAudioUrl.isNotEmpty) ||
         widget.referenceAudio != null;

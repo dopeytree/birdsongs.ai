@@ -172,6 +172,7 @@ void main() {
     expect(robin.count, 12);
     expect(robin.placeName, 'Loxley Wood');
     expect(journal.of('Strix aluco')?.common, 'Tawny Owl');
+    await journal.saved;
   });
 
   test('SpeciesNotifier formats exact message, respects toggle, and deduplicates per session', () async {
@@ -238,5 +239,71 @@ void main() {
     expect(await notifier.sendTestNotification(), isTrue);
     expect(delivered, hasLength(4));
     expect(delivered[3].body, 'Aye lovely a Northern Cardinal! ❤️‍🔥');
+  });
+
+  test('syncFromDetections(reconcileLocal: true) preserves ignored & remote entries and updates local discovery metadata', () async {
+    final settings = await Settings.load(root);
+    final journal = await JournalStore.open(root);
+    final store = await DetectionStore.open(root);
+
+    final ses = await store.startSession(at: DateTime(2026, 12, 5, 7, 0));
+    ses.placeName = 'Somerset Levels';
+    await store.add(
+      model: 'bnl-v3-10k',
+      sci: 'Erithacus rubecula',
+      common: 'European Robin',
+      confidence: 0.72,
+      at: DateTime(2026, 12, 5, 7, 5),
+      session: ses,
+    );
+    await store.add(
+      model: 'bnl-v3-10k',
+      sci: 'Erithacus rubecula',
+      common: 'European Robin',
+      confidence: 0.94,
+      at: DateTime(2026, 12, 5, 8, 15),
+      session: ses,
+    );
+    await store.add(
+      model: 'bnl-v3-10k',
+      sci: 'Columba palumbus',
+      common: 'Woodpigeon',
+      confidence: 0.88,
+      at: DateTime(2026, 12, 5, 7, 10),
+      session: ses,
+    );
+    await store.endSession(ses, at: DateTime(2026, 12, 5, 8, 30));
+
+    // Seed an entry from a remote session not yet downloaded locally.
+    journal.mergeFromSyncJson({
+      'version': 1,
+      'entries': [
+        {
+          'sci': 'Alcedo atthis',
+          'common': 'Common Kingfisher',
+          'firstSeenAt': DateTime(2026, 11, 20, 9, 0).toUtc().toIso8601String(),
+          'lastSeenAt': DateTime(2026, 11, 20, 9, 0).toUtc().toIso8601String(),
+          'count': 1,
+          'firstSessionUuid': 'remote-unfetched-ses',
+          'updatedAt': 100,
+        },
+      ],
+    });
+    journal.syncFromDetections(store, settings, reconcileLocal: true);
+
+    // Ignore Woodpigeon, and remove the earliest Robin detection locally.
+    settings.ignoredSpecies.add('Columba palumbus');
+    await store.deleteDetection(store.all.firstWhere((d) => d.sci == 'Erithacus rubecula'));
+
+    journal.syncFromDetections(store, settings, reconcileLocal: true);
+
+    expect(journal.of('Columba palumbus'), isNotNull); // Ignored species preserved in ledger
+    expect(journal.of('Alcedo atthis'), isNotNull); // Remote session ref preserved
+    final robin = journal.of('Erithacus rubecula')!;
+    expect(robin.count, 1);
+    expect(robin.firstSeenAt, DateTime(2026, 12, 5, 8, 15));
+    expect(robin.confidence, 0.94);
+    await journal.saved;
+    await store.flush();
   });
 }

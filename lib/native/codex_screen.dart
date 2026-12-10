@@ -449,7 +449,10 @@ class _CodexScreenState extends State<CodexScreen> {
         ..clear()
         ..addAll(next.tags);
     });
-    _say(_presetCycleIndex == 0 ? 'Filter: Reset' : 'Filter: ${next.label}', seconds: 2);
+    _say(
+      _presetCycleIndex == 0 && _isDefaultFilter ? 'Filter: Reset' : 'Filter: ${next.label}',
+      seconds: 2,
+    );
   }
 
   Future<void> _shareScreenshot() async {
@@ -517,11 +520,13 @@ class _CodexScreenState extends State<CodexScreen> {
       if (mounted) setState(() => _capturing = false);
     }
 
-    if (png == null || !PlateShare.supported || !mounted) return;
+    if (!PlateShare.supported || !mounted) return;
     var res = 'failed';
-    try {
-      res = await PlateShare.saveToPhotos(png: png);
-    } catch (_) {}
+    if (png != null) {
+      try {
+        res = await PlateShare.saveToPhotos(png: png);
+      } catch (_) {}
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -749,7 +754,6 @@ class _CodexScreenState extends State<CodexScreen> {
         out.sort((a, b) => cmpOptNum(
             geo.likelihoodToday(a.sci), geo.likelihoodToday(b.sci), a.common, b.common));
       case 'calls':
-      case 'visits':
         out.sort((a, b) {
           final c = a.heardCount.compareTo(b.heardCount);
           return c != 0 ? c * dir : a.common.toLowerCase().compareTo(b.common.toLowerCase());
@@ -902,7 +906,15 @@ class _CodexScreenState extends State<CodexScreen> {
     final cornerRight = pad.right > 16 ? math.max(14.0, pad.right - 10.0) : 12.0;
 
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(context).maybePop()},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (_filterOpen) {
+            setState(() => _filterOpen = false);
+          } else {
+            Navigator.of(context).maybePop();
+          }
+        },
+      },
       child: Focus(
         autofocus: true,
         child: Scaffold(
@@ -916,6 +928,7 @@ class _CodexScreenState extends State<CodexScreen> {
                 app.curation,
                 app.journal,
                 app.store,
+                app.settings,
               ]),
               builder: (context, _) {
                 if (widget.journalOnly && !_loading) {
@@ -1233,7 +1246,7 @@ class _CodexScreenState extends State<CodexScreen> {
                         ),
                       ),
                     // Bottom-right Share / Save / Export menu
-                    if (!_capturing && PlateShare.supported)
+                    if (!_capturing && (PlateShare.supported || widget.journalOnly || widget.onExport != null))
                       Positioned(
                         right: cornerRight,
                         bottom: pad.bottom > 0 ? 18.0 : 12.0,
@@ -1244,16 +1257,21 @@ class _CodexScreenState extends State<CodexScreen> {
                               constraints: const BoxConstraints.tightFor(width: 38, height: 38),
                               padding: EdgeInsets.zero,
                               iconSize: 20,
-                              tooltip: 'Share',
-                              icon: const Icon(Symbols.ios_share, color: adaptiveInkSource),
+                              tooltip: PlateShare.supported ? 'Share' : 'Export data',
+                              icon: Icon(
+                                PlateShare.supported ? Symbols.ios_share : Symbols.download,
+                                color: adaptiveInkSource,
+                              ),
                               onPressed: () async {
                                 hapticTap();
                                 final picked = await showModernMenu<String>(
                                   anchorContext: bc,
                                   minWidth: 184,
                                   items: [
-                                    const ModernMenuItem(value: 'share', icon: Symbols.ios_share, label: 'Share'),
-                                    const ModernMenuItem(value: 'save', icon: Symbols.photo_library, label: 'Save to Photos'),
+                                    if (PlateShare.supported) ...const [
+                                      ModernMenuItem(value: 'share', icon: Symbols.ios_share, label: 'Share'),
+                                      ModernMenuItem(value: 'save', icon: Symbols.photo_library, label: 'Save to Photos'),
+                                    ],
                                     if (widget.journalOnly || widget.onExport != null)
                                       const ModernMenuItem(value: 'export', icon: Symbols.download, label: 'Export data'),
                                   ],
@@ -1295,6 +1313,7 @@ class _CodexScreenState extends State<CodexScreen> {
                                 modal: true,
                                 modalTitle: 'Filters',
                                 showTrigger: false,
+                                countBy: 'calls',
                                 sortKey: _sortKey,
                                 ascending: _sortAsc,
                                 showLabels: _showLabels,
@@ -1675,7 +1694,7 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
     return math.min(
       availW / math.max(1.0, _sheetW),
       availH / math.max(1.0, _sheetH),
-    ).clamp(0.08, 2.0);
+    ).clamp(0.002, 2.0);
   }
 
   double _minScaleFor(Size view) {
@@ -1782,7 +1801,7 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
     final minS = _minScaleFor(_view);
     final maxS = _maxScaleFor(_view);
     final nextScale = (_scale * factor).clamp(minS, maxS);
-    if ((nextScale - _scale).abs() < 0.0005) return;
+    if ((nextScale - _scale).abs() < 1e-5) return;
     final anchor = focal ?? Offset(_view.width / 2, _view.height / 2);
     final ratio = nextScale / _scale;
     final nextPan = anchor - (anchor - _pan) * ratio;

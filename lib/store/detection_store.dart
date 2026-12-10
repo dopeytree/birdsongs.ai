@@ -1156,13 +1156,13 @@ class DetectionStore extends ChangeNotifier {
     if (session != null) {
       final inSes = inSession(session);
       if (plateModel == 'all') return inSes;
-      final matched = inSes.where((d) => d.model == plateModel || d.source == 'manual').toList();
+      final hasPlateModel = inSes.any((d) => d.model == plateModel) ||
+          session.models.any((m) => m['id'] == plateModel);
       // If the active plateModel was not running in this session (e.g. a walk
       // synced from another device that used different models), fall back to
-      // the session's detections so the walk isn't hidden from the calendar or
-      // rendered empty on the plate.
-      if (matched.isNotEmpty || session.models.any((m) => m['id'] == plateModel)) {
-        return matched;
+      // all session detections so manual sightings don't hide acoustic detections.
+      if (hasPlateModel) {
+        return inSes.where((d) => d.model == plateModel || d.source == 'manual').toList();
       }
       return inSes;
     }

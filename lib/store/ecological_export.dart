@@ -159,7 +159,20 @@ String _ymd(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
 String _hms(DateTime d) => '${_two(d.hour)}:${_two(d.minute)}:${_two(d.second)}';
 
 String _csvCell(Object? value) {
-  final s = value == null ? '' : '$value';
+  if (value == null) return '';
+  var s = '$value';
+  if (value is String && s.isNotEmpty) {
+    final first = s.codeUnitAt(0);
+    final isFormulaLead = first == 0x3D /* = */ ||
+        first == 0x2B /* + */ ||
+        first == 0x40 /* @ */ ||
+        first == 0x09 /* \t */ ||
+        first == 0x0D /* \r */ ||
+        (first == 0x2D /* - */ && num.tryParse(s) == null);
+    if (isFormulaLead) {
+      s = "'$s";
+    }
+  }
   if (s.contains(',') || s.contains('"') || s.contains('\n') || s.contains('\r')) {
     return '"${s.replaceAll('"', '""')}"';
   }
@@ -587,8 +600,12 @@ Map<String, String> guanoFieldsFor(
   );
   return {
     'Timestamp': r.at.toUtc().toIso8601String(),
-    'Species Auto ID': r.sci,
-    if (r.reviewStatus == 'correct') 'Species Manual ID': r.sci,
+    if (r.isManual)
+      'Species Manual ID': r.sci
+    else ...{
+      'Species Auto ID': r.sci,
+      if (r.reviewStatus == 'correct') 'Species Manual ID': r.sci,
+    },
     if (pos.lat != null && pos.lon != null) 'Loc Position': '${pos.lat} ${pos.lon}',
     if (r.note != null && r.note!.trim().isNotEmpty) 'Note': r.note!.trim(),
     'Birdsongs|Model': r.model,
@@ -599,7 +616,7 @@ Map<String, String> guanoFieldsFor(
 
 /// Appends a standard RIFF `'guan'` GUANO metadata chunk onto valid WAV bytes.
 ///
-/// Throws [FormatException] if [wavBytes] is not a RIFF WAVE file.
+/// Throws [FormatException] if [wavBytes] is not a valid RIFF WAVE file.
 Uint8List appendGuanoChunk(Uint8List wavBytes, Map<String, String> fields) {
   if (wavBytes.length < 12) {
     throw const FormatException('Not a valid RIFF WAVE buffer.');
@@ -610,9 +627,29 @@ Uint8List appendGuanoChunk(Uint8List wavBytes, Map<String, String> fields) {
     throw const FormatException('Not a valid RIFF WAVE buffer.');
   }
 
+  final srcBd = ByteData.sublistView(wavBytes);
+  var offset = 12;
+  var hasFmt = false;
+  var hasData = false;
+  while (offset + 8 <= wavBytes.length) {
+    final chunkId = String.fromCharCodes(wavBytes.sublist(offset, offset + 4));
+    final chunkSize = srcBd.getUint32(offset + 4, Endian.little);
+    final next = offset + 8 + chunkSize + (chunkSize.isOdd ? 1 : 0);
+    if (next > wavBytes.length) {
+      throw const FormatException('Truncated RIFF WAVE chunk.');
+    }
+    if (chunkId == 'fmt ' && chunkSize >= 16) hasFmt = true;
+    if (chunkId == 'data') hasData = true;
+    offset = next;
+  }
+  if (!hasFmt || !hasData) {
+    throw const FormatException('RIFF WAVE buffer is missing required fmt/data chunks.');
+  }
+
   final keys = fields.keys.toList()..sort();
   final buf = StringBuffer('GUANO|Version:1.0\n');
   for (final k in keys) {
+    if (k == 'GUANO|Version') continue;
     final v = fields[k]?.replaceAll('\r', ' ').replaceAll('\n', ' ').trim() ?? '';
     if (v.isEmpty) continue;
     buf.writeln('$k: $v');

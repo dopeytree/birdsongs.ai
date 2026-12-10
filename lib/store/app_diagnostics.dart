@@ -49,6 +49,16 @@ class AppDiagnostics {
       '<ip>',
     );
 
+    // 3b. Scrub IPv6 addresses (bracketed [addr]:port, compressed :: forms, and full 8-group forms).
+    out = out.replaceAll(
+      RegExp(
+        r'\[[0-9a-fA-F:]+(?:%[^\]]+)?\](?::\d+)?'
+        r'|(?<![0-9a-fA-F:])(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}(?:%[^\s/\])>"]+)?(?![0-9a-fA-F:])'
+        r'|(?<![0-9a-fA-F:])(?:(?:[0-9a-fA-F]{1,4}:){1,7}:|:(?::[0-9a-fA-F]{1,4}){1,7}|(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,5}(?::[0-9a-fA-F]{1,4}){1,2}|(?:[0-9a-fA-F]{1,4}:){1,4}(?::[0-9a-fA-F]{1,4}){1,3}|(?:[0-9a-fA-F]{1,4}:){1,3}(?::[0-9a-fA-F]{1,4}){1,4}|(?:[0-9a-fA-F]{1,4}:){1,2}(?::[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:(?::[0-9a-fA-F]{1,4}){1,6}|::)(?:%[^\s/\])>"]+)?(?![0-9a-fA-F:])',
+      ),
+      '<ip>',
+    );
+
     // 4. Scrub .local mDNS hostnames (with optional :port).
     out = out.replaceAll(
       RegExp(r'\b[\w-]+\.local(?::\d+)?\b', caseSensitive: false),

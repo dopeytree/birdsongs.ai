@@ -55,10 +55,10 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
       public services when you view those features:
     </p>
     <ul>
-      <li><strong>Maps &amp; search:</strong> OpenFreeMap / OpenStreetMap tiles, Mapzen Terrain elevation tiles (AWS), and Photon geocoding.</li>
+      <li><strong>Maps &amp; search:</strong> OpenFreeMap / OpenStreetMap tiles, Mapzen Terrain elevation tiles (AWS), Photon geocoding, and OpenStreetMap Nominatim (to reverse-geocode walk and station coordinates into place names).</li>
       <li><strong>Nature &amp; heritage layers (optional):</strong> Historic England, Natural England, NatureScot, Natural Resources Wales, and Wikipedia.</li>
       <li><strong>Illustrations, descriptions &amp; reference calls:</strong> Fugleramme, Wikimedia Commons, Wikipedia, iNaturalist, and Xeno-canto / GBIF.</li>
-      <li><strong>Weather (optional):</strong> MET Norway, using your current area coordinates when weather logging is on.</li>
+      <li><strong>Weather (optional):</strong> MET Norway and Open-Meteo, using your rounded area coordinates when weather logging is on.</li>
       <li><strong>Model downloads:</strong> Acoustic and geographic model files downloaded from Hugging Face and GitHub.</li>
       <li><strong>Remote stations (optional):</strong> If you add a local BirdNET-Go station or a public BirdWeather station, the app connects directly to the station address you configure.</li>
     </ul>

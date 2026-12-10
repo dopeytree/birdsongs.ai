@@ -241,6 +241,12 @@ class JournalStore extends ChangeNotifier {
     final sessionsByUuid = <String, Session>{
       for (final s in store.sessions) s.uuid: s,
     };
+    bool matchesDeletedFolder(String ref) {
+      final short = ref.length >= 6 ? ref.substring(0, 6) : '';
+      return store.deletedFolders.keys.any(
+        (f) => f.contains(ref) || (short.isNotEmpty && f.endsWith('_$short')),
+      );
+    }
     for (final d in store.all) {
       final sci = TaxonomyCanonicalizer.canonical(d.sci);
       if (sci.isEmpty || settings.isIgnoredSpecies(d.common, sci)) continue;
@@ -316,51 +322,91 @@ class JournalStore extends ChangeNotifier {
         changed = true;
       } else {
         var entryChanged = false;
-        if ((cur.common.isEmpty || cur.common == cur.sci) &&
-            g.common.isNotEmpty &&
-            g.common != cur.sci) {
-          cur.common = g.common;
-          entryChanged = true;
-        }
-        if (g.firstSeenAt.isBefore(cur.firstSeenAt)) {
-          cur.firstSeenAt = g.firstSeenAt;
-          if (g.firstSessionUuid != null && g.firstSessionUuid!.isNotEmpty) {
-            cur.firstSessionUuid = g.firstSessionUuid;
+        final ref = cur.firstSessionUuid;
+        final localRefKnown = ref == null ||
+            ref.isEmpty ||
+            sessionsByUuid.containsKey(ref) ||
+            matchesDeletedFolder(ref);
+        if (reconcileLocal && localRefKnown) {
+          if (cur.common != g.common && g.common.isNotEmpty) {
+            cur.common = g.common;
+            entryChanged = true;
           }
-          if (g.lat != null) cur.lat = g.lat;
-          if (g.lon != null) cur.lon = g.lon;
-          if (g.placeName != null && g.placeName!.isNotEmpty) {
-            cur.placeName = g.placeName;
+          if (cur.firstSeenAt != g.firstSeenAt) {
+            cur.firstSeenAt = g.firstSeenAt;
+            entryChanged = true;
           }
-          if (g.confidence != null) cur.confidence = g.confidence;
-          entryChanged = true;
-        } else {
-          if (cur.firstSessionUuid == null && g.firstSessionUuid != null) {
+          if (cur.lastSeenAt != g.lastSeenAt) {
+            cur.lastSeenAt = g.lastSeenAt;
+            entryChanged = true;
+          }
+          if (cur.firstSessionUuid != g.firstSessionUuid) {
             cur.firstSessionUuid = g.firstSessionUuid;
             entryChanged = true;
           }
-          if (cur.lat == null && g.lat != null) {
+          if (cur.lat != g.lat) {
             cur.lat = g.lat;
             entryChanged = true;
           }
-          if (cur.lon == null && g.lon != null) {
+          if (cur.lon != g.lon) {
             cur.lon = g.lon;
             entryChanged = true;
           }
-          if ((cur.placeName == null || cur.placeName!.isEmpty) &&
-              g.placeName != null &&
-              g.placeName!.isNotEmpty) {
+          if (cur.placeName != g.placeName) {
             cur.placeName = g.placeName;
             entryChanged = true;
           }
-          if (cur.confidence == null && g.confidence != null) {
+          if (cur.confidence != g.confidence) {
             cur.confidence = g.confidence;
             entryChanged = true;
           }
-        }
-        if (g.lastSeenAt.isAfter(cur.lastSeenAt)) {
-          cur.lastSeenAt = g.lastSeenAt;
-          entryChanged = true;
+        } else {
+          if ((cur.common.isEmpty || cur.common == cur.sci) &&
+              g.common.isNotEmpty &&
+              g.common != cur.sci) {
+            cur.common = g.common;
+            entryChanged = true;
+          }
+          if (g.firstSeenAt.isBefore(cur.firstSeenAt)) {
+            cur.firstSeenAt = g.firstSeenAt;
+            if (g.firstSessionUuid != null && g.firstSessionUuid!.isNotEmpty) {
+              cur.firstSessionUuid = g.firstSessionUuid;
+            }
+            if (g.lat != null) cur.lat = g.lat;
+            if (g.lon != null) cur.lon = g.lon;
+            if (g.placeName != null && g.placeName!.isNotEmpty) {
+              cur.placeName = g.placeName;
+            }
+            if (g.confidence != null) cur.confidence = g.confidence;
+            entryChanged = true;
+          } else {
+            if (cur.firstSessionUuid == null && g.firstSessionUuid != null) {
+              cur.firstSessionUuid = g.firstSessionUuid;
+              entryChanged = true;
+            }
+            if (cur.lat == null && g.lat != null) {
+              cur.lat = g.lat;
+              entryChanged = true;
+            }
+            if (cur.lon == null && g.lon != null) {
+              cur.lon = g.lon;
+              entryChanged = true;
+            }
+            if ((cur.placeName == null || cur.placeName!.isEmpty) &&
+                g.placeName != null &&
+                g.placeName!.isNotEmpty) {
+              cur.placeName = g.placeName;
+              entryChanged = true;
+            }
+            if (cur.confidence == null && g.confidence != null) {
+              cur.confidence = g.confidence;
+              entryChanged = true;
+            }
+          }
+          if (g.lastSeenAt.isAfter(cur.lastSeenAt)) {
+            cur.lastSeenAt = g.lastSeenAt;
+            entryChanged = true;
+          }
         }
         if (reconcileLocal ? g.count != cur.count : g.count > cur.count) {
           cur.count = g.count;
@@ -377,11 +423,16 @@ class JournalStore extends ChangeNotifier {
       final toRemove = <String>[];
       for (final e in entries.values) {
         if (grouped.containsKey(e.sci)) continue;
-        // Remove if all local detections of this species were marked wrong,
-        // or if its originating session lost all detections of it / was deleted.
+        if (settings.isIgnoredSpecies(e.common, e.sci)) continue;
+        // Remove only if all local detections were marked wrong, or if the
+        // originating local session exists empty / was deleted on this device
+        // (never prune entries whose firstSessionUuid belongs to an un-synced remote walk).
         final wasWrong = wrongOnlySpecies.contains(e.sci);
-        final hasSessionRef = e.firstSessionUuid != null && e.firstSessionUuid!.isNotEmpty;
-        if (wasWrong || hasSessionRef) {
+        final ref = e.firstSessionUuid;
+        final localSessionRemovedOrEmpty = ref != null &&
+            ref.isNotEmpty &&
+            (sessionsByUuid.containsKey(ref) || matchesDeletedFolder(ref));
+        if (wasWrong || localSessionRemovedOrEmpty) {
           toRemove.add(e.sci);
         }
       }

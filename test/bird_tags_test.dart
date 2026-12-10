@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:birdsong_app/engine/labels.dart';
 import 'package:birdsong_app/native/bird_tags.dart';
 import 'package:birdsong_app/native/species_traits.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -153,5 +154,31 @@ void main() {
         expect(File(t.assetPath!).existsSync(), isTrue, reason: 'Missing ${t.assetPath}');
       }
     }
+  });
+
+  test('taxonClassOf recognises supported bat genera and avoids false matches on bird common names', () {
+    for (final sci in const [
+      'Barbastella barbastellus',
+      'Vespertilio murinus',
+      'Tadarida teniotis',
+      'Miniopterus schreibersii',
+      'Hypsugo savii',
+    ]) {
+      expect(taxonClassOf(sci, ''), 'mammalia', reason: sci);
+    }
+
+    for (final pair in const [
+      ('Merops apiaster', 'European Bee-eater'),
+      ('Passerella iliaca', 'Fox Sparrow'),
+      ('Locustella naevia', 'Grasshopper Warbler'),
+      ('Macheiramphus alcinus', 'Bat Hawk'),
+      ('Piaya cayana', 'Squirrel Cuckoo'),
+    ]) {
+      expect(taxonClassOf(pair.$1, pair.$2), '', reason: '${pair.$1} (${pair.$2})');
+    }
+
+    expect(taxonClassOf('Vulpes vulpes', 'Red Fox'), 'mammalia');
+    expect(taxonClassOf('Unknownus sp', 'Common Frog'), 'amphibia');
+    expect(taxonClassOf('Unknownus sp', 'Field Cricket'), 'insecta');
   });
 }

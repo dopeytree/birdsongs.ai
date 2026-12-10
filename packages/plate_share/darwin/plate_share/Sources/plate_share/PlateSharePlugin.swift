@@ -63,7 +63,13 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
     if !sci.isEmpty {
       pendingNotificationSci = sci
       DispatchQueue.main.async {
-        self.channel?.invokeMethod("onNotificationTap", arguments: ["sci": sci])
+        self.channel?.invokeMethod("onNotificationTap", arguments: ["sci": sci]) { res in
+          if !(res is FlutterError),
+             (res as? NSObject) !== (FlutterMethodNotImplemented as? NSObject),
+             self.pendingNotificationSci == sci {
+            self.pendingNotificationSci = nil
+          }
+        }
       }
     }
     completionHandler()
@@ -181,6 +187,17 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
         x: (args["x"] as? Double) ?? 0, y: (args["y"] as? Double) ?? 0,
         width: (args["w"] as? Double) ?? 1, height: (args["h"] as? Double) ?? 1)
       DispatchQueue.main.async { self.shareText(text: text, anchor: anchor, result: result) }
+      return
+    }
+    if call.method == "shareFile" {
+      guard let path = args["path"] as? String else {
+        result(false)
+        return
+      }
+      let anchor = CGRect(
+        x: (args["x"] as? Double) ?? 0, y: (args["y"] as? Double) ?? 0,
+        width: (args["w"] as? Double) ?? 1, height: (args["h"] as? Double) ?? 1)
+      DispatchQueue.main.async { self.shareFile(path: path, anchor: anchor, result: result) }
       return
     }
     guard call.method == "share" else {
@@ -551,6 +568,25 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
     result(true)
   }
 
+  private func shareFile(path: String, anchor: CGRect, result: @escaping FlutterResult) {
+    guard let window = keyWindow(),
+      FileManager.default.fileExists(atPath: path)
+    else {
+      result(false)
+      return
+    }
+    let url = URL(fileURLWithPath: path)
+    let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    if let pop = sheet.popoverPresentationController {
+      pop.sourceView = window
+      pop.sourceRect = anchor
+    }
+    var top = window.rootViewController
+    while let next = top?.presentedViewController { top = next }
+    top?.present(sheet, animated: true)
+    result(true)
+  }
+
   #elseif os(macOS)
 
   private func share(text: String?, anchor: CGRect, png: Data?, result: @escaping FlutterResult) {
@@ -580,6 +616,22 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
       return
     }
     let picker = NSSharingServicePicker(items: [text])
+    var rect = anchor
+    if !view.isFlipped { rect.origin.y = view.bounds.height - anchor.maxY }
+    picker.show(relativeTo: rect, of: view, preferredEdge: .minY)
+    result(true)
+  }
+
+  private func shareFile(path: String, anchor: CGRect, result: @escaping FlutterResult) {
+    guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first,
+      let view = window.contentView,
+      FileManager.default.fileExists(atPath: path)
+    else {
+      result(false)
+      return
+    }
+    let url = URL(fileURLWithPath: path)
+    let picker = NSSharingServicePicker(items: [url])
     var rect = anchor
     if !view.isFlipped { rect.origin.y = view.bounds.height - anchor.maxY }
     picker.show(relativeTo: rect, of: view, preferredEdge: .minY)

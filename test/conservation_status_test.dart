@@ -64,7 +64,14 @@ void main() {
 
     final info = conservationStatusOf('Alcedo atthis');
     expect(info, isNotNull);
-    expect(info!.bocc, BoccStatus.amber);
+    expect(info!.bocc, isNull);
     expect(info.schedule1, isTrue);
+
+    expect(boccStatusOf('Lullula arborea'), isNull);
+    expect(isUkSchedule1('Lullula arborea'), isTrue);
+    expect(boccStatusOf('Ficedula hypoleuca'), BoccStatus.amber);
+    expect(boccStatusOf('Charadrius hiaticula'), BoccStatus.red);
+    expect(boccStatusOf('Ixobrychus minutus'), BoccStatus.amber);
+    expect(isUkSchedule1('Ixobrychus minutus'), isTrue);
   });
 }

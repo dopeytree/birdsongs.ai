@@ -391,13 +391,12 @@ class FieldNoteSummary {
     String? firstBird;
     var totalActiveMin = 0;
     if (calls != null && calls.isNotEmpty) {
-      final dedupCalls = station.dedupSources
-          ? sf.deduplicateStationCalls(
-              calls,
-              crossSource: true,
-              crossSourceWindowSeconds: station.dedupWindowSeconds,
-            ).calls
-          : calls;
+      final dedupCalls = sf.deduplicateStationCalls(
+        calls,
+        crossSource: station.dedupSources,
+        crossSourceWindowSeconds: station.dedupWindowSeconds,
+        multiModelWindowSeconds: station.filterConfig.multiModelWindowSeconds,
+      ).calls;
       totalActiveMin = sf.activeMinutesOf(dedupCalls.map((c) => c.at));
       if (isSingleDay) {
         for (final c in dedupCalls) {
@@ -502,9 +501,11 @@ class FieldNoteSummary {
         earliest = e.firstSeenAt;
         firstEntry = e;
       }
+      if (latestEntry == null || e.firstSeenAt.isAfter(latestEntry.firstSeenAt)) {
+        latestEntry = e;
+      }
       if (latest == null || e.lastSeenAt.isAfter(latest)) {
         latest = e.lastSeenAt;
-        latestEntry = e;
       }
 
       final common = nameOf(e.sci, e.common);
@@ -532,7 +533,7 @@ class FieldNoteSummary {
       if (coord != null) {
         final key = '${coord.$1.toStringAsFixed(3)},${coord.$2.toStringAsFixed(3)}';
         if (mapPointKeys.add(key)) points.add(coord);
-        if (lastLocated == null || e.lastSeenAt.isAfter(lastLocated.lastSeenAt)) {
+        if (lastLocated == null || e.firstSeenAt.isAfter(lastLocated.firstSeenAt)) {
           lastLocated = e;
           lastCoord = coord;
         }
@@ -567,7 +568,7 @@ class FieldNoteSummary {
           label: 'Latest find',
           sci: latestEntry.sci,
           common: nameOf(latestEntry.sci, latestEntry.common),
-          detail: day(latestEntry.lastSeenAt),
+          detail: day(latestEntry.firstSeenAt),
         ),
       if (maxSpan != null)
         (
@@ -1095,27 +1096,34 @@ class _WalkSummarySheetState extends State<WalkSummarySheet> {
     final rightItems = summary.isJournal
         ? const <Widget>[]
         : <Widget>[
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  summary.isRemote ? Symbols.sensors : Symbols.mic,
-                  size: 16,
-                  weight: 500,
-                  color: ink,
-                ),
-                if (summary.sourceTag != null && summary.sourceTag!.isNotEmpty) ...[
-                  const SizedBox(width: 5),
-                  Text(
-                    summary.sourceTag!,
-                    style: const TextStyle(
-                      fontFamily: serif,
-                      fontSize: 14.5,
-                      color: ink,
-                    ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    summary.isRemote ? Symbols.sensors : Symbols.mic,
+                    size: 16,
+                    weight: 500,
+                    color: ink,
                   ),
+                  if (summary.sourceTag != null && summary.sourceTag!.isNotEmpty) ...[
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        summary.sourceTag!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: serif,
+                          fontSize: 14.5,
+                          color: ink,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ];
 
@@ -1476,22 +1484,25 @@ class _WalkSummarySheetState extends State<WalkSummarySheet> {
       ],
     );
 
-    final content = RepaintBoundary(
-      key: _shotKey,
-      child: ColoredBox(
-        color: paper,
-        child: Stack(
-          children: [
-            SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(
-                narrow ? 20 : 32,
-                narrow ? topPad + 20 : 28,
-                narrow ? 20 : 32,
-                narrow ? bottomPad + 24 : 26,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+    final content = ColoredBox(
+      color: paper,
+      child: Stack(
+        children: [
+          SingleChildScrollView(
+            child: RepaintBoundary(
+              key: _shotKey,
+              child: ColoredBox(
+                color: paper,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    narrow ? 20 : 32,
+                    narrow ? topPad + 20 : 28,
+                    narrow ? 20 : 32,
+                    narrow ? bottomPad + 24 : 26,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                   if (_capturing) ...[
                     const Align(
                       alignment: Alignment.centerLeft,
@@ -1573,8 +1584,11 @@ class _WalkSummarySheetState extends State<WalkSummarySheet> {
                       Align(alignment: Alignment.centerRight, child: footerActions),
                   ],
                 ],
+                  ),
+                ),
               ),
             ),
+          ),
             if (!_capturing)
               Positioned(
                 top: narrow ? topPad + 4 : 8,
@@ -1586,8 +1600,7 @@ class _WalkSummarySheetState extends State<WalkSummarySheet> {
                   onPressed: _popIfModal,
                 ),
               ),
-          ],
-        ),
+        ],
       ),
     );
 
@@ -2602,30 +2615,50 @@ class _EcologicalExportDialogState extends State<EcologicalExportDialog> {
           ),
       };
 
-  Future<void> _downloadExport(BuildContext context) async {
-    final payload = _buildPayload();
+  String _exportBaseName() {
     final dateSlug =
         '${widget.start.year}-${widget.start.month.toString().padLeft(2, '0')}-${widget.start.day.toString().padLeft(2, '0')}';
-    final fileName = 'birdsongs_${_format.name}_$dateSlug.${_fileType.ext}';
-    Future<bool> tryWrite(Directory? dir) async {
-      if (dir == null) return false;
+    return 'birdsongs_${_format.name}_$dateSlug';
+  }
+
+  File _uniqueExportFile(Directory dir, String baseName, String ext) {
+    var candidate = File('${dir.path}/$baseName.$ext');
+    var n = 2;
+    while (candidate.existsSync()) {
+      candidate = File('${dir.path}/${baseName}_$n.$ext');
+      n++;
+    }
+    return candidate;
+  }
+
+  Future<void> _downloadExport(BuildContext context) async {
+    final payload = _buildPayload();
+    final baseName = _exportBaseName();
+    Future<String?> tryWrite(Directory? dir) async {
+      if (dir == null) return null;
       await dir.create(recursive: true);
-      await File('${dir.path}/$fileName').writeAsString(payload);
-      return true;
+      final target = _uniqueExportFile(dir, baseName, _fileType.ext);
+      await target.writeAsString(payload);
+      return target.uri.pathSegments.last;
     }
 
     try {
+      String? savedName;
       String? savedIn;
       try {
-        if (await tryWrite(await getDownloadsDirectory())) savedIn = 'Downloads';
+        savedName = await tryWrite(await getDownloadsDirectory());
+        if (savedName != null) savedIn = 'Downloads';
       } catch (_) {}
       if (savedIn == null) {
-        if (await tryWrite(await getApplicationDocumentsDirectory())) savedIn = 'Documents';
+        savedName = await tryWrite(await getApplicationDocumentsDirectory());
+        if (savedName != null) savedIn = 'Documents';
       }
       if (!context.mounted) return;
       showPlateNoteOverlay(
         context,
-        savedIn != null ? 'Saved $fileName to $savedIn' : 'Could not save ${_fileType.label}.',
+        savedIn != null && savedName != null
+            ? 'Saved $savedName to $savedIn'
+            : 'Could not save ${_fileType.label}.',
       );
     } catch (e) {
       if (!context.mounted) return;
@@ -2640,7 +2673,9 @@ class _EcologicalExportDialogState extends State<EcologicalExportDialog> {
       try {
         final box = context.findRenderObject() as RenderBox?;
         final from = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
-        shared = await PlateShare.shareText(payload, from: from);
+        final tmpFile = File('${Directory.systemTemp.path}/${_exportBaseName()}.${_fileType.ext}');
+        await tmpFile.writeAsString(payload);
+        shared = await PlateShare.shareFile(tmpFile.path, from: from);
       } catch (_) {}
     }
     if (!shared && context.mounted) {

@@ -436,8 +436,8 @@ class _DayPickerState extends State<DayPicker> {
                     final s = _sessions;
                     if (s.isNotEmpty && !s.any((x) => sameDay(x.start, _picked))) {
                       _picked = _day(s.last.start);
-                      _month = DateTime(_picked.year, _picked.month);
                     }
+                    _month = DateTime(_picked.year, _picked.month);
                   });
                 }
               },

@@ -46,4 +46,28 @@ void main() {
     expect(f.rows.first, ('Heard', '2 calls'));
     expect(f.rows.map((r) => r.$1), contains('Known at this station'));
   });
+
+  test('LocalCard keys recordings by uuid and withoutDeleted refreshes facts and latest top 4', () async {
+    final dets = [
+      for (var i = 1; i <= 5; i++)
+        Detection(
+          id: 99, // identical local IDs across synced devices
+          uuid: 'uuid-$i',
+          model: 'm',
+          sci: 'Erithacus rubecula',
+          common: 'European Robin',
+          confidence: 0.8 + i * 0.01,
+          at: DateTime(2026, 11, 20, 8, i),
+        ),
+    ];
+    final facts = BirdFacts.of('Erithacus rubecula', 'European Robin', dets, dets, now: now);
+    final card = LocalCard(facts, clipOf: (_) => null, spectrogramOf: (_) => null);
+    final initial = await card.recordings();
+    expect(initial.map((r) => r.key).toList(), ['uuid-5', 'uuid-4', 'uuid-3', 'uuid-2']);
+
+    final refreshed = facts.withoutDeleted({'uuid-5'});
+    expect(refreshed.count, 4);
+    final nextRecs = await LocalCard(refreshed, clipOf: (_) => null, spectrogramOf: (_) => null).recordings();
+    expect(nextRecs.map((r) => r.key).toList(), ['uuid-4', 'uuid-3', 'uuid-2', 'uuid-1']);
+  });
 }

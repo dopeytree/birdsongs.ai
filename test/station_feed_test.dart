@@ -187,11 +187,12 @@ void main() {
   });
 
   test('StationFeed stepDay steps by days, weeks, calendar months, or custom span length', () {
-    final now = DateTime.now();
+    final now = DateTime(2026, 6, 15, 12, 0);
     final today = DateTime(now.year, now.month, now.day);
     final feed = StationFeed(
       Station(id: 's1', name: 'Garden', birdnetUrl: 'http://localhost:8080'),
       autoLoad: false,
+      clock: () => now,
     );
     addTearDown(feed.dispose);
 
@@ -200,8 +201,8 @@ void main() {
     expect(feed.canStepBack, isTrue);
     expect(feed.canStepOn, isFalse);
     feed.stepDay(-1);
-    expect(feed.day, today.subtract(const Duration(days: 1)));
-    expect(feed.range, (today.subtract(const Duration(days: 1)), today.subtract(const Duration(days: 1))));
+    expect(feed.day, DateTime(today.year, today.month, today.day - 1));
+    expect(feed.range, (DateTime(today.year, today.month, today.day - 1), DateTime(today.year, today.month, today.day - 1)));
     expect(feed.canStepOn, isTrue);
     feed.stepDay(1);
     expect(feed.day, isNull);
@@ -209,18 +210,18 @@ void main() {
 
     // Week mode: steps by 7-day windows.
     feed.setSpan(Span.week);
-    expect(feed.range, (today.subtract(const Duration(days: 6)), today));
+    expect(feed.range, (DateTime(today.year, today.month, today.day - 6), today));
     expect(feed.canStepOn, isFalse);
     feed.stepDay(-1);
-    expect(feed.range, (today.subtract(const Duration(days: 13)), today.subtract(const Duration(days: 7))));
+    expect(feed.range, (DateTime(today.year, today.month, today.day - 13), DateTime(today.year, today.month, today.day - 7)));
     expect(feed.canStepOn, isTrue);
     feed.stepDay(1);
     expect(feed.rangeEnd, isNull);
-    expect(feed.range, (today.subtract(const Duration(days: 6)), today));
+    expect(feed.range, (DateTime(today.year, today.month, today.day - 6), today));
 
     // Month mode: steps into full calendar months backwards and back to rolling Month.
     feed.setSpan(Span.month);
-    expect(feed.range, (today.subtract(const Duration(days: 29)), today));
+    expect(feed.range, (DateTime(today.year, today.month, today.day - 29), today));
     expect(feed.canStepOn, isFalse);
     feed.stepDay(-1);
     final prevMonthEnd = DateTime(today.year, today.month, 0);
@@ -235,19 +236,30 @@ void main() {
     expect(feed.range, (prevMonthStart, prevMonthEnd));
     feed.stepDay(1);
     expect(feed.rangeEnd, isNull);
-    expect(feed.range, (today.subtract(const Duration(days: 29)), today));
+    expect(feed.range, (DateTime(today.year, today.month, today.day - 29), today));
 
     // Custom mode: steps by custom range duration.
-    final customStart = today.subtract(const Duration(days: 4));
+    final customStart = DateTime(today.year, today.month, today.day - 4);
     feed.setCustomRange(customStart, today);
     expect(feed.span, Span.custom);
     expect(feed.range, (customStart, today));
     expect(feed.canStepOn, isFalse);
     feed.stepDay(-1);
-    expect(feed.range, (today.subtract(const Duration(days: 9)), today.subtract(const Duration(days: 5))));
+    expect(feed.range, (DateTime(today.year, today.month, today.day - 9), DateTime(today.year, today.month, today.day - 5)));
     expect(feed.canStepOn, isTrue);
     feed.stepDay(1);
     expect(feed.range, (customStart, today));
+
+    // Custom mode keeps calendar midnights across the March spring-forward boundary.
+    final dstFeed = StationFeed(
+      Station(id: 's1', name: 'Garden', birdnetUrl: 'http://localhost:8080'),
+      autoLoad: false,
+      clock: () => DateTime(2026, 4, 2, 12, 0),
+    );
+    addTearDown(dstFeed.dispose);
+    dstFeed.setCustomRange(DateTime(2026, 3, 27), DateTime(2026, 4, 2));
+    dstFeed.stepDay(-1);
+    expect(dstFeed.range, (DateTime(2026, 3, 20), DateTime(2026, 3, 26)));
 
     // All mode: cannot step.
     feed.setSpan(Span.all);

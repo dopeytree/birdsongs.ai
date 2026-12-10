@@ -34,7 +34,7 @@ Future<Map<String, dynamic>?> _fetchMetNorway(double rLat, double rLon, DateTime
         'Birdsong/0.1 github.com/dopeytree/birdsong');
     final res = await req.close().timeout(const Duration(seconds: 10));
     if (res.statusCode != 200) return null;
-    final body = await res.transform(utf8.decoder).join();
+    final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 10));
     final series = ((jsonDecode(body) as Map)['properties'] as Map)['timeseries'] as List;
     if (series.isEmpty) return null;
 
@@ -124,7 +124,7 @@ Future<Map<String, dynamic>?> _fetchOpenMeteoHistorical(
     req.headers.set(HttpHeaders.userAgentHeader, 'Birdsong/0.1 github.com/dopeytree/birdsong');
     final res = await req.close().timeout(const Duration(seconds: 10));
     if (res.statusCode != 200) return null;
-    final body = await res.transform(utf8.decoder).join();
+    final body = await res.transform(utf8.decoder).join().timeout(const Duration(seconds: 10));
     final decoded = jsonDecode(body);
     if (decoded is! Map) return null;
     return parseOpenMeteoHourly(

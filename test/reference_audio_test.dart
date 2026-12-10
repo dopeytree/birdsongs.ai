@@ -137,6 +137,10 @@ void main() {
     });
     final picked = ReferenceAudio.pickDiverseClips([...noisy, ...votedInat], limit: 2);
     expect(picked.map((c) => c.url), ['https://xeno-canto.org/9002/download', 'https://static.inaturalist.org/sounds/88.m4a']);
+
+    final smallPoolPicked = ReferenceAudio.pickDiverseClips([...noisy, ...votedInat], limit: 4);
+    expect(smallPoolPicked.first.url, 'https://xeno-canto.org/9002/download');
+    expect(smallPoolPicked.last.url, 'https://xeno-canto.org/9001/download');
   });
 
   test('ReferenceAudio keeps cached entries usable after schema upgrade', () async {

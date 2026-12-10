@@ -418,6 +418,18 @@ class _IndexHeadingState extends State<_IndexHeading> {
                         color: ink,
                       ),
                     ),
+                    if (widget.countLabel != null) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        widget.countLabel!,
+                        style: TextStyle(
+                          fontFamily: caps,
+                          fontSize: widget.size * 0.9,
+                          letterSpacing: widget.size * .04,
+                          color: ink,
+                        ),
+                      ),
+                    ],
                     SizedBox(width: widget.gap),
                     line(),
                   ],
@@ -501,18 +513,6 @@ class _IndexHeadingState extends State<_IndexHeading> {
           const SizedBox(width: 2),
         ],
         Flexible(child: headingButton),
-        if (widget.countLabel != null) ...[
-          const SizedBox(width: 6),
-          Text(
-            widget.countLabel!,
-            style: TextStyle(
-              fontFamily: caps,
-              fontSize: widget.size * 0.9,
-              letterSpacing: widget.size * .04,
-              color: ink,
-            ),
-          ),
-        ],
         if (widget.onCycleFilter != null) ...[
           const SizedBox(width: 2),
           IconButton(

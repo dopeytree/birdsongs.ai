@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 
+import '../config/release_flags.dart';
 import '../main.dart' show caps, ink, paper, paperDeep, rule, sepia, serif;
 import '../ui/paper_surface.dart' show hapticTap;
 import 'bird_records.dart';
@@ -43,6 +44,7 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
   bool _loading = true;
   RangeSeason _season = RangeSeason.seasonal;
   MiniMapKit? _kit;
+  bool _kitFailed = false;
 
   static const _modes = [RangeSeason.seasonal, RangeSeason.thisMonth, RangeSeason.allYear];
 
@@ -60,7 +62,9 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
     if (!Platform.environment.containsKey('FLUTTER_TEST')) {
       loadMiniMapKit().then((k) {
         if (mounted) setState(() => _kit = k);
-      }).catchError((_) {});
+      }).catchError((_) {
+        if (mounted) setState(() => _kitFailed = true);
+      });
     }
     BirdRecords.keyFor(widget.sci).then((k) {
       if (!mounted) return;
@@ -160,6 +164,14 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
                           tileProviders: _kit!.providers,
                           sprites: _kit!.sprites,
                           glyphs: _kit!.glyphs,
+                        )
+                      else if (_kitFailed && !Platform.environment.containsKey('FLUTTER_TEST'))
+                        Opacity(
+                          opacity: 0.72,
+                          child: TileLayer(
+                            urlTemplate: 'https://tile.gbif.org/3857/omt/{z}/{x}/{y}@1x.png?style=gbif-light',
+                            userAgentPackageName: 'uk.co.edstone.birdsongApp',
+                          ),
                         ),
                       // Engraved monochrome hatching overlay over seasonal density tiles.
                       for (var i = 0; i < layers.length; i++)
@@ -236,23 +248,23 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
                         RangeSeason.seasonal => const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              _LegendSwatch(Color(0xFF2A241C), _SwatchStyle.solid, 'Breeding'),
+                              _LegendSwatch(Color(0xA32A241C), 'Breeding'),
                               SizedBox(width: 8),
-                              _LegendSwatch(Color(0xFF7B746B), _SwatchStyle.hatched, 'Migration'),
+                              _LegendSwatch(Color(0x7A7B746B), 'Migration'),
                               SizedBox(width: 8),
-                              _LegendSwatch(Color(0xFF4F4A42), _SwatchStyle.cross, 'Winter'),
+                              _LegendSwatch(Color(0x8F4F4A42), 'Winter'),
                             ],
                           ),
                         RangeSeason.thisMonth =>
-                          const _LegendSwatch(Color(0xFF2A241C), _SwatchStyle.solid, 'Sightings this month'),
+                          const _LegendSwatch(Color(0xCC2A241C), 'Sightings this month'),
                         RangeSeason.allYear =>
-                          const _LegendSwatch(Color(0xFF2A241C), _SwatchStyle.solid, 'All sightings'),
+                          const _LegendSwatch(Color(0xB82A241C), 'All sightings'),
                         RangeSeason.breeding =>
-                          const _LegendSwatch(Color(0xFF2A241C), _SwatchStyle.solid, 'Breeding'),
+                          const _LegendSwatch(Color(0xC72A241C), 'Breeding'),
                         RangeSeason.migration =>
-                          const _LegendSwatch(Color(0xFF7B746B), _SwatchStyle.hatched, 'Migration'),
+                          const _LegendSwatch(Color(0xAD6B655D), 'Migration'),
                         RangeSeason.winter =>
-                          const _LegendSwatch(Color(0xFF4F4A42), _SwatchStyle.cross, 'Winter'),
+                          const _LegendSwatch(Color(0xB845403A), 'Winter'),
                       },
                     ),
                   ),
@@ -260,26 +272,28 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (widget.onOpenNearby != null)
-                _actionPill(
-                  icon: Symbols.near_me,
-                  label: 'Nearby sightings',
-                  accent: true,
-                  onTap: widget.onOpenNearby!,
-                ),
-              if (widget.onOpenFullMap != null)
-                _actionPill(
-                  icon: Symbols.public,
-                  label: 'Open on map',
-                  onTap: () => widget.onOpenFullMap!(_season),
-                ),
-            ],
-          ),
+          if (kShowGbifBirdData && (widget.onOpenNearby != null || widget.onOpenFullMap != null)) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (widget.onOpenNearby != null)
+                  _actionPill(
+                    icon: Symbols.near_me,
+                    label: 'Nearby sightings',
+                    accent: true,
+                    onTap: widget.onOpenNearby!,
+                  ),
+                if (widget.onOpenFullMap != null)
+                  _actionPill(
+                    icon: Symbols.public,
+                    label: 'Open on map',
+                    onTap: () => widget.onOpenFullMap!(_season),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -367,13 +381,10 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
   }
 }
 
-enum _SwatchStyle { solid, hatched, cross }
-
 class _LegendSwatch extends StatelessWidget {
-  const _LegendSwatch(this.color, this.style, this.label);
+  const _LegendSwatch(this.color, this.label);
 
   final Color color;
-  final _SwatchStyle style;
   final String label;
 
   @override
@@ -383,7 +394,7 @@ class _LegendSwatch extends StatelessWidget {
       children: [
         CustomPaint(
           size: const Size.square(9),
-          painter: _SwatchPainter(color, style),
+          painter: _SwatchPainter(color),
         ),
         const SizedBox(width: 4),
         Text(label, style: const TextStyle(fontFamily: caps, fontSize: 9.5, letterSpacing: 0.3, color: ink)),
@@ -393,43 +404,25 @@ class _LegendSwatch extends StatelessWidget {
 }
 
 class _SwatchPainter extends CustomPainter {
-  const _SwatchPainter(this.color, this.style);
+  const _SwatchPainter(this.color);
 
   final Color color;
-  final _SwatchStyle style;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(2));
-    if (style == _SwatchStyle.solid) {
-      canvas.drawRRect(rrect, Paint()..color = color);
-      return;
-    }
-    canvas.drawRRect(rrect, Paint()..color = color.withValues(alpha: 0.25));
-    canvas.save();
-    canvas.clipRRect(rrect);
-    final p = Paint()
-      ..color = ink.withValues(alpha: 0.85)
-      ..strokeWidth = 1.0;
-    for (double d = -size.height; d < size.width + size.height; d += 3.0) {
-      canvas.drawLine(Offset(d, size.height), Offset(d + size.height, 0), p);
-      if (style == _SwatchStyle.cross) {
-        canvas.drawLine(Offset(d, 0), Offset(d + size.height, size.height), p);
-      }
-    }
-    canvas.restore();
+    final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(2));
+    canvas.drawRRect(rrect, Paint()..color = color);
     canvas.drawRRect(
       rrect,
       Paint()
-        ..color = ink.withValues(alpha: 0.65)
+        ..color = ink.withValues(alpha: 0.45)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.7,
+        ..strokeWidth = 0.6,
     );
   }
 
   @override
-  bool shouldRepaint(_SwatchPainter old) => old.color != color || old.style != style;
+  bool shouldRepaint(_SwatchPainter old) => old.color != color;
 }
 
 class _EngravingHatchPainter extends CustomPainter {

@@ -122,14 +122,28 @@ def parse_birdnet_labels() -> set[str]:
             print(f"[labels] Downloading {u} ...", flush=True)
             text = fetch_bytes(u, timeout=45).decode("utf-8", errors="replace")
             if u.endswith(".csv"):
-                reader = csv.reader(io.StringIO(text))
-                header = next(reader, None)
+                first_line = next((ln for ln in text.splitlines() if ln.strip()), "")
+                delim = ";" if ";" in first_line else ("\t" if "\t" in first_line else ",")
+                reader = csv.reader(io.StringIO(text), delimiter=delim)
+                first_row = next(reader, None)
                 sci_idx = 1
-                if header:
-                    for idx, col in enumerate(header):
-                        if "sci" in col.lower():
-                            sci_idx = idx
-                            break
+                if first_row:
+                    is_header = any(
+                        any(tok in col.lower() for tok in ("sci", "species", "name"))
+                        for col in first_row
+                    )
+                    if is_header:
+                        for idx, col in enumerate(first_row):
+                            if "sci" in col.lower():
+                                sci_idx = idx
+                                break
+                    else:
+                        if clean_sci(first_row[0]) is not None:
+                            sci_idx = 0
+                        if len(first_row) > sci_idx:
+                            sci = clean_sci(first_row[sci_idx])
+                            if sci:
+                                scis.add(sci)
                 for row in reader:
                     if len(row) > sci_idx:
                         sci = clean_sci(row[sci_idx])
@@ -393,6 +407,8 @@ def main() -> int:
     parser.add_argument("--out", default="assets/data/species_weights.json", help="Output JSON path")
     parser.add_argument("--skip-wikidata", action="store_true", help="Skip Wikidata SPARQL fallback")
     parser.add_argument("--max-wiki-batches", type=int, default=35, help="Max Wikidata batches of 80 species")
+    parser.add_argument("--min-species", type=int, default=8000, help="Minimum merged species required to overwrite output")
+    parser.add_argument("--allow-partial", action="store_true", help="Allow writing output below --min-species or without AVONET")
     args = parser.parse_args()
 
     birdnet_scis = parse_birdnet_labels()
@@ -424,11 +440,21 @@ def main() -> int:
     if not merged:
         print("Error: no species weights were harvested from any source.", file=sys.stderr)
         return 1
+    if not args.allow_partial and (not avonet or len(merged) < args.min_species):
+        print(
+            f"Error: refusing to overwrite {args.out} with partial harvest "
+            f"({len(merged):,} species, AVONET {len(avonet):,}; "
+            "pass --allow-partial to force).",
+            file=sys.stderr,
+        )
+        return 1
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     sorted_merged = {k: merged[k] for k in sorted(merged)}
-    out_path.write_text(json.dumps(sorted_merged, separators=(",", ":")) + "\n", encoding="utf-8")
+    tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(sorted_merged, separators=(",", ":")) + "\n", encoding="utf-8")
+    os.replace(tmp_path, out_path)
 
     size_kb = out_path.stat().st_size / 1024.0
     print("\n--- Summary ---", flush=True)

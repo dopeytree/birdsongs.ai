@@ -303,6 +303,7 @@ class ReferenceAudio {
     CodexCurationStore? curation,
   }) async {
     if (!_prefetched.add(sci)) return;
+    var ready = false;
     try {
       final clips = await clipsFor(sci, limit: 2, curation: curation);
       if (clips.isEmpty) return;
@@ -311,10 +312,15 @@ class ReferenceAudio {
       }
       for (final clip in clips) {
         final sono = await ensureSonogramFor(clip);
-        if (sono != null) break;
+        if (sono != null) {
+          ready = true;
+          break;
+        }
       }
     } catch (e) {
       debugPrint('prefetch reference audio $sci: $e');
+    } finally {
+      if (!ready) _prefetched.remove(sci);
     }
   }
 
@@ -588,7 +594,7 @@ class ReferenceAudio {
   /// diversity (prefers 1 Song + 1 Call, preferring Xeno-canto on ties).
   @visibleForTesting
   static List<ReferenceClip> pickDiverseClips(List<ReferenceClip> pool, {int limit = 2}) {
-    if (pool.length <= limit) return pool;
+    if (pool.isEmpty || limit <= 0) return const [];
     final sorted = List<ReferenceClip>.from(pool)
       ..sort((a, b) {
         final q = b.qualityScore.compareTo(a.qualityScore);
@@ -597,6 +603,7 @@ class ReferenceAudio {
         final bx = b.source == 'Xeno-canto' ? 0 : 1;
         return ax.compareTo(bx);
       });
+    if (sorted.length <= limit) return sorted;
     final chosen = <ReferenceClip>[];
     ReferenceClip? song;
     ReferenceClip? call;

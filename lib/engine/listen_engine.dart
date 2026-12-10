@@ -123,6 +123,7 @@ class ListenEngine extends ChangeNotifier {
   final Map<String, ModelReport> reports = {};
   GeoFilter? _geo;
   SileroVad? _vad;
+  final Set<Future<void>> _pendingClipSaves = {};
   bool _vadDownloading = false;
   double vadProb = 0.0;
   int vadMillis = 0;
@@ -328,14 +329,22 @@ class ListenEngine extends ChangeNotifier {
     );
   }
 
+  Future<void> _closeVadSafely() async {
+    final vadToClose = _vad;
+    _vad = null;
+    if (_pendingClipSaves.isNotEmpty) {
+      await Future.wait(List<Future<void>>.of(_pendingClipSaves));
+    }
+    try {
+      await vadToClose?.close();
+    } catch (_) {}
+  }
+
   /// Loads or unloads Silero VAD live when the Human voice privacy toggle
   /// changes or after the VAD model finishes downloading.
   Future<void> syncVadState() async {
     if (!settings.humanVoicePrivacy) {
-      try {
-        await _vad?.close();
-      } catch (_) {}
-      _vad = null;
+      await _closeVadSafely();
       vadProb = 0.0;
       vadMillis = 0;
       vadSpeech = false;
@@ -369,10 +378,7 @@ class ListenEngine extends ChangeNotifier {
       await _geo?.close();
     } catch (_) {}
     _geo = null;
-    try {
-      await _vad?.close();
-    } catch (_) {}
-    _vad = null;
+    await _closeVadSafely();
     vadProb = 0.0;
     vadMillis = 0;
     vadSpeech = false;
@@ -539,7 +545,10 @@ class ListenEngine extends ChangeNotifier {
         _lastHumanVoiceAt != null &&
         now.difference(_lastHumanVoiceAt!) <= const Duration(seconds: 6);
     if (!skipAudioPrivacy) {
-      unawaited(_saveClip(d, m));
+      late final Future<void> job;
+      job = _saveClip(d, m).whenComplete(() => _pendingClipSaves.remove(job));
+      _pendingClipSaves.add(job);
+      unawaited(job);
     } else {
       vadBlockedClips++;
     }

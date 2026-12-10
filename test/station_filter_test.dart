@@ -71,16 +71,15 @@ void main() {
   test('multi-model dedup merges dual bat models within 3s even on same source or missing sourceId', () {
     final t0 = DateTime(2026, 12, 7, 21, 15, 0);
     final calls = [
-      call(id: 10, at: t0, sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle', conf: 0.78, sourceId: 'ultra1', modelType: 'bat'),
-      call(id: 11, at: t0.add(const Duration(seconds: 1)), sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle', conf: 0.93, sourceId: 'ultra1', modelType: 'bat'),
-      call(id: 12, at: t0.add(const Duration(seconds: 10)), sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle', conf: 0.88),
-      call(id: 13, at: t0.add(const Duration(seconds: 12)), sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle', conf: 0.94),
+      call(id: 10, at: t0, sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle', conf: 0.78, sourceId: 'ultra1', modelType: 'batdetect2'),
+      call(id: 11, at: t0.add(const Duration(seconds: 1)), sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle', conf: 0.93, sourceId: 'ultra1', modelType: 'birdnet_bat'),
+      call(id: 14, at: t0.add(const Duration(seconds: 5)), sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle', conf: 0.85, sourceId: 'ultra1', modelType: 'batdetect2'),
+      call(id: 12, at: t0.add(const Duration(seconds: 15)), sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle', conf: 0.88),
+      call(id: 13, at: t0.add(const Duration(seconds: 17)), sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle', conf: 0.94),
     ];
 
     final res = deduplicateStationCalls(calls, crossSource: true, crossSourceWindowSeconds: 12, multiModelWindowSeconds: 3);
-    expect(res.calls.length, 2);
-    expect(res.calls.first.id, 11);
-    expect(res.calls.last.id, 13);
+    expect(res.calls.map((c) => c.id).toList(), [11, 14, 13]);
   });
 
   test('activeMinutes, bouts, bat passes, hours heard, and rates per hour', () {

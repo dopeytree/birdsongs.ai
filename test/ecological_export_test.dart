@@ -7,6 +7,30 @@ import 'package:birdsong_app/store/ecological_export.dart';
 import 'package:birdsong_app/store/media.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+List<String> _splitCsvRow(String line) {
+  final out = <String>[];
+  final buf = StringBuffer();
+  var inQuotes = false;
+  for (var i = 0; i < line.length; i++) {
+    final ch = line[i];
+    if (ch == '"') {
+      if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
+        buf.write('"');
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch == ',' && !inQuotes) {
+      out.add(buf.toString());
+      buf.clear();
+    } else {
+      buf.write(ch);
+    }
+  }
+  out.add(buf.toString());
+  return out;
+}
+
 void main() {
   test('Darwin Core CSV uses MachineObservation/HumanObservation and blurs Schedule 1 & bats by default', () {
     final t = DateTime.utc(2026, 12, 7, 7, 15, 0);
@@ -55,9 +79,16 @@ void main() {
     expect(lines.length, 4);
     expect(lines.first, contains('basisOfRecord'));
 
+    final headers = _splitCsvRow(lines.first);
+    final statusIdx = headers.indexOf('identificationVerificationStatus');
+    expect(statusIdx, greaterThanOrEqualTo(0));
+    final owlRow = _splitCsvRow(lines[1]);
+    final batRow = _splitCsvRow(lines[2]);
+
     // Owl (Schedule 1) & bat are blurred to 2000m and do not emit exact 51.14321,-2.81234
     expect(lines[1], contains('MachineObservation'));
-    expect(lines[1], contains('verified'));
+    expect(owlRow[statusIdx], 'verified');
+    expect(batRow[statusIdx], 'unverified');
     expect(lines[1], contains('E.S.'));
     expect(lines[1], contains(',2000,'));
     expect(lines[1], isNot(contains('51.14321')));
@@ -275,5 +306,50 @@ void main() {
     expect(h7['Species richness'], 5);
     expect(h7['Calls'], 20);
     expect(h7.containsKey('Active minutes'), isFalse);
+  });
+
+  test('CSV exports neutralise leading spreadsheet formula characters while keeping signed numbers', () {
+    final csv = exportDarwinCoreCsv([
+      EcologicalRecord(
+        occurrenceId: 'id-1',
+        eventId: 'ev-1',
+        at: DateTime.utc(2026, 12, 7, 9, 0),
+        sci: 'Erithacus rubecula',
+        common: 'European Robin',
+        confidence: 0.9,
+        model: 'BirdNET+ v3.0',
+        note: '=HYPERLINK("https://evil.example","click")',
+        lat: 51.14321,
+        lon: -2.81234,
+      ),
+    ]);
+    expect(csv, contains('\'=HYPERLINK'));
+    expect(csv, contains(',51.14321,-2.81234,'));
+  });
+
+  test('GUANO marks manual sightings, deduplicates GUANO|Version, and rejects header-only WAVs', () {
+    final manualFields = guanoFieldsFor(
+      EcologicalRecord(
+        occurrenceId: 'man-1',
+        eventId: 'ev-1',
+        at: DateTime.utc(2026, 12, 7, 10, 0),
+        sci: 'Erithacus rubecula',
+        common: 'European Robin',
+        confidence: 1.0,
+        model: 'Manual',
+        isManual: true,
+      ),
+    );
+    expect(manualFields['Species Manual ID'], 'Erithacus rubecula');
+    expect(manualFields.containsKey('Species Auto ID'), isFalse);
+
+    final wav = encodeWav(Float32List(160), 48000);
+    final tagged = appendGuanoChunk(wav, {...manualFields, 'GUANO|Version': '1.0'});
+    final payloadLen = ByteData.sublistView(tagged).getUint32(wav.length + 4, Endian.little);
+    final payloadText = utf8.decode(tagged.sublist(wav.length + 8, wav.length + 8 + payloadLen));
+    expect('GUANO|Version:'.allMatches(payloadText).length, 1);
+
+    final stub = Uint8List.fromList([... 'RIFF'.codeUnits, 4, 0, 0, 0, ...'WAVE'.codeUnits]);
+    expect(() => appendGuanoChunk(stub, manualFields), throwsFormatException);
   });
 }
