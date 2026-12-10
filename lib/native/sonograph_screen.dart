@@ -1266,15 +1266,17 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     }
     if (_mode == next) return;
     hapticTap();
-    if (_mode == SonographViewMode.replay && _clipPlaying) {
+    if (_mode == SonographViewMode.replay) {
       _playSeq++;
       _posPollTimer?.cancel();
-      _clipPos = _smoothClipPos();
+      if (_clipPlaying) {
+        _clipPos = _smoothClipPos();
+      }
       _clipPosAnchor = _clipPos;
       _clipPosAnchorAt = null;
       _hardwareClockMoving = false;
       _clipPlaying = false;
-      unawaited(_players[_activeSlot]?.pause());
+      unawaited(_players[_activeSlot]?.stop());
       unawaited(_players[1 - _activeSlot]?.stop());
     }
     setState(() => _mode = next);
@@ -2021,6 +2023,9 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     final clips = _replayClips();
     final idx = _playingClipKey == null ? -1 : clips.indexWhere((c) => c.key == _playingClipKey);
     if (idx < 0 || idx + 1 >= clips.length) {
+      _playSeq++;
+      unawaited(_players[_activeSlot]?.stop());
+      unawaited(_players[1 - _activeSlot]?.stop());
       _clipPosAnchorAt = null;
       _hardwareClockMoving = false;
       setState(() {
@@ -2196,6 +2201,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     });
     _syncTicker();
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncReplayScrollToPlayhead());
+    var started = false;
     try {
       await _players[1 - _activeSlot]?.stop();
       await p.stop();
@@ -2241,10 +2247,19 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
         _pendingSeekTarget = relStart;
         _pendingSeekAt = DateTime.now();
       }
+      started = true;
+    } catch (e) {
+      debugPrint('replay playClip $key: $e');
+      if (!_disposed && mounted && seq == _playSeq) {
+        _hardwareClockMoving = false;
+        _clipPosAnchorAt = null;
+        setState(() => _clipPlaying = false);
+        _syncTicker();
+      }
     } finally {
       if (seq == _playSeq) _playerBusy = false;
     }
-    if (!_disposed && mounted && seq == _playSeq) {
+    if (started && !_disposed && mounted && seq == _playSeq) {
       _startPosPoller(seq);
       unawaited(_preloadNextAfter(key));
     }

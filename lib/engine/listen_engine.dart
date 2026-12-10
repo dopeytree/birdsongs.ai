@@ -321,17 +321,41 @@ class ListenEngine extends ChangeNotifier {
     unawaited(
       models.downloadFile(sileroVadModel).then((_) async {
         if (!running && !starting) return;
-        if (await vadFile.exists() && _vad == null) {
-          try {
-            _vad = await SileroVad.load(vadFile);
-          } catch (e) {
-            debugPrint('Silero VAD load failed after download: $e');
-          }
-        }
+        await syncVadState();
       }).catchError((Object e) {
         debugPrint('Silero VAD download failed: $e');
       }).whenComplete(() => _vadDownloading = false),
     );
+  }
+
+  /// Loads or unloads Silero VAD live when the Human voice privacy toggle
+  /// changes or after the VAD model finishes downloading.
+  Future<void> syncVadState() async {
+    if (!settings.humanVoicePrivacy) {
+      try {
+        await _vad?.close();
+      } catch (_) {}
+      _vad = null;
+      vadProb = 0.0;
+      vadMillis = 0;
+      vadSpeech = false;
+      vadError = null;
+      notifyListeners();
+      return;
+    }
+    if (!running && !starting) return;
+    if (_vad != null) return;
+    final vadFile = models.fileFor(sileroVadModel);
+    if (await vadFile.exists()) {
+      try {
+        _vad ??= await SileroVad.load(vadFile);
+        vadError = null;
+      } catch (e) {
+        vadError = e.toString();
+        debugPrint('Silero VAD load failed: $e');
+      }
+      notifyListeners();
+    }
   }
 
   Future<void> _unload() async {
@@ -567,8 +591,14 @@ class ListenEngine extends ChangeNotifier {
       final clip = _raw.latest((captureRate * seconds).round()) ??
           _raw.latest(_raw.available);
       if (clip == null) return;
-      if (settings.humanVoicePrivacy && _vad != null) {
-        final hasSpeech = await _vad!.containsSpeech(clip, sampleRate: captureRate);
+      if (settings.humanVoicePrivacy) {
+        final vad = _vad;
+        if (vad == null) {
+          vadBlockedClips++;
+          notifyListeners();
+          return;
+        }
+        final hasSpeech = await vad.containsSpeech(clip, sampleRate: captureRate);
         if (hasSpeech) {
           vadBlockedClips++;
           notifyListeners();

@@ -207,4 +207,23 @@ void main() {
     expect(isBatSpecies('Plecotus auritus', common: 'Brown long-eared bat'), isTrue);
     expect(isBatSpecies('Plecotus austriacus', common: 'Grey Long-eared'), isTrue);
   });
+
+  test('same-source multi-model dedup is bounded from cluster anchor rather than chaining', () {
+    final t0 = DateTime(2026, 12, 7, 10, 0, 0);
+    final calls = [
+      call(id: 1, at: t0, sci: 'Erithacus rubecula', sourceId: 'mic1', conf: 0.70),
+      call(id: 2, at: t0.add(const Duration(seconds: 2)), sci: 'Erithacus rubecula', sourceId: 'mic1', conf: 0.90),
+      call(id: 3, at: t0.add(const Duration(seconds: 4)), sci: 'Erithacus rubecula', sourceId: 'mic1', conf: 0.80),
+      call(id: 4, at: t0.add(const Duration(seconds: 6)), sci: 'Erithacus rubecula', sourceId: 'mic1', conf: 0.95),
+    ];
+    final res = deduplicateStationCalls(
+      calls,
+      crossSource: true,
+      crossSourceWindowSeconds: 12,
+      multiModelWindowSeconds: 3,
+    );
+    expect(res.calls.length, 2);
+    expect(res.calls[0].id, 2); // t0 + 2s merged into anchor t0
+    expect(res.calls[1].id, 4); // t0 + 6s merged into new anchor t0 + 4s
+  });
 }

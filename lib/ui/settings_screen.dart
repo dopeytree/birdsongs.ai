@@ -1025,15 +1025,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
           contentPadding: EdgeInsets.zero,
           title: const Text('Human voice privacy', style: TextStyle(fontSize: 15)),
           subtitle: Text(
-            app.models.fileFor(sileroVadModel).existsSync()
-                ? 'Silero VAD v5 (2.2 MB) active — skips saving audio clips when human speech is detected; bird detections are still kept.'
-                : 'Uses Silero VAD v5 (MIT, 2.2 MB) to block saving audio clips with human speech while keeping bird detections.',
+            () {
+              final vadInstalled = app.models.fileFor(sileroVadModel).existsSync();
+              if (s.humanVoicePrivacy && engine.running && engine.vadActive) {
+                return 'Silero VAD v5 (2.2 MB) active — skips saving audio clips when human speech is detected; bird detections are still kept.';
+              }
+              if (s.humanVoicePrivacy && _vadDownloading) {
+                return 'Downloading Silero VAD v5 (2.2 MB) — audio clips are held back until ready; bird detections are still kept.';
+              }
+              if (s.humanVoicePrivacy && !vadInstalled) {
+                return 'Silero VAD v5 (2.2 MB) not downloaded — audio clips are held back until downloaded; bird detections are still kept.';
+              }
+              if (vadInstalled) {
+                return 'Silero VAD v5 (2.2 MB) installed — enable to skip saving audio clips when human speech is detected; bird detections are still kept.';
+              }
+              return 'Uses Silero VAD v5 (MIT, 2.2 MB) to block saving audio clips with human speech while keeping bird detections.';
+            }(),
           ),
           value: s.humanVoicePrivacy,
           onChanged: (v) {
             s.update((x) => x.humanVoicePrivacy = v);
-            if (v && !app.models.fileFor(sileroVadModel).existsSync()) {
-              _downloadVad();
+            if (v) {
+              if (!app.models.fileFor(sileroVadModel).existsSync()) {
+                _downloadVad();
+              } else {
+                unawaited(app.engine.syncVadState());
+              }
+            } else {
+              unawaited(app.engine.syncVadState());
             }
           },
         ),
@@ -1271,6 +1290,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               });
             },
           )
+          .then((_) => app.engine.syncVadState())
           .catchError((Object e) {
         if (mounted) setState(() => _vadDownloadError = e.toString());
       }).whenComplete(() {
@@ -1306,7 +1326,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         value: s.humanVoicePrivacy,
                         onChanged: locked
                             ? null
-                            : (v) => s.update((x) => x.humanVoicePrivacy = v == true),
+                            : (v) {
+                                s.update((x) => x.humanVoicePrivacy = v == true);
+                                unawaited(app.engine.syncVadState());
+                              },
                       ),
               ),
               Expanded(

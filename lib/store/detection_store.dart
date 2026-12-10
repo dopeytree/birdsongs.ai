@@ -1084,6 +1084,7 @@ class DetectionStore extends ChangeNotifier {
       return;
     }
     if (ses != null) _touch(ses);
+    await flush();
     notifyListeners();
     onReconcileJournal?.call();
   }
@@ -1112,6 +1113,7 @@ class DetectionStore extends ChangeNotifier {
       return victims.length;
     }
     _touch(ses);
+    await flush();
     notifyListeners();
     onReconcileJournal?.call();
     return victims.length;

@@ -115,7 +115,7 @@ class StationArchive extends ChangeNotifier {
     await _ready;
     final today = _day(DateTime.now());
     final out = <StationCall>[];
-    for (var d = _day(from); !d.isAfter(_day(to)); d = d.add(const Duration(days: 1))) {
+    for (var d = _day(from); !d.isAfter(_day(to)); d = DateTime(d.year, d.month, d.day + 1)) {
       final info = days[ymd(d)];
       if (info == null || !info.saved || (d.isBefore(today) && !info.complete)) {
         return null;
@@ -138,7 +138,7 @@ class StationArchive extends ChangeNotifier {
     final out = <StationCall>[];
     var savedDays = 0;
     var totalDays = 0;
-    for (var d = _day(from); !d.isAfter(_day(to)); d = d.add(const Duration(days: 1))) {
+    for (var d = _day(from); !d.isAfter(_day(to)); d = DateTime(d.year, d.month, d.day + 1)) {
       totalDays++;
       final info = days[ymd(d)];
       if (info == null || !info.saved || (d.isBefore(today) && !info.complete)) {
@@ -243,7 +243,7 @@ class StationArchive extends ChangeNotifier {
     if (to.isAfter(today)) to = today;
     if (from.isAfter(to)) return;
     final missing = [
-      for (var d = from; !d.isAfter(to); d = d.add(const Duration(days: 1)))
+      for (var d = from; !d.isAfter(to); d = DateTime(d.year, d.month, d.day + 1))
         if (days[ymd(d)] == null || (d == today && !(days[ymd(d)]!.saved))) d
     ];
     if (missing.isEmpty) return;
@@ -333,7 +333,9 @@ class StationArchive extends ChangeNotifier {
   DateTime? _nextBackDay() {
     final today = _day(DateTime.now());
     final since = feed.since == null ? today.subtract(const Duration(days: 365)) : _day(feed.since!);
-    for (var d = today.subtract(const Duration(days: 1)); !d.isBefore(since); d = d.subtract(const Duration(days: 1))) {
+    for (var d = DateTime(today.year, today.month, today.day - 1);
+        !d.isBefore(since);
+        d = DateTime(d.year, d.month, d.day - 1)) {
       final k = days[ymd(d)];
       if (k == null || !k.saved || !k.complete) return d;
     }
@@ -445,6 +447,7 @@ Map<String, dynamic> stationCallJson(Station st, StationCall c) => {
       if (c.sourceName != null && c.sourceName!.isNotEmpty) 'sourceName': c.sourceName,
       if (c.modelType != null && c.modelType!.isNotEmpty) 'modelType': c.modelType,
       if (c.speciesClass != null && c.speciesClass!.isNotEmpty) 'speciesClass': c.speciesClass,
+      if (c.bwSpeciesId != null && c.bwSpeciesId!.isNotEmpty) 'bwSpeciesId': c.bwSpeciesId,
     };
 
 /// Parses every valid [StationCall] from a day's detections.jsonl, oldest first.
@@ -497,6 +500,7 @@ StationCall? stationCallFromJson(Map<dynamic, dynamic> j) {
     sourceName: j['sourceName'] as String?,
     modelType: j['modelType'] as String?,
     speciesClass: j['speciesClass'] as String?,
+    bwSpeciesId: j['bwSpeciesId'] as String?,
   );
 }
 
@@ -532,6 +536,7 @@ List<StationSpecies> speciesOfCalls(List<StationCall> calls, {StationFilterConfi
     List<DateTime> times,
     String? modelType,
     String? speciesClass,
+    String? bwSpeciesId,
   })>{};
   for (final c in effective) {
     final had = by[c.sci];
@@ -551,6 +556,7 @@ List<StationSpecies> speciesOfCalls(List<StationCall> calls, {StationFilterConfi
       times: times,
       modelType: had?.modelType ?? c.modelType,
       speciesClass: had?.speciesClass ?? c.speciesClass,
+      bwSpeciesId: had?.bwSpeciesId ?? c.bwSpeciesId,
     );
   }
   final out = <StationSpecies>[
@@ -579,6 +585,7 @@ List<StationSpecies> speciesOfCalls(List<StationCall> calls, {StationFilterConfi
           avgConf: v.count == 0 ? 0 : v.sum / v.count,
           daysKnown: v.known,
           hourly: v.hours,
+          bwId: v.bwSpeciesId,
         );
       }(),
   ];

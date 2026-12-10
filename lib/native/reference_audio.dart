@@ -97,6 +97,16 @@ class ReferenceAudio {
   static ReferenceAudio forDir(Directory dataDir) =>
       _instance ??= ReferenceAudio._(dataDir, File('${dataDir.path}/reference_audio_cache.json'));
 
+  @visibleForTesting
+  ReferenceAudio.test(Directory dataDir)
+      : this._(dataDir, File('${dataDir.path}/reference_audio_cache.json'));
+
+  @visibleForTesting
+  Future<void> loadCacheForTest() => _ensureLoaded();
+
+  @visibleForTesting
+  List<ReferenceClip>? cachedClipsForTest(String sci) => _cache[sci]?.clips;
+
   Directory get audioDir => Directory('${_dataDir.path}/reference_audio');
 
   /// Downloads & durably caches [clip]'s audio file under `<dataDir>/reference_audio/`
@@ -332,6 +342,9 @@ class ReferenceAudio {
     }
     return _inflight[sci] ??= _queryRemote(sci).then((clips) {
       _inflight.remove(sci);
+      if (clips.isEmpty && hit != null && hit.clips.isNotEmpty) {
+        return hit.clips;
+      }
       _cache[sci] = (fetchedAt: DateTime.now().millisecondsSinceEpoch, clips: clips);
       _saveCache();
       return clips;
@@ -370,15 +383,20 @@ class ReferenceAudio {
     }
 
     // 2. Always also query iNaturalist Research-Grade ordered by community votes so
-    // well-regarded recordings can outrank noisy/ungraded GBIF clips.
+    // well-regarded recordings can outrank noisy/ungraded GBIF clips, but bound the
+    // supplementary wait when GBIF has already provided clips.
+    final inatTimeout = pool.isNotEmpty ? const Duration(seconds: 4) : const Duration(seconds: 15);
     try {
-      final raw = await _getJson(Uri.https('api.inaturalist.org', '/v1/observations', {
-        'taxon_name': sci,
-        'sounds': 'true',
-        'quality_grade': 'research',
-        'per_page': '10',
-        'order_by': 'votes',
-      }));
+      final raw = await _getJson(
+        Uri.https('api.inaturalist.org', '/v1/observations', {
+          'taxon_name': sci,
+          'sounds': 'true',
+          'quality_grade': 'research',
+          'per_page': '10',
+          'order_by': 'votes',
+        }),
+        timeout: inatTimeout,
+      );
       if (raw is Map<String, dynamic>) {
         addAll(parseInatSounds(raw));
       }
@@ -595,16 +613,17 @@ class ReferenceAudio {
     return chosen;
   }
 
-  Future<Object?> _getJson(Uri uri) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  Future<Object?> _getJson(Uri uri, {Duration timeout = const Duration(seconds: 15)}) async {
+    final connectTimeout = timeout < const Duration(seconds: 10) ? timeout : const Duration(seconds: 10);
+    final client = HttpClient()..connectionTimeout = connectTimeout;
     try {
-      final req = await client.getUrl(uri);
+      final req = await client.getUrl(uri).timeout(timeout);
       req.headers.set(HttpHeaders.userAgentHeader, _agent);
-      final res = await req.close().timeout(const Duration(seconds: 15));
+      final res = await req.close().timeout(timeout);
       if (res.statusCode != 200) return null;
-      return jsonDecode(await res.transform(utf8.decoder).join());
+      return jsonDecode(await res.transform(utf8.decoder).join().timeout(timeout));
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 
@@ -615,11 +634,11 @@ class ReferenceAudio {
       if (!await _cacheFile.exists()) return;
       final decoded = jsonDecode(await _cacheFile.readAsString());
       if (decoded is! Map) return;
-      if (decoded['schema'] != _cacheSchema) return;
+      final schemaMatches = decoded['schema'] == _cacheSchema;
       for (final e in decoded.entries) {
         if (e.key is! String || e.value is! Map) continue;
         final m = e.value as Map;
-        final t = (m['t'] as num?)?.toInt() ?? 0;
+        final t = schemaMatches ? ((m['t'] as num?)?.toInt() ?? 0) : 0;
         final raw = m['v'];
         final clips = <ReferenceClip>[
           if (raw is List)
@@ -628,7 +647,9 @@ class ReferenceAudio {
                 if (ReferenceClip.fromJson(Map<String, dynamic>.from(x)) case final c?) c,
               ],
         ];
-        _cache[e.key as String] = (fetchedAt: t, clips: clips);
+        if (clips.isNotEmpty || schemaMatches) {
+          _cache[e.key as String] = (fetchedAt: t, clips: clips);
+        }
       }
     } catch (e) {
       debugPrint('reference audio cache read: $e');

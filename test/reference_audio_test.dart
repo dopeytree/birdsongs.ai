@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:birdsong_app/native/reference_audio.dart';
@@ -135,5 +137,32 @@ void main() {
     });
     final picked = ReferenceAudio.pickDiverseClips([...noisy, ...votedInat], limit: 2);
     expect(picked.map((c) => c.url), ['https://xeno-canto.org/9002/download', 'https://static.inaturalist.org/sounds/88.m4a']);
+  });
+
+  test('ReferenceAudio keeps cached entries usable after schema upgrade', () async {
+    final tmp = await Directory.systemTemp.createTemp('ref_audio_schema_');
+    addTearDown(() async {
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+    });
+    final cacheFile = File('${tmp.path}/reference_audio_cache.json');
+    await cacheFile.writeAsString(jsonEncode({
+      'schema': 1,
+      'Erithacus rubecula': {
+        't': DateTime.now().millisecondsSinceEpoch,
+        'v': [
+          {
+            'url': 'https://xeno-canto.org/12345/download',
+            'label': 'Song',
+            'source': 'Xeno-canto',
+          },
+        ],
+      },
+    }));
+
+    final ref = ReferenceAudio.test(tmp);
+    await ref.loadCacheForTest();
+    final clips = ref.cachedClipsForTest('Erithacus rubecula');
+    expect(clips, isNotNull);
+    expect(clips!.single.url, 'https://xeno-canto.org/12345/download');
   });
 }

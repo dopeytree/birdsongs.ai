@@ -1,3 +1,4 @@
+import 'package:birdsong_app/native/station_archive.dart';
 import 'package:birdsong_app/native/station_feed.dart';
 import 'package:birdsong_app/settings.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -51,8 +52,8 @@ void main() {
     final early = {
       'data': [
         {'time': '00:00:00', 'temperature': 3.1, 'weather_main': 'Clear', 'weather_desc': 'clear sky'},
-        {'time': '01:45:00', 'temperature': 2.4, 'weather_main': 'Clouds', 'weather_desc': 'overcast clouds'},
         {'time': '03:00:00', 'temperature': 2.0, 'weather_main': 'Rain', 'weather_desc': 'light rain'},
+        {'time': '01:45:00', 'temperature': 2.4, 'weather_main': 'Clouds', 'weather_desc': 'overcast clouds'},
       ]
     };
     expect(dayWeather(early, today: true), {'temperatureC': 2.0, 'symbol': 'lightrain'});
@@ -286,5 +287,23 @@ void main() {
     expect(merged[1].visits, 0);
     expect(merged.last.isBat, isTrue);
     expect(merged.last.visits, 6);
+  });
+
+  test('stationCallJson and speciesOfCalls preserve BirdWeather bwSpeciesId across archive', () {
+    final st = Station(id: 'bw1', name: 'BW', birdweather: '1234');
+    final call = StationCall(
+      id: 99,
+      at: DateTime.utc(2026, 12, 7, 8, 30),
+      sci: 'Erithacus rubecula',
+      common: 'European Robin',
+      confidence: 0.87,
+      bwSpeciesId: '42',
+    );
+    final json = stationCallJson(st, call);
+    final restored = stationCallFromJson(json);
+    expect(restored, isNotNull);
+    expect(restored!.bwSpeciesId, '42');
+    final species = speciesOfCalls([restored]);
+    expect(species.single.bwId, '42');
   });
 }

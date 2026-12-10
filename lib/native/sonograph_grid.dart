@@ -455,6 +455,7 @@ class SpectrogramBand extends StatelessWidget {
     this.imageAlignment = Alignment.bottomCenter,
     this.onToggleInvert,
     this.onTap,
+    this.canPlay,
   });
 
   final File? file;
@@ -475,6 +476,7 @@ class SpectrogramBand extends StatelessWidget {
   final AlignmentGeometry imageAlignment;
   final VoidCallback? onToggleInvert;
   final VoidCallback? onTap;
+  final bool Function()? canPlay;
 
   // Maps warm paper (239, 233, 216) <-> dark ink (42, 36, 28) while keeping
   // alpha untouched (avoids macOS Impeller saveLayer bleed).
@@ -553,6 +555,7 @@ class SpectrogramBand extends StatelessWidget {
                 art: art,
                 darkBackground: effectivePalette.isDark,
                 palette: effectivePalette,
+                canPlay: canPlay,
               );
       band = MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -609,6 +612,7 @@ class SpectrogramBand extends StatelessWidget {
                 audioUrl: audioUrl,
                 audioClip: audioClip,
                 loadAudio: loadAudio,
+                canPlay: canPlay,
                 backgroundColor: effectivePalette.background.withValues(alpha: 0.82),
                 iconColor: effectivePalette.accentColor,
               ),
@@ -796,6 +800,7 @@ class _InlineBandPlayButton extends StatefulWidget {
     this.audioUrl,
     this.audioClip,
     this.loadAudio,
+    this.canPlay,
     required this.backgroundColor,
     required this.iconColor,
   });
@@ -804,6 +809,7 @@ class _InlineBandPlayButton extends StatefulWidget {
   final String? audioUrl;
   final (double, double)? audioClip;
   final Future<({File? file, String? url})?> Function()? loadAudio;
+  final bool Function()? canPlay;
   final Color backgroundColor;
   final Color iconColor;
 
@@ -841,6 +847,7 @@ class _InlineBandPlayButtonState extends State<_InlineBandPlayButton> {
       return;
     }
     if (_loading) return;
+    if (widget.canPlay?.call() == false) return;
     File? file = widget.audioFile;
     String? url = widget.audioUrl;
     if (file == null && (url == null || url.isEmpty) && widget.loadAudio != null) {
@@ -854,6 +861,7 @@ class _InlineBandPlayButtonState extends State<_InlineBandPlayButton> {
       }
     }
     if (!mounted) return;
+    if (widget.canPlay?.call() == false) return;
     if (file == null && (url == null || url.isEmpty)) return;
     try {
       final player = _player ??= AudioPlayer();
@@ -942,6 +950,7 @@ Future<void> showFullScreenSpectrogram(
   VoidCallback? onOpenSpecies,
   bool darkBackground = false,
   SonographPalette? palette,
+  bool Function()? canPlay,
 }) {
   return Navigator.of(context).push(PageRouteBuilder<void>(
     fullscreenDialog: true,
@@ -962,6 +971,7 @@ Future<void> showFullScreenSpectrogram(
       onOpenSpecies: onOpenSpecies,
       darkBackground: darkBackground,
       palette: palette,
+      canPlay: canPlay,
     ),
   ));
 }
@@ -981,6 +991,7 @@ class _FullScreenSpectrogramPage extends StatefulWidget {
     this.onOpenSpecies,
     this.darkBackground = false,
     this.palette,
+    this.canPlay,
   });
 
   final File? file;
@@ -996,6 +1007,7 @@ class _FullScreenSpectrogramPage extends StatefulWidget {
   final VoidCallback? onOpenSpecies;
   final bool darkBackground;
   final SonographPalette? palette;
+  final bool Function()? canPlay;
 
   @override
   State<_FullScreenSpectrogramPage> createState() => _FullScreenSpectrogramPageState();
@@ -1066,6 +1078,7 @@ class _FullScreenSpectrogramPageState extends State<_FullScreenSpectrogramPage> 
       return;
     }
     if (_loadingAudio) return;
+    if (widget.canPlay?.call() == false) return;
     File? file = widget.audioFile;
     String? url = widget.audioUrl;
     if (file == null && (url == null || url.isEmpty) && widget.loadAudio != null) {
@@ -1079,6 +1092,7 @@ class _FullScreenSpectrogramPageState extends State<_FullScreenSpectrogramPage> 
       }
     }
     if (!mounted) return;
+    if (widget.canPlay?.call() == false) return;
     if (file == null && (url == null || url.isEmpty)) return;
     try {
       final player = _player ??= AudioPlayer();
@@ -1494,21 +1508,29 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
   StreamSubscription<void>? _doneSub;
   String? _playingSci;
   String? _loadingAudioSci;
+  int _playSeq = 0;
 
   @override
   void dispose() {
     _disposed = true;
+    _playSeq++;
     _doneSub?.cancel();
     _player?.dispose();
     super.dispose();
   }
 
   Future<void> _stopGridPlayback() async {
+    _playSeq++;
     _doneSub?.cancel();
     try {
       await _player?.stop();
     } catch (_) {}
-    if (mounted) setState(() => _playingSci = null);
+    if (mounted) {
+      setState(() {
+        _playingSci = null;
+        _loadingAudioSci = null;
+      });
+    }
   }
 
   Future<void> _toggleTilePlay(
@@ -1521,6 +1543,7 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
       return;
     }
     if (_loadingAudioSci == item.sci) return;
+    final seq = ++_playSeq;
     File? file = audioFile;
     String? url = audioUrl;
     if (file == null && (url == null || url.isEmpty) && widget.referenceAudio != null) {
@@ -1533,18 +1556,23 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
           _loadedAudio[item.sci] = (audioFile: file, audioUrl: url);
         }
       } catch (_) {} finally {
-        if (mounted) setState(() => _loadingAudioSci = null);
+        if (mounted && _loadingAudioSci == item.sci) {
+          setState(() => _loadingAudioSci = null);
+        }
       }
     }
-    if (_disposed || !mounted) return;
+    if (_disposed || !mounted || seq != _playSeq) return;
     if (file == null && (url == null || url.isEmpty)) return;
     try {
       final player = _player ??= AudioPlayer();
       _doneSub?.cancel();
       _doneSub = player.onPlayerComplete.listen((_) {
-        if (!_disposed && mounted) setState(() => _playingSci = null);
+        if (!_disposed && mounted && seq == _playSeq) {
+          setState(() => _playingSci = null);
+        }
       });
       await player.stop();
+      if (_disposed || !mounted || seq != _playSeq) return;
       if (file != null && file.existsSync()) {
         await player.play(DeviceFileSource(file.path));
       } else if (url != null && url.isNotEmpty) {
@@ -1552,9 +1580,13 @@ class _SonographSpeciesGridState extends State<SonographSpeciesGrid> {
       } else {
         return;
       }
-      if (!_disposed && mounted) setState(() => _playingSci = item.sci);
+      if (!_disposed && mounted && seq == _playSeq) {
+        setState(() => _playingSci = item.sci);
+      }
     } catch (_) {
-      if (!_disposed && mounted) setState(() => _playingSci = null);
+      if (!_disposed && mounted && seq == _playSeq) {
+        setState(() => _playingSci = null);
+      }
     }
   }
 
