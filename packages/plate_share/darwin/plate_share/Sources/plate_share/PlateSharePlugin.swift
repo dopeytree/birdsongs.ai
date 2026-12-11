@@ -14,6 +14,8 @@ import UserNotifications
 
 public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenterDelegate {
   private static var sharedDelegate: PlateSharePlugin?
+  private var channel: FlutterMethodChannel?
+  private var pendingNotificationSci: String?
 
   private var supportsNotifications: Bool {
     Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
@@ -28,6 +30,7 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
     let channel = FlutterMethodChannel(
       name: "uk.co.edstone.birdsong/plate_share", binaryMessenger: messenger)
     let instance = PlateSharePlugin()
+    instance.channel = channel
     if instance.supportsNotifications {
       let center = UNUserNotificationCenter.current()
       if center.delegate == nil {
@@ -48,6 +51,28 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
     } else {
       completionHandler([.alert, .sound])
     }
+  }
+
+  public func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    let sci = (response.notification.request.content.userInfo["sci"] as? String ?? "")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    if !sci.isEmpty {
+      pendingNotificationSci = sci
+      DispatchQueue.main.async {
+        self.channel?.invokeMethod("onNotificationTap", arguments: ["sci": sci]) { res in
+          if !(res is FlutterError),
+             (res as? NSObject) !== (FlutterMethodNotImplemented as? NSObject),
+             self.pendingNotificationSci == sci {
+            self.pendingNotificationSci = nil
+          }
+        }
+      }
+    }
+    completionHandler()
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -143,7 +168,14 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
         return
       }
       let id = args["id"] as? String
-      self.showNotification(title: title, body: body, id: id, result: result)
+      let sci = args["sci"] as? String
+      self.showNotification(title: title, body: body, id: id, sci: sci, result: result)
+      return
+    }
+    if call.method == "consumePendingNotification" {
+      let sci = pendingNotificationSci
+      pendingNotificationSci = nil
+      result(sci)
       return
     }
     if call.method == "shareText" {
@@ -155,6 +187,17 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
         x: (args["x"] as? Double) ?? 0, y: (args["y"] as? Double) ?? 0,
         width: (args["w"] as? Double) ?? 1, height: (args["h"] as? Double) ?? 1)
       DispatchQueue.main.async { self.shareText(text: text, anchor: anchor, result: result) }
+      return
+    }
+    if call.method == "shareFile" {
+      guard let path = args["path"] as? String else {
+        result(false)
+        return
+      }
+      let anchor = CGRect(
+        x: (args["x"] as? Double) ?? 0, y: (args["y"] as? Double) ?? 0,
+        width: (args["w"] as? Double) ?? 1, height: (args["h"] as? Double) ?? 1)
+      DispatchQueue.main.async { self.shareFile(path: path, anchor: anchor, result: result) }
       return
     }
     guard call.method == "share" else {
@@ -378,7 +421,13 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
     }
   }
 
-  private func showNotification(title: String, body: String, id: String?, result: @escaping FlutterResult) {
+  private func showNotification(
+    title: String,
+    body: String,
+    id: String?,
+    sci: String?,
+    result: @escaping FlutterResult
+  ) {
     guard supportsNotifications else {
       NSLog("[PlateShare] showNotification skipped: not running from a bundled .app")
       result(false)
@@ -394,6 +443,9 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
       content.title = title
       content.body = body
       content.sound = .default
+      if let sci = sci?.trimmingCharacters(in: .whitespacesAndNewlines), !sci.isEmpty {
+        content.userInfo = ["sci": sci]
+      }
       let identifier = (id?.isEmpty == false ? id! : nil) ?? UUID().uuidString
       let req = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
       center.add(req) { error in
@@ -516,6 +568,25 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
     result(true)
   }
 
+  private func shareFile(path: String, anchor: CGRect, result: @escaping FlutterResult) {
+    guard let window = keyWindow(),
+      FileManager.default.fileExists(atPath: path)
+    else {
+      result(false)
+      return
+    }
+    let url = URL(fileURLWithPath: path)
+    let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    if let pop = sheet.popoverPresentationController {
+      pop.sourceView = window
+      pop.sourceRect = anchor
+    }
+    var top = window.rootViewController
+    while let next = top?.presentedViewController { top = next }
+    top?.present(sheet, animated: true)
+    result(true)
+  }
+
   #elseif os(macOS)
 
   private func share(text: String?, anchor: CGRect, png: Data?, result: @escaping FlutterResult) {
@@ -545,6 +616,22 @@ public class PlateSharePlugin: NSObject, FlutterPlugin, UNUserNotificationCenter
       return
     }
     let picker = NSSharingServicePicker(items: [text])
+    var rect = anchor
+    if !view.isFlipped { rect.origin.y = view.bounds.height - anchor.maxY }
+    picker.show(relativeTo: rect, of: view, preferredEdge: .minY)
+    result(true)
+  }
+
+  private func shareFile(path: String, anchor: CGRect, result: @escaping FlutterResult) {
+    guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first,
+      let view = window.contentView,
+      FileManager.default.fileExists(atPath: path)
+    else {
+      result(false)
+      return
+    }
+    let url = URL(fileURLWithPath: path)
+    let picker = NSSharingServicePicker(items: [url])
     var rect = anchor
     if !view.isFlipped { rect.origin.y = view.bounds.height - anchor.maxY }
     picker.show(relativeTo: rect, of: view, preferredEdge: .minY)

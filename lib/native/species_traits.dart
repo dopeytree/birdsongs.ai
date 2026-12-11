@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:path_provider/path_provider.dart';
 
 /// Circular mean hour of day (`0.0` to `< 24.0`) from a 24-hour count histogram.
@@ -132,8 +133,12 @@ class SpeciesTrait {
 class SpeciesTraits extends ChangeNotifier {
   SpeciesTraits._(this._file);
 
+  @visibleForTesting
+  SpeciesTraits.forTesting(File file) : _file = file;
+
   final File _file;
   final Map<String, SpeciesTrait> _cache = {};
+  final Map<String, double> _bundledMass = {};
   final Set<String> _wikiAsked = {};
   final Set<String> _gbifAsked = {};
   bool _wikiBusy = false;
@@ -146,6 +151,12 @@ class SpeciesTraits extends ChangeNotifier {
     final base = await getApplicationCacheDirectory();
     final file = File('${base.path}/species_traits.json');
     final store = SpeciesTraits._(file);
+    try {
+      final bundledRaw = await rootBundle.loadString('assets/data/species_weights.json');
+      store.loadBundledMassFromJson(bundledRaw);
+    } catch (_) {
+      // Optional asset in headless unit tests.
+    }
     try {
       if (await file.exists()) {
         final raw = jsonDecode(await file.readAsString());
@@ -164,7 +175,53 @@ class SpeciesTraits extends ChangeNotifier {
     return store;
   }
 
-  SpeciesTrait? of(String sci) => _cache[sci];
+  /// Populate offline body mass fallback table from a JSON object mapping
+  /// scientific name -> mass in grams.
+  void loadBundledMassFromJson(String rawJson) {
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map) return;
+      for (final e in decoded.entries) {
+        if (e.key is String && e.value is num) {
+          final v = (e.value as num).toDouble();
+          if (v > 0 && v.isFinite) {
+            _bundledMass[e.key as String] = v;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('species_weights decode: $e');
+    }
+  }
+
+  @visibleForTesting
+  void putTraitForTest(String sci, SpeciesTrait trait) {
+    _cache[sci] = trait;
+  }
+
+  @visibleForTesting
+  int get bundledMassCount => _bundledMass.length;
+
+  SpeciesTrait? of(String sci) {
+    final cached = _cache[sci];
+    final fallbackMass = _bundledMass[sci];
+    if (cached == null) {
+      return fallbackMass == null ? null : SpeciesTrait(massGrams: fallbackMass);
+    }
+    if (cached.massGrams == null && fallbackMass != null) {
+      return SpeciesTrait(
+        massGrams: fallbackMass,
+        lengthCm: cached.lengthCm,
+        wingspanCm: cached.wingspanCm,
+        iucnRank: cached.iucnRank,
+        gbifCount: cached.gbifCount,
+        order: cached.order,
+        family: cached.family,
+        region: cached.region,
+      );
+    }
+    return cached;
+  }
 
   /// Fetch all available Wikidata + GBIF fields for [scis] (used by BirdCard).
   void wantAll(Iterable<String> scis) {

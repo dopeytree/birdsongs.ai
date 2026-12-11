@@ -49,6 +49,22 @@ class PlateShare {
     return ok ?? false;
   }
 
+  /// Shares a local file (e.g. exported CSV or JSON) via the native
+  /// iOS/macOS share sheet.
+  static Future<bool> shareFile(String path, {Rect? from}) async {
+    if (!supported) return false;
+    final ok = await _channel.invokeMethod<bool>('shareFile', {
+      'path': path,
+      if (from != null) ...{
+        'x': from.left,
+        'y': from.top,
+        'w': from.width,
+        'h': from.height,
+      },
+    });
+    return ok ?? false;
+  }
+
   /// Encodes a WAV audio file at [inputPath] into an AAC (.m4a) file at
   /// [outputPath] using Apple's AVFoundation at [bitrate] bps (default 128 kbps).
   /// Returns true on success.
@@ -112,13 +128,39 @@ class PlateShare {
     required String title,
     required String body,
     String? id,
+    String? sci,
   }) async {
     if (!supported) return false;
     final ok = await _channel.invokeMethod<bool>('showNotification', {
       'title': title,
       'body': body,
       if (id != null) 'id': id,
+      if (sci != null) 'sci': sci,
     });
     return ok ?? false;
+  }
+
+  /// Registers [handler] to receive the scientific name when an OS species
+  /// notification is tapped (including any pending cold-launch tap).
+  static void setNotificationTapHandler(void Function(String sci)? handler) {
+    if (handler == null) {
+      _channel.setMethodCallHandler(null);
+      return;
+    }
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onNotificationTap') {
+        final sci = (call.arguments as Map?)?['sci'] as String?;
+        if (sci != null && sci.trim().isNotEmpty) {
+          handler(sci.trim());
+        }
+      }
+    });
+    if (supported) {
+      _channel.invokeMethod<String>('consumePendingNotification').then((sci) {
+        if (sci != null && sci.trim().isNotEmpty) {
+          handler(sci.trim());
+        }
+      }).catchError((_) {});
+    }
   }
 }

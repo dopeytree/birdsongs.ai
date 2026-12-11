@@ -11,12 +11,21 @@ import 'plate_library.dart';
 
 /// One creature on the collage.
 class CollageBird {
-  const CollageBird(this.sci, this.common, this.count, this.last);
+  const CollageBird(
+    this.sci,
+    this.common,
+    this.count,
+    this.last, {
+    this.displayWeight,
+    this.activeMinutes,
+  });
 
   final String sci;
   final String common;
   final int count;
   final DateTime? last;
+  final double? displayWeight;
+  final int? activeMinutes;
 }
 
 /// "1 call", "12 calls", as the web plate says it.
@@ -145,7 +154,13 @@ class _CollageViewState extends State<CollageView> {
   static bool _birdsChanged(List<CollageBird> a, List<CollageBird> b, String? newestA, String? newestB) {
     if (newestA != newestB || a.length != b.length) return true;
     for (var i = 0; i < a.length; i++) {
-      if (a[i].sci != b[i].sci || a[i].count != b[i].count || a[i].last != b[i].last) return true;
+      if (a[i].sci != b[i].sci ||
+          a[i].count != b[i].count ||
+          a[i].activeMinutes != b[i].activeMinutes ||
+          a[i].last != b[i].last ||
+          a[i].displayWeight != b[i].displayWeight) {
+        return true;
+      }
     }
     return false;
   }
@@ -262,7 +277,7 @@ class _CollageViewState extends State<CollageView> {
     double baseWeight(CollageBird b) => switch (widget.sizeBy) {
           'equal' => 1,
           'time' => (byTime.indexOf(b) + 1).toDouble(),
-          _ => b.count.toDouble(),
+          _ => b.displayWeight ?? b.count.toDouble(),
         };
     final maxWeight = birds.map(baseWeight).reduce(math.max);
     // Purely visual virtual boost for the dragged/focused bird so layoutCollage
@@ -691,7 +706,10 @@ class _Tip extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: const TextStyle(
                     fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 14.4, height: 1.25, color: sepia)),
-            Text(calls(bird.count),
+            Text(
+                bird.activeMinutes != null && bird.activeMinutes! > 0
+                    ? '${calls(bird.count)} · ${bird.activeMinutes} min'
+                    : calls(bird.count),
                 style: const TextStyle(fontFamily: serif, fontSize: 14.4, height: 1.25, color: madder)),
           ],
         ),

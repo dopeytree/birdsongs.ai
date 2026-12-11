@@ -1,18 +1,24 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data' show Uint8List;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, LogicalKeyboardKey;
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:plate_share/plate_share.dart';
 
 import '../app_state.dart';
+import '../config/release_flags.dart';
 import '../engine/geo_advisor.dart';
-import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../main.dart' show caps, heartRed, ink, paper, paperDeep, rule, sepia, serif;
+import '../store/ecological_export.dart';
 import '../store/journal_store.dart';
 import '../ui/paper_surface.dart';
+import '../ui/plate_buttons.dart' show ModernMenuItem, PlateNote, showModernMenu;
 import 'bird_card.dart';
 import 'bird_records.dart' show RangeSeason;
 import 'bird_tags.dart';
@@ -20,12 +26,15 @@ import 'codex_catalog.dart';
 import 'collage_view.dart' show PaperBackground, PlateImage;
 import 'plate_library.dart';
 import 'reference_audio.dart';
+import 'sonograph_grid.dart';
+import 'sonograph_screen.dart';
 import 'species_sort.dart';
 import 'species_traits.dart';
+import 'walk_summary_sheet.dart';
 
 enum _CodexScope {
   all('all', 'All', Symbols.menu_book),
-  likely('likely', 'Likely today', Symbols.my_location),
+  likely('likely', 'Likely today', Symbols.visibility),
   heard('heard', 'Heard', Symbols.favorite),
   plates('plates', 'Vintage plates', Symbols.auto_awesome),
   curated('curated', 'Curated', Symbols.verified);
@@ -64,6 +73,8 @@ class CodexScreen extends StatefulWidget {
     this.stationPlace,
     this.stationName,
     this.onOpenSpeciesMap,
+    this.onOpenDiscoveredMap,
+    this.onExport,
   });
 
   final AppState app;
@@ -75,6 +86,8 @@ class CodexScreen extends StatefulWidget {
   final List<({String sci, String common, int count, DateTime? last})> extraSpecies;
   final (double, double)? stationPlace;
   final String? stationName;
+  final VoidCallback? onOpenDiscoveredMap;
+  final Future<void> Function(BuildContext context)? onExport;
   final void Function(
     String sci,
     String common, {
@@ -94,6 +107,8 @@ class CodexScreen extends StatefulWidget {
     List<({String sci, String common, int count, DateTime? last})> extraSpecies = const [],
     (double, double)? stationPlace,
     String? stationName,
+    VoidCallback? onOpenDiscoveredMap,
+    Future<void> Function(BuildContext context)? onExport,
     void Function(
       String sci,
       String common, {
@@ -117,6 +132,8 @@ class CodexScreen extends StatefulWidget {
         extraSpecies: extraSpecies,
         stationPlace: stationPlace,
         stationName: stationName,
+        onOpenDiscoveredMap: onOpenDiscoveredMap,
+        onExport: onExport,
         onOpenSpeciesMap: onOpenSpeciesMap,
       ),
     ));
@@ -129,6 +146,8 @@ class CodexScreen extends StatefulWidget {
     required SpeciesTraits traits,
     (double, double)? stationPlace,
     String? stationName,
+    VoidCallback? onOpenDiscoveredMap,
+    Future<void> Function(BuildContext context)? onExport,
     void Function(
       String sci,
       String common, {
@@ -145,6 +164,8 @@ class CodexScreen extends StatefulWidget {
         journalOnly: true,
         stationPlace: stationPlace,
         stationName: stationName,
+        onOpenDiscoveredMap: onOpenDiscoveredMap,
+        onExport: onExport,
         onOpenSpeciesMap: onOpenSpeciesMap,
       );
 
@@ -159,12 +180,18 @@ class _CodexScreenState extends State<CodexScreen> {
 
   // Per-view Codex filter state (completely independent from Home & No pecking order).
   bool _filterOpen = false;
+  SonographGridMode _sonographMode = SonographGridMode.off;
+  bool _autoSummaryShown = false;
+  bool _capturing = false;
+  int _presetCycleIndex = 0;
   String _search = '';
   final Set<String> _tagIds = {};
-  bool _showLabels = false;
+  late bool _showLabels = widget.journalOnly;
   late String _sortKey;
   late bool _sortAsc;
 
+  final _shotKey = GlobalKey();
+  final _shareBtnKey = GlobalKey();
   final _canvasKey = GlobalKey<_ZoomableCodexCanvasState>();
 
   // Dual-lane, viewport-prioritized plate streamer with 60 ms coalesced repaints:
@@ -178,6 +205,9 @@ class _CodexScreenState extends State<CodexScreen> {
   int _fastInFlight = 0;
   int _commonsInFlight = 0;
   Timer? _flushTimer;
+  Timer? _noteTimer;
+  String? _note;
+  bool _noteShown = false;
   String _lastViewportKey = '';
   static const _maxFastConcurrent = 14;
   static const _maxCommonsConcurrent = 4;
@@ -185,7 +215,20 @@ class _CodexScreenState extends State<CodexScreen> {
   @override
   void dispose() {
     _flushTimer?.cancel();
+    _noteTimer?.cancel();
     super.dispose();
+  }
+
+  void _say(String text, {int seconds = 2}) {
+    if (!mounted) return;
+    _noteTimer?.cancel();
+    setState(() {
+      _note = text;
+      _noteShown = true;
+    });
+    _noteTimer = Timer(Duration(seconds: seconds), () {
+      if (mounted) setState(() => _noteShown = false);
+    });
   }
 
   AppState get app => widget.app;
@@ -272,6 +315,15 @@ class _CodexScreenState extends State<CodexScreen> {
       _all = loaded;
       _loading = false;
     });
+    if (widget.journalOnly &&
+        app.settings.autoShowSummary &&
+        loaded.isNotEmpty &&
+        !_autoSummaryShown) {
+      _autoSummaryShown = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openJournalSummary();
+      });
+    }
   }
 
   /// Replaces pending queues whenever the viewport moves so visible birds
@@ -343,15 +395,253 @@ class _CodexScreenState extends State<CodexScreen> {
     });
   }
 
-  void _resetFilters() {
+  bool get _isDefaultFilter =>
+      _search.trim().isEmpty &&
+      _tagIds.isEmpty &&
+      _sonographMode == SonographGridMode.off &&
+      _showLabels == widget.journalOnly &&
+      (widget.journalOnly ? _scope == _CodexScope.heard : _scope == _CodexScope.all) &&
+      _sortKey == (widget.journalOnly ? 'recent' : 'name') &&
+      _sortAsc == !widget.journalOnly;
+
+  List<({String label, String sortKey, bool asc, Set<String> tags})> _presetCycle() {
+    final presentTags = <String>{
+      for (final s in _all)
+        for (final t in tagsForSpecies(
+          sci: s.sci,
+          common: s.common,
+          trait: widget.traits.of(s.sci),
+          likelihoodToday: app.geo.likelihoodToday(s.sci),
+          heardByMe: s.heard,
+          starred: app.settings.isStarred(s.sci),
+        ))
+          t.id,
+    };
+    return [
+      if (widget.journalOnly)
+        (label: 'Latest', sortKey: 'recent', asc: false, tags: const {})
+      else
+        (label: 'Default', sortKey: 'name', asc: true, tags: const {}),
+      (label: 'Calls', sortKey: 'calls', asc: false, tags: const {}),
+      (label: 'Family', sortKey: 'family', asc: true, tags: const {}),
+      if (presentTags.contains('bocc_red'))
+        (label: 'Endangered', sortKey: 'recent', asc: false, tags: const {'bocc_red'}),
+      (label: 'Wingspan', sortKey: 'wingspan', asc: false, tags: const {}),
+      (label: 'Weight', sortKey: 'weight', asc: false, tags: const {}),
+      (label: 'Rarity', sortKey: 'rare', asc: true, tags: const {}),
+      if (presentTags.contains('raptors'))
+        (label: 'Raptors', sortKey: 'calls', asc: false, tags: const {'raptors'}),
+      if (presentTags.contains('owls'))
+        (label: 'Owls', sortKey: 'calls', asc: false, tags: const {'owls'}),
+      if (widget.journalOnly)
+        (label: 'A–Z', sortKey: 'name', asc: true, tags: const {}),
+    ];
+  }
+
+  void _cyclePreset() {
+    final cycle = _presetCycle();
+    _presetCycleIndex = (_presetCycleIndex + 1) % cycle.length;
+    final next = cycle[_presetCycleIndex];
     setState(() {
+      _sortKey = next.sortKey;
+      _sortAsc = next.asc;
+      _tagIds
+        ..clear()
+        ..addAll(next.tags);
+    });
+    _say(
+      _presetCycleIndex == 0 && _isDefaultFilter ? 'Filter: Reset' : 'Filter: ${next.label}',
+      seconds: 2,
+    );
+  }
+
+  Future<void> _shareScreenshot() async {
+    if (_capturing) return;
+    final box = _shareBtnKey.currentContext?.findRenderObject() as RenderBox?;
+    final from = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+    Uint8List? png;
+    setState(() => _capturing = true);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted) {
+        final shot = _shotKey.currentContext?.findRenderObject();
+        if (shot is RenderRepaintBoundary) {
+          final ratio = screenshotPixelRatio(shot.size, MediaQuery.devicePixelRatioOf(context));
+          final image = await shot.toImage(pixelRatio: ratio);
+          try {
+            final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+            png = bytes?.buffer.asUint8List();
+          } finally {
+            image.dispose();
+          }
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _capturing = false);
+    }
+
+    var ok = false;
+    if (png != null && PlateShare.supported) {
+      try {
+        ok = await PlateShare.share(
+          text: widget.journalOnly ? 'Field Notes from birdsongs.ai' : 'Codex from birdsongs.ai',
+          from: from,
+          png: png,
+        );
+      } catch (_) {}
+    }
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't share screenshot.")),
+      );
+    }
+  }
+
+  Future<void> _saveScreenshot() async {
+    if (_capturing) return;
+    Uint8List? png;
+    setState(() => _capturing = true);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted) {
+        final shot = _shotKey.currentContext?.findRenderObject();
+        if (shot is RenderRepaintBoundary) {
+          final ratio = screenshotPixelRatio(shot.size, MediaQuery.devicePixelRatioOf(context));
+          final image = await shot.toImage(pixelRatio: ratio);
+          try {
+            final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+            png = bytes?.buffer.asUint8List();
+          } finally {
+            image.dispose();
+          }
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _capturing = false);
+    }
+
+    if (!PlateShare.supported || !mounted) return;
+    var res = 'failed';
+    if (png != null) {
+      try {
+        res = await PlateShare.saveToPhotos(png: png);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(switch (res) {
+          'saved' => 'Saved to Photos.',
+          'denied' => 'birdsongs.ai may not add to Photos: allow it in Settings.',
+          _ => "Couldn't save screenshot.",
+        }),
+      ),
+    );
+  }
+
+  Future<void> _openJournalSummary() async {
+    final entries = app.journal.activeEntries(app.settings);
+    final byUuid = {for (final s in app.store.sessions) s.uuid: s};
+    final fallbackLocations = <String, ({double lat, double lon})>{};
+    for (final d in app.store.all) {
+      final lat = d.lat ?? (d.sessionUuid == null ? null : byUuid[d.sessionUuid!]?.lat);
+      final lon = d.lon ?? (d.sessionUuid == null ? null : byUuid[d.sessionUuid!]?.lon);
+      if (lat == null || lon == null) continue;
+      fallbackLocations[d.sci] = (lat: lat, lon: lon);
+    }
+    final summary = FieldNoteSummary.fromJournal(
+      entries: entries,
+      fallbackLocations: fallbackLocations,
+      traits: widget.traits,
+      sessionCount: app.store.sessions.length,
+      displayName: (sci, fallback) => app.curation.commonName(sci, fallback),
+    );
+    await WalkSummarySheet.show(
+      context,
+      summary: summary,
+      artOf: (sci) => _art[sci],
+      loadArt: (sci, common) => widget.lib.plateFor(sci, common, _style),
+      onOpenSpecies: (sci) {
+        final match = _all.where((s) => s.sci == sci).firstOrNull;
+        if (match != null) _openCard(match);
+      },
+      onOpenMap: widget.onOpenDiscoveredMap,
+      onSelectCategory: (tag) {
+        setState(() {
+          _tagIds
+            ..clear()
+            ..add(tag.id);
+          _filterOpen = false;
+        });
+      },
+    );
+  }
+
+  Future<void> _exportFieldNotes(BuildContext ctx) async {
+    final entries = app.journal.activeEntries(app.settings)
+      ..sort((a, b) => a.firstSeenAt.compareTo(b.firstSeenAt));
+    if (entries.isEmpty) {
+      _say('No Field Notes species to export yet.');
+      return;
+    }
+    final byUuid = {for (final s in app.store.sessions) s.uuid: s};
+    final fallbackLocations = <String, ({double lat, double lon})>{};
+    for (final d in app.store.all) {
+      final lat = d.lat ?? (d.sessionUuid == null ? null : byUuid[d.sessionUuid!]?.lat);
+      final lon = d.lon ?? (d.sessionUuid == null ? null : byUuid[d.sessionUuid!]?.lon);
+      if (lat == null || lon == null) continue;
+      fallbackLocations.putIfAbsent(d.sci, () => (lat: lat, lon: lon));
+    }
+    final records = <EcologicalRecord>[];
+    final checklist = <ChecklistSpecies>[];
+    for (final e in entries) {
+      final common = app.curation.commonName(e.sci, e.common);
+      final fallback = fallbackLocations[e.sci];
+      records.add(EcologicalRecord(
+        occurrenceId: 'journal-${e.sci}',
+        eventId: e.firstSessionUuid ?? 'field-notes',
+        at: e.firstSeenAt,
+        sci: e.sci,
+        common: common,
+        confidence: e.confidence ?? 1.0,
+        model: 'Field Notes',
+        lat: e.lat ?? fallback?.lat,
+        lon: e.lon ?? fallback?.lon,
+        samplingProtocol: 'Lifetime species journal',
+      ));
+      checklist.add(ChecklistSpecies(
+        sci: e.sci,
+        common: common,
+        count: e.count,
+        activeMinutes: 0,
+      ));
+    }
+    await EcologicalExportDialog.show(
+      ctx,
+      records: records,
+      locationName: 'Field Notes',
+      dateLabel: 'All time',
+      start: entries.first.firstSeenAt,
+      species: checklist,
+      hourlySpecies: null,
+      hourlyActiveMinutes: null,
+      hourlyCalls: null,
+      verifierName: app.settings.verifierName,
+    );
+  }
+
+  void _resetFilters({bool notify = false}) {
+    setState(() {
+      _presetCycleIndex = 0;
+      _sonographMode = SonographGridMode.off;
       _scope = widget.journalOnly ? _CodexScope.heard : _CodexScope.all;
       _search = '';
       _tagIds.clear();
-      _showLabels = false;
+      _showLabels = widget.journalOnly;
       _sortKey = widget.journalOnly ? 'recent' : 'name';
       _sortAsc = widget.journalOnly ? false : true;
     });
+    if (notify) _say('Filter: Reset', seconds: 2);
   }
 
   void _setScopeById(String id) {
@@ -402,6 +692,7 @@ class _CodexScreenState extends State<CodexScreen> {
             trait: widget.traits.of(s.sci),
             likelihoodToday: geo.likelihoodToday(s.sci),
             heardByMe: s.heard,
+            starred: app.settings.isStarred(s.sci),
           ));
     }
 
@@ -531,12 +822,42 @@ class _CodexScreenState extends State<CodexScreen> {
         curation: app.curation,
         referenceAudio: ReferenceAudio.forDir(app.dataDir),
         heardByMe: sp.heard,
+        isStarred: app.settings.isStarred(sp.sci),
+        onToggleStar: () => app.settings.toggleStarred(sp.sci),
+        isRecording: () => app.engine.running || app.engine.starting,
+        onOpenDetectionSonograph: (rec, palette) {
+          final commonName = app.curation.commonName(sp.sci, sp.common);
+          Navigator.of(context).push(PageRouteBuilder<void>(
+            fullscreenDialog: true,
+            transitionDuration: const Duration(milliseconds: 200),
+            reverseTransitionDuration: const Duration(milliseconds: 160),
+            transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
+            pageBuilder: (_, __, ___) => FullScreenSonograph(
+              app: app,
+              artOf: (s) => _art[s],
+              initialMode: SonographViewMode.replay,
+              initialPalette: palette,
+              focusClip: SonographFocusClip(
+                key: rec.key,
+                sci: sp.sci,
+                common: commonName,
+                at: rec.at,
+                confidence: rec.confidence,
+                detection: rec.detection,
+                audioFile: rec.file,
+                audioUrl: rec.url,
+                clipWindow: rec.clip,
+                spectrogramFile: rec.spectrogramFile,
+                spectrogramUrl: rec.spectrogramUrl,
+              ),
+            ),
+          ));
+        },
         stationPlace: widget.stationPlace,
         stationName: widget.stationName,
         onOpenNearby: widget.onOpenSpeciesMap == null
             ? null
             : () {
-                Navigator.of(context).pop();
                 widget.onOpenSpeciesMap!(
                   sp.sci,
                   app.curation.commonName(sp.sci, sp.common),
@@ -548,7 +869,6 @@ class _CodexScreenState extends State<CodexScreen> {
         onOpenFullMap: widget.onOpenSpeciesMap == null
             ? null
             : (season) {
-                Navigator.of(context).pop();
                 widget.onOpenSpeciesMap!(
                   sp.sci,
                   app.curation.commonName(sp.sci, sp.common),
@@ -586,7 +906,15 @@ class _CodexScreenState extends State<CodexScreen> {
     final cornerRight = pad.right > 16 ? math.max(14.0, pad.right - 10.0) : 12.0;
 
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.of(context).maybePop()},
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (_filterOpen) {
+            setState(() => _filterOpen = false);
+          } else {
+            Navigator.of(context).maybePop();
+          }
+        },
+      },
       child: Focus(
         autofocus: true,
         child: Scaffold(
@@ -600,6 +928,7 @@ class _CodexScreenState extends State<CodexScreen> {
                 app.curation,
                 app.journal,
                 app.store,
+                app.settings,
               ]),
               builder: (context, _) {
                 if (widget.journalOnly && !_loading) {
@@ -610,205 +939,447 @@ class _CodexScreenState extends State<CodexScreen> {
                 final title = widget.journalOnly ? 'Field Notes' : 'Codex';
                 final hasActivePills = _search.trim().isNotEmpty ||
                     _tagIds.isNotEmpty ||
-                    _showLabels ||
+                    (_showLabels != widget.journalOnly) ||
                     (!widget.journalOnly && _scope != _CodexScope.all);
-                final showTitle = !_filterOpen && (!hasActivePills || MediaQuery.sizeOf(context).width >= 640);
+                final showTitle =
+                    !_filterOpen && (widget.journalOnly || !hasActivePills || MediaQuery.sizeOf(context).width >= 640);
                 final titleTop = pad.top > 24 ? pad.top + 4.0 : cornerTop;
                 final canvasTopPad = math.max(54.0, titleTop + 44.0);
                 return Stack(
                   children: [
-                    // Main virtualized 2D zoomable & scrollable museum canvas
+                    // Screenshot region: plate canvas + centred title/heart + top-left branding
                     Positioned.fill(
-                      child: _loading
-                          ? Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const SizedBox.square(
-                                      dimension: 22, child: CircularProgressIndicator(strokeWidth: 2, color: ink)),
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    widget.journalOnly ? 'Opening Field Notes…' : 'Opening the Codex…',
-                                    style: const TextStyle(
-                                        fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 16, color: sepia),
-                                  ),
-                                ],
-                              ),
-                            )
-                          : (_scope == _CodexScope.likely && !app.geo.ready)
-                              ? _geoPrompt()
-                              : items.isEmpty
-                                  ? _emptyState()
-                                  : _ZoomableCodexCanvas(
-                                      key: _canvasKey,
-                                      items: items,
-                                      filterSignature: filterSig,
-                                      art: _art,
-                                      showLabels: _showLabels,
-                                      showLikelihood: _scope == _CodexScope.likely,
-                                      showHeardBadge: !widget.journalOnly,
-                                      topPadding: canvasTopPad,
-                                      likelihoodOf: app.geo.likelihoodToday,
-                                      onViewportChanged: _syncViewport,
-                                      onOpenCard: _openCard,
-                                    ),
-                    ),
-                    // Centred screen title ("Field Notes" / "Codex"), placed below
-                    // the top safe area so it clears the iPhone Dynamic Island.
-                    if (showTitle)
-                      Positioned(
-                        top: titleTop,
-                        left: 0,
-                        right: 0,
-                        height: 38,
-                        child: IgnorePointer(
-                          child: Center(
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: titleTop >= cornerTop + 36 ? 24 : 92),
-                              child: AdaptiveContrast(
-                                child: Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontFamily: caps,
-                                    fontSize: 19,
-                                    letterSpacing: 1.4,
-                                    color: adaptiveInkSource,
-                                  ),
+                      child: RepaintBoundary(
+                        key: _shotKey,
+                        child: PaperBackground(
+                          child: Stack(
+                            children: [
+                              Positioned(
+                                top: canvasTopPad,
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                child: ClipRect(
+                                  child: _loading
+                                      ? Center(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const SizedBox.square(
+                                                  dimension: 22,
+                                                  child: CircularProgressIndicator(strokeWidth: 2, color: ink)),
+                                              const SizedBox(height: 12),
+                                              Text(
+                                                widget.journalOnly ? 'Opening Field Notes…' : 'Opening the Codex…',
+                                                style: const TextStyle(
+                                                    fontFamily: serif,
+                                                    fontStyle: FontStyle.italic,
+                                                    fontSize: 16,
+                                                    color: sepia),
+                                              ),
+                                            ],
+                                          ),
+                                        )
+                                      : (_scope == _CodexScope.likely && !app.geo.ready)
+                                          ? _geoPrompt()
+                                          : items.isEmpty
+                                              ? _emptyState()
+                                              : _sonographMode != SonographGridMode.off
+                                                  ? SonographSpeciesGrid(
+                                                      items: [
+                                                        for (final sp in items)
+                                                          SonographGridItem(sci: sp.sci, common: sp.common),
+                                                      ],
+                                                      referenceAudio: ReferenceAudio.forDir(app.dataDir),
+                                                      curation: app.curation,
+                                                      artOf: (sci) => _art[sci],
+                                                      loadArt: (sci, common) => widget.lib.plateFor(sci, common, _style),
+                                                      showLabels: _showLabels,
+                                                      darkBackground: _sonographMode.palette?.isDark ?? true,
+                                                      palette: _sonographMode.palette,
+                                                      topPadding: 8,
+                                                      bottomPadding: 56,
+                                                      onTapItem: (it) {
+                                                        final match = items.where((s) => s.sci == it.sci).firstOrNull;
+                                                        if (match != null) _openCard(match);
+                                                      },
+                                                    )
+                                                  : _ZoomableCodexCanvas(
+                                                      key: _canvasKey,
+                                                      items: items,
+                                                      filterSignature: filterSig,
+                                                      art: _art,
+                                                      showLabels: _showLabels,
+                                                      showLikelihood: _scope == _CodexScope.likely,
+                                                      showHeardBadge: !widget.journalOnly,
+                                                      initialFitAll: widget.journalOnly,
+                                                      topPadding: 8,
+                                                      likelihoodOf: app.geo.likelihoodToday,
+                                                      onViewportChanged: _syncViewport,
+                                                      onOpenCard: _openCard,
+                                                    ),
                                 ),
                               ),
+                              if (showTitle)
+                                Positioned(
+                                  top: titleTop,
+                                  left: 0,
+                                  right: 0,
+                                  height: 38,
+                                  child: Center(
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: widget.journalOnly ? _openJournalSummary : null,
+                                      child: Padding(
+                                        padding:
+                                            EdgeInsets.symmetric(horizontal: titleTop >= cornerTop + 36 ? 24 : 92),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            AdaptiveContrast(
+                                              child: Text(
+                                                title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontFamily: caps,
+                                                  fontSize: 19,
+                                                  letterSpacing: 1.4,
+                                                  color: adaptiveInkSource,
+                                                ),
+                                              ),
+                                            ),
+                                            if (!_loading) ...[
+                                              const SizedBox(width: 10),
+                                              const Icon(Symbols.favorite, fill: 1.0, size: 17, color: heartRed),
+                                              const SizedBox(width: 4),
+                                              AdaptiveContrast(
+                                                child: Text(
+                                                  formatCompactCount(items.length),
+                                                  style: const TextStyle(
+                                                    fontFamily: caps,
+                                                    fontSize: 14.5,
+                                                    letterSpacing: 0.4,
+                                                    color: adaptiveInkSource,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (_capturing)
+                                Positioned(
+                                  left: cornerLeft + 4,
+                                  top: cornerTop + 8,
+                                  child: const Text(
+                                    'BIRDSONGS.AI',
+                                    style: TextStyle(
+                                      fontFamily: caps,
+                                      fontSize: 13.5,
+                                      letterSpacing: 1.8,
+                                      color: ink,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Top-right fit-to-screen, optional dev tools, and close controls
+                    if (!_capturing)
+                      Positioned(
+                        top: cornerTop,
+                        right: cornerRight,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (kDevTools && widget.lib.diagnostics.isNotEmpty)
+                              IconButton(
+                                constraints: const BoxConstraints.tightFor(width: 34, height: 36),
+                                padding: EdgeInsets.zero,
+                                iconSize: 19,
+                                tooltip: 'Plate lookup diagnostics (${widget.lib.diagnostics.length})',
+                                icon: const AdaptiveContrast(
+                                  child: Icon(Symbols.receipt_long, color: adaptiveInkSource),
+                                ),
+                                onPressed: () {
+                                  hapticTap();
+                                  _showDiagnosticsDialog();
+                                },
+                              ),
+                            if (kDevTools && app.curation.curatedCount > 0)
+                              Builder(
+                                builder: (bc) => IconButton(
+                                  constraints: const BoxConstraints.tightFor(width: 34, height: 36),
+                                  padding: EdgeInsets.zero,
+                                  iconSize: 19,
+                                  tooltip: 'Export curation ledger (${app.curation.curatedCount} curated)',
+                                  icon: const AdaptiveContrast(
+                                    child: Icon(Symbols.ios_share, color: adaptiveInkSource),
+                                  ),
+                                  onPressed: () async {
+                                    hapticTap();
+                                    final json = app.curation.exportJson();
+                                    var shared = false;
+                                    if (PlateShare.supported) {
+                                      final box = bc.findRenderObject() as RenderBox?;
+                                      final from = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+                                      try {
+                                        shared = await PlateShare.shareText(json, from: from);
+                                      } catch (_) {}
+                                    }
+                                    if (!shared) {
+                                      await Clipboard.setData(ClipboardData(text: json));
+                                      if (bc.mounted) {
+                                        ScaffoldMessenger.of(bc).showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                                'Copied curation JSON (${app.curation.curatedCount} species) to clipboard.'),
+                                          ),
+                                        );
+                                      }
+                                    }
+                                  },
+                                ),
+                              ),
+                            IconButton(
+                              constraints: const BoxConstraints.tightFor(width: 36, height: 38),
+                              padding: EdgeInsets.zero,
+                              iconSize: 20,
+                              tooltip: 'Fit all to screen',
+                              icon: const AdaptiveContrast(
+                                child: Icon(Symbols.fit_screen, color: adaptiveInkSource),
+                              ),
+                              onPressed: () {
+                                hapticTap();
+                                _canvasKey.currentState?.fitAllToScreen();
+                              },
+                            ),
+                            IconButton(
+                              constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+                              padding: EdgeInsets.zero,
+                              iconSize: 22,
+                              tooltip: widget.journalOnly ? 'Close Field Notes' : 'Close Codex',
+                              icon: const AdaptiveContrast(
+                                child: Icon(Symbols.close, color: adaptiveInkSource),
+                              ),
+                              onPressed: () {
+                                hapticTap();
+                                Navigator.of(context).pop();
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    // Top-left unified Index-style controls: Filters (far left), Quick-cycle presets, Sonograph mode, Reset
+                    if (!_capturing)
+                      Positioned(
+                        left: cornerLeft,
+                        top: cornerTop,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AdaptiveContrast(
+                              child: IconButton(
+                                constraints: const BoxConstraints.tightFor(width: 34, height: 36),
+                                padding: EdgeInsets.zero,
+                                iconSize: 20,
+                                tooltip: _filterOpen ? 'Hide filters' : 'Filters',
+                                icon: Icon(
+                                  _filterOpen ? Symbols.close : Symbols.filter_list,
+                                  color: adaptiveInkSource,
+                                ),
+                                onPressed: () {
+                                  hapticTap();
+                                  setState(() => _filterOpen = !_filterOpen);
+                                },
+                              ),
+                            ),
+                            AdaptiveContrast(
+                              child: IconButton(
+                                constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                                padding: EdgeInsets.zero,
+                                iconSize: 19,
+                                tooltip: 'Cycle preset filters',
+                                icon: const Icon(Symbols.lens_blur, color: adaptiveInkSource),
+                                onPressed: () {
+                                  hapticTap();
+                                  _cyclePreset();
+                                },
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(left: 2),
+                              child: SonographModeButton(
+                                mode: _sonographMode,
+                                adaptive: true,
+                                onTap: () {
+                                  final next = _sonographMode.next;
+                                  setState(() {
+                                    _sonographMode = next;
+                                    if (next != SonographGridMode.off) _showLabels = true;
+                                  });
+                                  _say(next.notificationLabel, seconds: 2);
+                                },
+                              ),
+                            ),
+                            if (!_isDefaultFilter)
+                              AdaptiveContrast(
+                                child: IconButton(
+                                  constraints: const BoxConstraints.tightFor(width: 32, height: 36),
+                                  padding: EdgeInsets.zero,
+                                  iconSize: 19,
+                                  tooltip: 'Reset filters & sort',
+                                  icon: const Icon(Symbols.refresh, color: adaptiveInkSource),
+                                  onPressed: () {
+                                    hapticTap();
+                                    _resetFilters(notify: true);
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    // Bottom-right Share / Save / Export menu
+                    if (!_capturing && (PlateShare.supported || widget.journalOnly || widget.onExport != null))
+                      Positioned(
+                        right: cornerRight,
+                        bottom: pad.bottom > 0 ? 18.0 : 12.0,
+                        child: AdaptiveContrast(
+                          child: Builder(
+                            builder: (bc) => IconButton(
+                              key: _shareBtnKey,
+                              constraints: const BoxConstraints.tightFor(width: 38, height: 38),
+                              padding: EdgeInsets.zero,
+                              iconSize: 20,
+                              tooltip: PlateShare.supported ? 'Share' : 'Export data',
+                              icon: Icon(
+                                PlateShare.supported ? Symbols.ios_share : Symbols.download,
+                                color: adaptiveInkSource,
+                              ),
+                              onPressed: () async {
+                                hapticTap();
+                                final picked = await showModernMenu<String>(
+                                  anchorContext: bc,
+                                  minWidth: 184,
+                                  items: [
+                                    if (PlateShare.supported) ...const [
+                                      ModernMenuItem(value: 'share', icon: Symbols.ios_share, label: 'Share'),
+                                      ModernMenuItem(value: 'save', icon: Symbols.photo_library, label: 'Save to Photos'),
+                                    ],
+                                    if (widget.journalOnly || widget.onExport != null)
+                                      const ModernMenuItem(value: 'export', icon: Symbols.download, label: 'Export data'),
+                                  ],
+                                );
+                                if (picked == 'share') unawaited(_shareScreenshot());
+                                if (picked == 'save') unawaited(_saveScreenshot());
+                                if (picked == 'export' && bc.mounted) {
+                                  if (widget.journalOnly) {
+                                    unawaited(_exportFieldNotes(bc));
+                                  } else if (widget.onExport != null) {
+                                    unawaited(widget.onExport!(bc));
+                                  }
+                                }
+                              },
                             ),
                           ),
                         ),
                       ),
-                    // Top-right quick diagnostics, curation export, and close controls
-                    Positioned(
-                      top: cornerTop,
-                      right: cornerRight,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (widget.lib.diagnostics.isNotEmpty)
-                            IconButton(
-                              constraints: const BoxConstraints.tightFor(width: 34, height: 36),
-                              padding: EdgeInsets.zero,
-                              iconSize: 19,
-                              tooltip: 'Plate lookup diagnostics (${widget.lib.diagnostics.length})',
-                              icon: const AdaptiveContrast(
-                                child: Icon(Symbols.receipt_long, color: adaptiveInkSource),
-                              ),
-                              onPressed: () {
-                                hapticTap();
-                                _showDiagnosticsDialog();
-                              },
-                            ),
-                          if (app.curation.curatedCount > 0)
-                            Builder(
-                              builder: (bc) => IconButton(
-                                constraints: const BoxConstraints.tightFor(width: 34, height: 36),
-                                padding: EdgeInsets.zero,
-                                iconSize: 19,
-                                tooltip: 'Export curation ledger (${app.curation.curatedCount} curated)',
-                                icon: const AdaptiveContrast(
-                                  child: Icon(Symbols.ios_share, color: adaptiveInkSource),
-                                ),
-                                onPressed: () async {
-                                  hapticTap();
-                                  final json = app.curation.exportJson();
-                                  var shared = false;
-                                  if (PlateShare.supported) {
-                                    final box = bc.findRenderObject() as RenderBox?;
-                                    final from = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
-                                    try {
-                                      shared = await PlateShare.shareText(json, from: from);
-                                    } catch (_) {}
-                                  }
-                                  if (!shared) {
-                                    await Clipboard.setData(ClipboardData(text: json));
-                                    if (bc.mounted) {
-                                      ScaffoldMessenger.of(bc).showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                              'Copied curation JSON (${app.curation.curatedCount} species) to clipboard.'),
-                                        ),
-                                      );
-                                    }
-                                  }
-                                },
-                              ),
-                            ),
-                          IconButton(
-                            constraints: const BoxConstraints.tightFor(width: 38, height: 38),
-                            padding: EdgeInsets.zero,
-                            iconSize: 22,
-                            tooltip: widget.journalOnly ? 'Close Field Notes' : 'Close Codex',
-                            icon: const AdaptiveContrast(
-                              child: Icon(Symbols.close, color: adaptiveInkSource),
-                            ),
-                            onPressed: () {
-                              hapticTap();
-                              Navigator.of(context).pop();
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    // Click-outside barrier when filter panel is open
-                    if (_filterOpen)
+                    // Centred frosted Filters modal matching Home & Finds
+                    if (_filterOpen) ...[
                       Positioned.fill(
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => setState(() => _filterOpen = false),
+                          child: const ColoredBox(color: Color(0x3D2A241C)),
                         ),
                       ),
-                    // Top-left unified Filters + Count + Active chips + Search + Scope + Multi-Tags + Sort
-                    Positioned(
-                      left: cornerLeft,
-                      top: cornerTop,
-                      right: cornerRight +
-                          50 +
-                          (app.curation.curatedCount > 0 ? 36 : 0) +
-                          (widget.lib.diagnostics.isNotEmpty ? 36 : 0),
-                      child: SpeciesSortBar(
-                        open: _filterOpen,
-                        sortKey: _sortKey,
-                        ascending: _sortAsc,
-                        itemCount: _loading ? null : items.length,
-                        showLabels: _showLabels,
-                        onToggleLabels: () => setState(() => _showLabels = !_showLabels),
-                        searchQuery: _search,
-                        onSearchChanged: (v) => setState(() => _search = v),
-                        scopeOptions: widget.journalOnly ? const [] : _codexScopeOptions,
-                        selectedScope: _scope.id,
-                        onSelectScope: _setScopeById,
-                        availableTags: widget.journalOnly
-                            ? [
-                                for (final t in allBirdTags)
-                                  if (t.id != 'heard') t,
-                              ]
-                            : allBirdTags,
-                        selectedTagIds: _tagIds,
-                        onToggleTag: _toggleTag,
-                        showLikely: app.geo.ready,
-                        onReset: _resetFilters,
-                        adaptiveTrigger: true,
-                        onToggleOpen: () => setState(() => _filterOpen = !_filterOpen),
-                        onClose: () => setState(() => _filterOpen = false),
-                        onSelect: (key) {
-                          final opt = speciesSortOptions.firstWhere(
-                            (o) => o.key == key,
-                            orElse: () => speciesSortOptions.first,
-                          );
-                          setState(() {
-                            _sortKey = opt.key;
-                            _sortAsc = opt.defaultAsc;
-                            _filterOpen = false;
-                          });
-                        },
-                        onFlipDirection: () => setState(() => _sortAsc = !_sortAsc),
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: 460,
+                              maxHeight: MediaQuery.sizeOf(context).height * 0.86,
+                            ),
+                            child: SingleChildScrollView(
+                              child: SpeciesSortBar(
+                                open: true,
+                                modal: true,
+                                modalTitle: 'Filters',
+                                showTrigger: false,
+                                countBy: 'calls',
+                                sortKey: _sortKey,
+                                ascending: _sortAsc,
+                                showLabels: _showLabels,
+                                onToggleLabels: () => setState(() => _showLabels = !_showLabels),
+                                searchQuery: _search,
+                                onSearchChanged: (v) => setState(() => _search = v),
+                                scopeOptions: widget.journalOnly ? const [] : _codexScopeOptions,
+                                selectedScope: _scope.id,
+                                onSelectScope: _setScopeById,
+                                availableTags: widget.journalOnly
+                                    ? [
+                                        for (final t in allBirdTags)
+                                          if (t.id != 'heard') t,
+                                      ]
+                                    : allBirdTags,
+                                selectedTagIds: _tagIds,
+                                onToggleTag: _toggleTag,
+                                showLikely: app.geo.ready,
+                                onReset: () => _resetFilters(notify: true),
+                                onToggleOpen: () => setState(() => _filterOpen = false),
+                                onClose: () => setState(() => _filterOpen = false),
+                                onSelect: (key) {
+                                  final opt = speciesSortOptions.firstWhere(
+                                    (o) => o.key == key,
+                                    orElse: () => speciesSortOptions.first,
+                                  );
+                                  setState(() {
+                                    _sortKey = opt.key;
+                                    _sortAsc = opt.defaultAsc;
+                                    _filterOpen = false;
+                                  });
+                                },
+                                onFlipDirection: () => setState(() => _sortAsc = !_sortAsc),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
+                    if (_note != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: AnimatedOpacity(
+                            opacity: _noteShown ? 1 : 0,
+                            duration: const Duration(milliseconds: 250),
+                            child: const ColoredBox(color: Color(0x3D2A241C)),
+                          ),
+                        ),
+                      ),
+                    if (_note != null)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          ignoring: !_noteShown,
+                          child: AnimatedOpacity(
+                            opacity: _noteShown ? 1 : 0,
+                            duration: const Duration(milliseconds: 250),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(horizontal: cornerLeft),
+                              child: PlateNote(
+                                alignment: Alignment.center,
+                                text: _note!,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 );
               },
@@ -928,7 +1499,7 @@ class _CodexScreenState extends State<CodexScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Symbols.my_location, size: 32, color: ink),
+              const Icon(Symbols.visibility, size: 32, color: ink),
               const SizedBox(height: 12),
               Text(
                 !geo.installed
@@ -1012,6 +1583,7 @@ class _ZoomableCodexCanvas extends StatefulWidget {
     required this.showLabels,
     required this.showLikelihood,
     this.showHeardBadge = true,
+    this.initialFitAll = false,
     this.topPadding = 54.0,
     required this.likelihoodOf,
     required this.onViewportChanged,
@@ -1024,6 +1596,7 @@ class _ZoomableCodexCanvas extends StatefulWidget {
   final bool showLabels;
   final bool showLikelihood;
   final bool showHeardBadge;
+  final bool initialFitAll;
   final double topPadding;
   final double? Function(String sci) likelihoodOf;
   final void Function(String key, List<CodexSpecies> visible, List<CodexSpecies> prefetch) onViewportChanged;
@@ -1115,15 +1688,41 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
   double get _sheetW => _sheetCols * _cellW;
   double get _sheetH => _sheetRows * _cellH;
 
-  double _minScaleFor(Size view) {
+  double _fitAllScaleFor(Size view) {
     final availW = math.max(80.0, view.width - _padH * 2);
     final availH = math.max(80.0, view.height - _padTop - _padBottom);
+    return math.min(
+      availW / math.max(1.0, _sheetW),
+      availH / math.max(1.0, _sheetH),
+    ).clamp(0.002, 2.0);
+  }
+
+  double _minScaleFor(Size view) {
+    final fitAll = _fitAllScaleFor(view);
+    final availW = math.max(80.0, view.width - _padH * 2);
     final fitW = availW / math.max(1.0, _sheetW);
-    final fitAll = math.min(fitW, availH / math.max(1.0, _sheetH));
-    // Allow fitting all birds on screen when reasonably visible, or zooming way out
-    // to the full 14–28 column museum tapestry (~22–28 px per bird minimum).
     final floorPx = view.width >= 720 ? 28.0 : 22.0;
-    return math.max(fitAll, math.min(fitW, floorPx / _cellW)).clamp(0.15, 2.0);
+    final baseMin = math.max(fitAll, math.min(fitW, floorPx / _cellW)).clamp(0.08, 2.0);
+    return math.min(baseMin, fitAll);
+  }
+
+  /// One-shot static zoom fitting every species on screen while keeping
+  /// pinch/scroll/drag exploration available afterwards.
+  void fitAllToScreen() {
+    if (_view.isEmpty || widget.items.isEmpty) return;
+    _stopMomentum();
+    final targetScale = _fitAllScaleFor(_view);
+    final contentW = _sheetW * targetScale;
+    final contentH = _sheetH * targetScale;
+    final availH = _view.height - _padTop - _padBottom;
+    final rawPan = Offset(
+      (_view.width - contentW) / 2,
+      contentH <= availH ? _padTop + (availH - contentH) / 2 : _padTop,
+    );
+    setState(() {
+      _scale = targetScale;
+      _pan = _clampPan(rawPan, targetScale, _view);
+    });
   }
 
   double _defaultScaleFor(Size view) {
@@ -1175,7 +1774,7 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
       _view = view;
       _sheetCols = cols;
       if (!_initialized) {
-        _scale = _defaultScaleFor(view);
+        _scale = widget.initialFitAll ? _fitAllScaleFor(view) : _defaultScaleFor(view);
         final contentW = _sheetW * _scale;
         final contentH = _sheetH * _scale;
         final availH = view.height - _padTop - _padBottom;
@@ -1202,7 +1801,7 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
     final minS = _minScaleFor(_view);
     final maxS = _maxScaleFor(_view);
     final nextScale = (_scale * factor).clamp(minS, maxS);
-    if ((nextScale - _scale).abs() < 0.0005) return;
+    if ((nextScale - _scale).abs() < 1e-5) return;
     final anchor = focal ?? Offset(_view.width / 2, _view.height / 2);
     final ratio = nextScale / _scale;
     final nextPan = anchor - (anchor - _pan) * ratio;
@@ -1252,7 +1851,7 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
 
       // High-res decode tier matches No pecking order: 0.0 decodes full native PNG!
       final double resScale = stepX >= 250 ? 0.0 : (stepX >= 140 ? 2.0 : 1.0);
-      final showLabelNow = widget.showLabels && stepX >= 62;
+      final showLabelNow = widget.showLabels && stepX >= 36;
       final padTile = (stepX * 0.045).clamp(1.0, 8.0);
 
       final visible = <CodexSpecies>[];
@@ -1435,7 +2034,7 @@ class _CodexTile extends StatelessWidget {
                     const Positioned(
                       top: 3,
                       right: 3,
-                      child: Icon(Symbols.favorite, fill: 1.0, size: 12.5, color: madder),
+                      child: Icon(Symbols.favorite, fill: 1.0, size: 12.5, color: heartRed),
                     ),
                 ],
               ),
@@ -1449,7 +2048,7 @@ class _CodexTile extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: serif,
-                  fontSize: (width * 0.105).clamp(10.0, 14.0),
+                  fontSize: (width * 0.105).clamp(7.5, 14.0),
                   height: 1.15,
                   color: ink,
                 ),

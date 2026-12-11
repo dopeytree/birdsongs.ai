@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
@@ -11,8 +12,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app_state.dart';
 import '../engine/listen_engine.dart';
 import '../engine/model_catalog.dart';
-import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../main.dart' show caps, heartRed, ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../native/collage_view.dart' show PlateImage;
+import '../native/index_view.dart' show indexHeadingStyles;
+import '../native/plate_library.dart' show PlateArt;
+import '../native/station_filter.dart';
 import '../settings.dart';
+import '../store/app_diagnostics.dart';
 import '../store/detection_store.dart';
 import 'format.dart';
 import 'paper_surface.dart';
@@ -22,7 +28,6 @@ import 'station_history.dart';
 
 enum _SettingsTab {
   display('Display', Symbols.palette),
-  map('Map', Symbols.map),
   stations('Stations', Symbols.sensors),
   listening('Listening', Symbols.mic),
   models('Models', Symbols.psychology),
@@ -48,7 +53,20 @@ class SettingsScreen extends StatefulWidget {
     this.onOpenSonograph,
     this.onOpenJournal,
     this.onOpenCodex,
+    this.onOpenSpotlight,
+    this.onOpenGallery,
     this.onOpenBestSession,
+    this.onOpenSummary,
+    this.onOpenFilters,
+    this.filtersActive = false,
+    this.labelsOn = false,
+    this.onToggleLabels,
+    this.onOpenWeather,
+    this.onStartBirdWatch,
+    this.watchRemaining,
+    this.latestBird,
+    this.loadLatestArt,
+    this.onOpenLatestBird,
   });
 
   final AppState app;
@@ -58,7 +76,20 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback? onOpenSonograph;
   final VoidCallback? onOpenJournal;
   final VoidCallback? onOpenCodex;
+  final VoidCallback? onOpenSpotlight;
+  final VoidCallback? onOpenGallery;
   final VoidCallback? onOpenBestSession;
+  final VoidCallback? onOpenSummary;
+  final VoidCallback? onOpenFilters;
+  final bool filtersActive;
+  final bool labelsOn;
+  final VoidCallback? onToggleLabels;
+  final VoidCallback? onOpenWeather;
+  final VoidCallback? onStartBirdWatch;
+  final Duration? Function()? watchRemaining;
+  final ({String sci, String common, PlateArt? art})? latestBird;
+  final Future<PlateArt?> Function(String sci, String common)? loadLatestArt;
+  final VoidCallback? onOpenLatestBird;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -69,12 +100,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _lat;
   late final TextEditingController _lon;
   late final TextEditingController _codexUrl;
+  late final TextEditingController _verifier;
   final _ignoreAdd = TextEditingController();
-  late _SettingsTab _tab = widget.app.engine.running ? _SettingsTab.listening : _SettingsTab.display;
+  _SettingsTab? _tab;
+  bool _settingsOpen = false;
   bool _converting = false;
   String? _convertNote;
   bool _syncingCodex = false;
   String? _codexSyncNote;
+  late bool _labelsOn;
+  PlateArt? _latestArt;
+  Timer? _watchTick;
+
+  bool get _vadDownloading => app.models.isDownloadingFile(sileroVadModel);
+  double? get _vadDownloadProgress => app.models.fileProgress(sileroVadModel);
+  String? get _vadDownloadError => app.models.fileError(sileroVadModel);
 
   AppState get app => widget.app;
   Settings get s => app.settings;
@@ -82,18 +122,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _labelsOn = widget.labelsOn;
+    _latestArt = widget.latestBird?.art;
+    _loadLatestBirdArt();
+    if (widget.watchRemaining != null) {
+      _watchTick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    }
     _lat = TextEditingController(text: s.latitude?.toString() ?? '');
     _lon = TextEditingController(text: s.longitude?.toString() ?? '');
     _codexUrl = TextEditingController(text: s.codexServerUrl);
+    _verifier = TextEditingController(text: s.verifierName);
+  }
+
+  Future<void> _loadLatestBirdArt() async {
+    final bird = widget.latestBird;
+    final loader = widget.loadLatestArt;
+    if (bird == null || _latestArt != null || loader == null) return;
+    try {
+      final art = await loader(bird.sci, bird.common);
+      if (mounted && art != null) setState(() => _latestArt = art);
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    _watchTick?.cancel();
     _lat.dispose();
     _lon.dispose();
     _codexUrl.dispose();
+    _verifier.dispose();
     _ignoreAdd.dispose();
     super.dispose();
+  }
+
+  void _saveVerifier() {
+    final trimmed = _verifier.text.trim();
+    if (trimmed != s.verifierName) {
+      s.update((x) => x.verifierName = trimmed);
+    }
   }
 
   void _saveCodexUrl() {
@@ -152,11 +220,109 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return best == null ? null : (session: best, species: bestCount);
   }
 
+  Widget _quickTogglePill(BuildContext context) {
+    final segments = <Widget>[];
+    void addSeg({
+      required IconData icon,
+      required String tooltip,
+      required bool active,
+      required VoidCallback onTap,
+    }) {
+      if (segments.isNotEmpty) {
+        segments.add(Container(width: 1, height: 14, color: rule.withValues(alpha: 0.55)));
+      }
+      segments.add(
+        Tooltip(
+          message: tooltip,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () {
+                hapticTap();
+                onTap();
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                width: 30,
+                height: 28,
+                color: active ? ink : Colors.transparent,
+                alignment: Alignment.center,
+                child: Icon(
+                  icon,
+                  size: 16.5,
+                  fill: active ? 1.0 : 0.0,
+                  color: active ? paper : ink,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (widget.onOpenSummary != null) {
+      addSeg(
+        icon: Symbols.article,
+        tooltip: 'Summary',
+        active: false,
+        onTap: () {
+          Navigator.of(context).pop();
+          widget.onOpenSummary!();
+        },
+      );
+    }
+    if (widget.onOpenFilters != null) {
+      addSeg(
+        icon: Symbols.filter_list,
+        tooltip: 'Filters',
+        active: widget.filtersActive,
+        onTap: () {
+          Navigator.of(context).pop();
+          widget.onOpenFilters!();
+        },
+      );
+    }
+    if (widget.onToggleLabels != null) {
+      addSeg(
+        icon: Symbols.label,
+        tooltip: _labelsOn ? 'Hide bird labels' : 'Show bird labels',
+        active: _labelsOn,
+        onTap: () {
+          setState(() => _labelsOn = !_labelsOn);
+          widget.onToggleLabels!();
+        },
+      );
+    }
+    return Container(
+      height: 28,
+      decoration: BoxDecoration(
+        color: paperDeep.withValues(alpha: 0.42),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: rule.withValues(alpha: 0.75)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(mainAxisSize: MainAxisSize.min, children: segments),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final hasQuickToggles =
+        widget.onOpenSummary != null || widget.onOpenFilters != null || widget.onToggleLabels != null;
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
+        centerTitle: true,
+        leadingWidth: hasQuickToggles ? 112 : null,
+        leading: hasQuickToggles
+            ? Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: _quickTogglePill(context),
+                ),
+              )
+            : null,
         title: const Text(
           'birdsongs.ai',
           style: TextStyle(fontFamily: caps, fontSize: 18, letterSpacing: 1.0, color: ink),
@@ -182,29 +348,117 @@ class _SettingsScreenState extends State<SettingsScreen> {
             listenable: Listenable.merge([s, app.engine, app.models, app.store, app.journal, app.updates, app.icloud]),
             builder: (context, _) {
               final listen = s.mode == AppMode.listen;
-              final best = listen ? _bestLocalSession() : null;
+              final best = _bestLocalSession();
+              final hideLatestForKeyboard =
+                  _settingsOpen && (MediaQuery.viewInsetsOf(context).bottom > 0 || constraints.maxHeight < 420);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _quickLaunchBar(context, side, best),
-                  const SizedBox(height: 16),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: side),
-                    child: Text(
-                      'Settings',
-                      style: TextStyle(fontFamily: caps, fontSize: 12, letterSpacing: 1.0, color: sepia),
+                  if (widget.latestBird != null && !hideLatestForKeyboard)
+                    _latestBirdCard(
+                      context,
+                      side,
+                      maxWidth: constraints.maxWidth,
+                      maxHeight: constraints.maxHeight,
+                      expanded: !_settingsOpen,
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  _iconBar(side),
-                  const SizedBox(height: 6),
-                  Divider(height: 1, color: rule.withValues(alpha: 0.45)),
-                  Expanded(
-                    child: ListView(
-                      padding: EdgeInsets.fromLTRB(side, 14, side, 32),
-                      children: _tabBody(context, listen),
+                  if (!_settingsOpen)
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (context, menuBox) => SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: menuBox.maxHeight),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const SizedBox(height: 8),
+                                _quickLaunchBar(context, side, best),
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+                                  child: MouseRegion(
+                                    cursor: SystemMouseCursors.click,
+                                    child: GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () {
+                                        hapticTap();
+                                        setState(() {
+                                          _settingsOpen = true;
+                                          _tab = _SettingsTab.about;
+                                        });
+                                      },
+                                      child: const Padding(
+                                        padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                        child: Text(
+                                          'about',
+                                          style: TextStyle(
+                                            fontFamily: serif,
+                                            fontStyle: FontStyle.italic,
+                                            fontSize: 13,
+                                            color: sepia,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: Container(
+                        margin: EdgeInsets.fromLTRB(side, 2, side, 16),
+                        decoration: BoxDecoration(
+                          color: paper,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: rule.withValues(alpha: 0.75)),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 10, 6, 4),
+                              child: Row(
+                                children: [
+                                  const Expanded(
+                                    child: Text(
+                                      'Settings',
+                                      style: TextStyle(fontFamily: caps, fontSize: 13, letterSpacing: 0.9, color: ink),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Close settings',
+                                    icon: const Icon(Symbols.close, size: 19, color: ink),
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                    onPressed: () {
+                                      hapticTap();
+                                      setState(() {
+                                        _settingsOpen = false;
+                                        _tab = null;
+                                      });
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            _iconBar(12),
+                            Divider(height: 1, color: rule.withValues(alpha: 0.45)),
+                            Expanded(
+                              child: ListView(
+                                padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
+                                children: _tabBody(context, listen),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
                 ],
               );
             },
@@ -214,11 +468,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _latestBirdCard(
+    BuildContext context,
+    double side, {
+    required double maxWidth,
+    required double maxHeight,
+    required bool expanded,
+  }) {
+    final bird = widget.latestBird!;
+    final art = _latestArt ?? bird.art;
+    final imgW = expanded ? (maxWidth - side * 2 - 24).clamp(240.0, 520.0).toDouble() : 240.0;
+    final imgH = expanded ? (maxHeight * 0.36).clamp(190.0, 380.0).toDouble() : 148.0;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(side, expanded ? 12 : 10, side, expanded ? 8 : 6),
+      child: Center(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          hoverColor: ink.withValues(alpha: 0.05),
+          highlightColor: ink.withValues(alpha: 0.08),
+          onTap: widget.onOpenLatestBird == null
+              ? null
+              : () {
+                  hapticTap();
+                  Navigator.of(context).pop();
+                  widget.onOpenLatestBird!();
+                },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: imgW,
+                  height: imgH,
+                  child: art == null
+                      ? const Center(child: Icon(Symbols.flutter_dash, size: 42, color: sepia))
+                      : FittedBox(
+                          fit: BoxFit.contain,
+                          child: PlateImage(art: art, width: imgW),
+                        ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  bird.common,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontFamily: serif, fontSize: 18, height: 1.2, color: ink),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _quickLaunchBar(BuildContext context, double side, ({Session session, int species})? best) {
     Widget tile({
-      required IconData icon,
+      IconData? icon,
+      Widget? iconWidget,
       required String label,
-      String? detail,
+      String? badge,
+      Color? iconColor,
+      bool fillIcon = false,
       required VoidCallback onTap,
     }) {
       return Material(
@@ -233,35 +546,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
             hapticTap();
             onTap();
           },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 21, color: ink),
-                const SizedBox(height: 5),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontFamily: caps, fontSize: 11.5, letterSpacing: 0.4, color: ink),
-                ),
-                if (detail != null) ...[
-                  const SizedBox(height: 1),
+          child: SizedBox(
+            height: 62,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      iconWidget ?? Icon(icon, size: 21, color: iconColor ?? ink, fill: fillIcon ? 1.0 : 0.0),
+                      if (badge != null && badge.isNotEmpty) ...[
+                        const SizedBox(width: 5),
+                        Text(
+                          badge,
+                          style: const TextStyle(
+                            fontFamily: serif,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: ink,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 5),
                   Text(
-                    detail,
+                    label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 11, color: sepia),
+                    style: const TextStyle(fontFamily: caps, fontSize: 11.5, letterSpacing: 0.4, color: ink),
                   ),
                 ],
-              ],
+              ),
             ),
           ),
         ),
       );
     }
 
+    final journalCount = app.journal.activeCount(s);
     final tiles = <Widget>[
       tile(
         icon: Symbols.home,
@@ -278,13 +604,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           }
         },
       ),
-      if (widget.onOpenMap != null)
+      if (widget.onOpenJournal != null)
         tile(
-          icon: Symbols.map,
-          label: 'Map',
+          icon: Symbols.favorite,
+          iconColor: heartRed,
+          fillIcon: true,
+          badge: journalCount > 0 ? '$journalCount' : null,
+          label: 'Field Notes',
           onTap: () {
             Navigator.of(context).pop();
-            widget.onOpenMap!();
+            widget.onOpenJournal!();
           },
         ),
       if (widget.onOpenCalendar != null)
@@ -305,33 +634,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
             widget.onOpenSonograph!();
           },
         ),
-      if (widget.onOpenJournal != null)
-        () {
-          final journalCount = app.journal.activeCount(s);
-          return tile(
-            icon: Symbols.favorite,
-            label: 'Field Notes',
-            detail: journalCount > 0 ? '$journalCount sp.' : null,
-            onTap: () {
-              Navigator.of(context).pop();
-              widget.onOpenJournal!();
-            },
-          );
-        }(),
-      if (widget.onOpenCodex != null)
+      if (widget.onOpenSummary != null)
         tile(
-          icon: Symbols.menu_book,
-          label: 'Codex',
+          icon: Symbols.article,
+          label: 'Summary',
           onTap: () {
             Navigator.of(context).pop();
-            widget.onOpenCodex!();
+            widget.onOpenSummary!();
+          },
+        ),
+      if (widget.onOpenGallery != null)
+        tile(
+          iconWidget: Image.asset(
+            'assets/icons/species/species.png',
+            width: 22,
+            height: 22,
+            color: ink,
+            colorBlendMode: BlendMode.srcIn,
+            filterQuality: FilterQuality.high,
+          ),
+          label: 'Finds',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onOpenGallery!();
           },
         ),
       if (best != null)
         tile(
           icon: Symbols.emoji_events,
           label: 'Best walk',
-          detail: '${best.species} sp.',
           onTap: () {
             Navigator.of(context).pop();
             if (widget.onOpenBestSession != null) {
@@ -346,34 +677,95 @@ class _SettingsScreenState extends State<SettingsScreen> {
             }
           },
         ),
+      if (widget.onOpenMap != null)
+        tile(
+          icon: Symbols.map,
+          label: 'Map',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onOpenMap!();
+          },
+        ),
+      if (widget.onOpenSpotlight != null)
+        tile(
+          icon: Symbols.workspace_premium,
+          label: s.mode == AppMode.station ? 'Most heard' : 'Recent & heard',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onOpenSpotlight!();
+          },
+        ),
+      if (widget.onOpenWeather != null)
+        tile(
+          icon: Symbols.partly_cloudy_day,
+          label: 'Weather',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onOpenWeather!();
+          },
+        ),
+      if (widget.onStartBirdWatch != null) ...[
+        () {
+          final rem = widget.watchRemaining?.call();
+          return tile(
+            icon: Symbols.self_improvement,
+            iconColor: rem != null ? heartRed : ink,
+            badge: rem != null ? '${math.max(1, rem.inMinutes)}m' : null,
+            label: 'Hour',
+            onTap: () {
+              Navigator.of(context).pop();
+              widget.onStartBirdWatch!();
+            },
+          );
+        }(),
+      ],
+      if (widget.onOpenCodex != null)
+        tile(
+          icon: Symbols.menu_book,
+          label: 'Codex',
+          onTap: () {
+            Navigator.of(context).pop();
+            widget.onOpenCodex!();
+          },
+        ),
+      tile(
+        icon: Symbols.settings,
+        label: 'Settings',
+        onTap: () {
+          setState(() {
+            _settingsOpen = true;
+            _tab ??= _SettingsTab.values.first;
+          });
+        },
+      ),
+    ];
+
+    final rows = <List<Widget>>[
+      for (var i = 0; i < tiles.length; i += 3)
+        tiles.sublist(i, math.min(i + 3, tiles.length)),
     ];
 
     Widget rowOf(List<Widget> items) => Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (var i = 0; i < items.length; i++) ...[
+            for (var i = 0; i < 3; i++) ...[
               if (i > 0) const SizedBox(width: 8),
-              Expanded(child: items[i]),
+              Expanded(child: i < items.length ? items[i] : const SizedBox.shrink()),
             ],
           ],
         );
 
     return Padding(
       padding: EdgeInsets.fromLTRB(side, 6, side, 12),
-      child: LayoutBuilder(builder: (context, box) {
-        if (tiles.length <= 4 || box.maxWidth >= 520) {
-          return rowOf(tiles);
-        }
-        // Tidy 3 + 2 or 3 + 3 grid in the 420 px sidebar and narrow phones.
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            rowOf(tiles.sublist(0, 3)),
-            const SizedBox(height: 8),
-            rowOf(tiles.sublist(3)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            rowOf(rows[i]),
           ],
-        );
-      }),
+        ],
+      ),
     );
   }
 
@@ -401,7 +793,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       highlightColor: ink.withValues(alpha: 0.12),
       onTap: () {
         hapticTap();
-        setState(() => _tab = tab);
+        setState(() => _tab = _tab == tab ? null : tab);
       },
       child: Container(
         width: 46,
@@ -424,7 +816,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 fontFamily: caps,
                 fontSize: 9.5,
                 letterSpacing: 0.2,
-                color: active ? ink : sepia,
+                color: active ? ink : ink.withValues(alpha: 0.68),
               ),
             ),
           ],
@@ -433,12 +825,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  List<Widget> _tabBody(BuildContext context, bool listen) => switch (_tab) {
+  List<Widget> _tabBody(BuildContext context, bool listen) {
+    final tab = _tab;
+    if (tab == null) return const [];
+    return switch (tab) {
         _SettingsTab.display => [
             _flutterDisplaySection(context, open: true),
-          ],
-        _SettingsTab.map => [
-            _mapSection(context, open: true),
+            const Divider(height: 20, color: rule),
+            _section(
+              context,
+              'Map',
+              summary: 'Landmarks, bird pins and style',
+              [_mapSection(context, open: true)],
+            ),
           ],
         _SettingsTab.stations => [
             _remote(context),
@@ -466,9 +865,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _data(context, open: true),
           ],
         _SettingsTab.about => [
-            _credits(context, listen, open: true),
-            const Divider(height: 16, color: rule),
             _support(context, open: true),
+            const Divider(height: 16, color: rule),
+            _credits(context, listen, open: false),
             const Divider(height: 16, color: rule),
             const SizedBox(height: 8),
             Align(
@@ -485,6 +884,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
       };
+  }
 
   // ---- sections -------------------------------------------------------------
 
@@ -519,8 +919,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               leading: Icon(Symbols.sensors,
                   color: st.id == shown ? theme.colorScheme.primary : theme.disabledColor),
               title: Text(st.name),
-              subtitle: Text(st.isBirdWeather ? st.kind : st.birdnetUrl,
-                  maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(
+                '${st.isBirdWeather ? st.kind : st.birdnetUrl} · ${StationWeightingMode.fromKey(st.weightingMode).label}'
+                '${!st.isBirdWeather && st.dedupSources ? ' · ${st.dedupWindowSeconds}s dedup' : ''}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               selected: st.id == shown,
               onTap: () => s.update((x) {
                 x.stationId = st.id;
@@ -605,6 +1009,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 8),
           for (final r in engine.reports.values) _report(context, r),
+          if (s.humanVoicePrivacy && engine.vadActive) _vadReport(context),
           if (engine.skipped > 0)
             Text('${engine.skipped} windows skipped', style: theme.textTheme.bodySmall),
           const Divider(height: 24),
@@ -630,6 +1035,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
           s.update((x) => x.notifyNewSpecies = v);
           if (v) unawaited(app.notifier.ensurePermission(force: true));
         }),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Human voice privacy', style: TextStyle(fontSize: 15)),
+          subtitle: Text(
+            () {
+              final vadInstalled = app.models.fileFor(sileroVadModel).existsSync();
+              if (s.humanVoicePrivacy && engine.running && engine.vadActive) {
+                return 'Silero VAD v5 (2.2 MB) active — skips saving audio clips when human speech is detected; bird detections are still kept.';
+              }
+              if (s.humanVoicePrivacy && _vadDownloading) {
+                return 'Downloading Silero VAD v5 (2.2 MB) — audio clips are held back until ready; bird detections are still kept.';
+              }
+              if (s.humanVoicePrivacy && !vadInstalled) {
+                return 'Silero VAD v5 (2.2 MB) not downloaded — audio clips are held back until downloaded; bird detections are still kept.';
+              }
+              if (vadInstalled) {
+                return 'Silero VAD v5 (2.2 MB) installed — enable to skip saving audio clips when human speech is detected; bird detections are still kept.';
+              }
+              return 'Uses Silero VAD v5 (MIT, 2.2 MB) to block saving audio clips with human speech while keeping bird detections.';
+            }(),
+          ),
+          value: s.humanVoicePrivacy,
+          onChanged: (v) {
+            s.update((x) => x.humanVoicePrivacy = v);
+            if (v) {
+              if (!app.models.fileFor(sileroVadModel).existsSync()) {
+                _downloadVad();
+              } else {
+                unawaited(app.engine.syncVadState());
+              }
+            } else {
+              unawaited(app.engine.syncVadState());
+            }
+          },
+        ),
+        if (s.humanVoicePrivacy && !app.models.fileFor(sileroVadModel).existsSync())
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _vadDownloading ? null : _downloadVad,
+                icon: const Icon(Symbols.download, size: 17),
+                label: Text(_vadDownloading ? 'Downloading Silero VAD v5…' : 'Download Silero VAD v5 (2.2 MB)'),
+              ),
+            ),
+          ),
         const Divider(height: 20, color: rule),
         _section(
           context,
@@ -656,6 +1108,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 (v) => s.update((x) => x.hopSeconds = v)),
             _slider('Repeat after ${s.repeatSeconds.round()} s', s.repeatSeconds, 3, 60, 19,
                 (v) => s.update((x) => x.repeatSeconds = v)),
+            const SizedBox(height: 8),
+            _switch('Ignore mammals', s.ignoreMammals,
+                (v) => s.update((x) => x.ignoreMammals = v)),
+            _switch('Ignore amphibians', s.ignoreAmphibians,
+                (v) => s.update((x) => x.ignoreAmphibians = v)),
+            _switch('Ignore insects', s.ignoreInsects,
+                (v) => s.update((x) => x.ignoreInsects = v)),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -730,6 +1189,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  Widget _vadReport(BuildContext context) {
+    final theme = Theme.of(context);
+    final e = app.engine;
+    final pct = (e.vadProb * 100).round();
+    final blocked = e.vadBlockedClips > 0 ? ' · ${e.vadBlockedClips} blocked' : '';
+    final statusText = e.vadError ??
+        (e.vadSpeech ? 'Human speech detected · $pct%' : 'Clear · $pct% speech');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Silero VAD v5 · ${e.vadMillis} ms · CPU$blocked',
+            style: theme.textTheme.bodySmall,
+          ),
+          Text(
+            statusText,
+            style: e.vadError != null
+                ? TextStyle(color: theme.colorScheme.error)
+                : e.vadSpeech
+                    ? const TextStyle(color: madder, fontWeight: FontWeight.w500)
+                    : null,
+          ),
+          const SizedBox(height: 3),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              value: e.vadProb.clamp(0.0, 1.0),
+              minHeight: 3,
+              color: e.vadSpeech ? madder : sepia,
+              backgroundColor: rule.withValues(alpha: 0.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _models(BuildContext context, {bool open = false}) {
     final theme = Theme.of(context);
     final m = app.models;
@@ -747,6 +1245,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (locked)
           Text('Stop listening to change models.', style: theme.textTheme.bodySmall),
         for (final spec in specs) _modelRow(context, spec),
+        _vadModelRow(context),
+        if (locked && s.humanVoicePrivacy && app.engine.vadActive) ...[
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 48, right: 8),
+            child: _vadReport(context),
+          ),
+        ],
         const SizedBox(height: 8),
         if (installed.length > 1)
           Row(
@@ -775,6 +1281,101 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  void _downloadVad() {
+    if (_vadDownloading) return;
+    unawaited(
+      app.models.installFile(sileroVadModel).then((ok) {
+        if (ok) return app.engine.syncVadState();
+      }),
+    );
+  }
+
+  Widget _vadModelRow(BuildContext context) {
+    final theme = Theme.of(context);
+    final m = app.models;
+    final file = m.fileFor(sileroVadModel);
+    final installed = file.existsSync();
+    final downloading = _vadDownloading;
+    final locked = app.engine.running;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SizedBox(
+                width: 48,
+                child: !installed
+                    ? null
+                    : Checkbox(
+                        value: s.humanVoicePrivacy,
+                        onChanged: locked
+                            ? null
+                            : (v) {
+                                s.update((x) => x.humanVoicePrivacy = v == true);
+                                unawaited(app.engine.syncVadState());
+                              },
+                      ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Silero VAD v5'),
+                    Text(
+                      '${megabytes(sileroVadModel.bytes)} · MIT · human voice privacy',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              if (downloading)
+                const SizedBox(
+                  width: 48,
+                  child: Center(
+                    child: SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                )
+              else if (installed)
+                IconButton(
+                  tooltip: 'Delete',
+                  icon: const Icon(Symbols.delete),
+                  onPressed: locked
+                      ? null
+                      : () async {
+                          try {
+                            await file.delete();
+                          } catch (_) {}
+                          if (mounted) setState(() {});
+                        },
+                )
+              else
+                IconButton(
+                  tooltip: 'Download',
+                  icon: const Icon(Symbols.download),
+                  onPressed: _downloadVad,
+                ),
+            ],
+          ),
+          if (downloading)
+            Padding(
+              padding: const EdgeInsets.only(left: 48, right: 8),
+              child: LinearProgressIndicator(value: _vadDownloadProgress),
+            ),
+          if (_vadDownloadError != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 48),
+              child: Text(_vadDownloadError!, style: TextStyle(color: theme.colorScheme.error)),
+            ),
+        ],
+      ),
     );
   }
 
@@ -966,6 +1567,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
       open: open,
       summary: '${store.sessions.length} sessions · ${store.all.length} detections',
       [
+        TextField(
+          controller: _verifier,
+          decoration: const InputDecoration(
+            labelText: 'Recorder / verifier name',
+            hintText: 'Initials or full name (optional)',
+          ),
+          textCapitalization: TextCapitalization.words,
+          onChanged: (_) => _saveVerifier(),
+          onSubmitted: (_) => _saveVerifier(),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Used for detection reviews and ecological CSV exports.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const Divider(height: 24, color: rule),
         FutureBuilder<int>(
           future: app.engine.clipBytes(),
           builder: (context, snap) =>
@@ -1161,7 +1778,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static const _sizeBy = {
     'calls': 'Noisiest species',
     'time': 'Recent ramblings',
-    'equal': 'No pecking order',
+    'equal': 'Finds',
   };
 
   static const _markAt = {
@@ -1197,6 +1814,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _switch('Show bird info on hover', s.nativeHoverInfo, (v) => s.update((x) => x.nativeHoverInfo = v)),
           _switch('Vertical source pill under menu', s.verticalSourcePill,
               (v) => s.update((x) => x.verticalSourcePill = v)),
+          _switch('Always show summary', s.autoShowSummary,
+              (v) => s.update((x) => x.autoShowSummary = v)),
+          _dropdown(
+            'Menu latest bird',
+            s.menuLatestBirdSource,
+            const {
+              'blend': 'Blend (local & remote)',
+              'local': 'Local only',
+              'remote': 'Remote only',
+            },
+            (v) => s.update((x) => x.menuLatestBirdSource = v),
+          ),
+          _dropdown(
+            'Index species marker',
+            '${s.indexCountMarker.clamp(0, indexHeadingStyles.length - 1)}',
+            {
+              '10': 'Number only (default)',
+              for (var i = 0; i < 10; i++) '$i': indexHeadingStyles[i].name,
+            },
+            (v) {
+              final idx = int.tryParse(v);
+              if (idx != null) s.update((x) => x.indexCountMarker = idx);
+            },
+          ),
           _switch('Notify for any species (test)', s.notifyAllSpecies, (v) {
             s.update((x) => x.notifyAllSpecies = v);
             if (v) unawaited(app.notifier.ensurePermission(force: true));
@@ -1341,7 +1982,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'birdsongs.ai. Created by Ed Stone. '
         'Detections by $detections. Bird cut-outs from the Fugleramme project by '
         'Arne Giacomo, after Gould, the von Wright brothers, Audubon and others, used under '
-        'CC BY-SA 4.0. Descriptions from Wikipedia, CC BY-SA. Weather from MET Norway, CC BY 4.0. '
+        'CC BY-SA 4.0. Bat cut-outs by Dr. Rose Pipistrelle. '
+        'Descriptions from Wikipedia, CC BY-SA. Weather from MET Norway, CC BY 4.0. '
         'Maps from OpenFreeMap and OpenStreetMap contributors (ODbL); '
         'heights from the Mapzen Terrain Tiles. Names of woods and heaths from OS Open Names: '
         'contains OS data \u00a9 Crown copyright and database right 2026 (OGL). Further plates from '
@@ -1355,6 +1997,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _link('Ed Stone', 'https://ed-stone.co.uk'),
           _link('Fugleramme', 'https://github.com/arnegiacomo/fugleramme'),
           _link('BirdNET', 'https://birdnet.cornell.edu'),
+          _link('Privacy policy', 'https://birdsongs.ai/privacy'),
         ],
       ),
     ]);
@@ -1374,7 +2017,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
         style: theme.textTheme.bodyMedium,
       ),
       _link('GitHub', 'https://github.com/dopeytree/birdsongs.ai/issues'),
+      const SizedBox(height: 6),
+      Builder(
+        builder: (bc) => Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Symbols.ios_share, size: 17),
+            label: const Text('Share anonymised diagnostics'),
+            onPressed: () => _shareDiagnostics(bc),
+          ),
+        ),
+      ),
     ]);
+  }
+
+  Future<void> _shareDiagnostics(BuildContext context) async {
+    final report = AppDiagnostics.instance.buildReport(
+      appVersion: '0.1.0+1',
+      platform: Platform.operatingSystem,
+      osVersion: Platform.operatingSystemVersion,
+      summary: {
+        'mode': s.mode.name,
+        'active_models': s.activeModels.isEmpty ? 'none' : s.activeModels.join(', '),
+        'icloud_sync': s.icloudSync,
+        'sessions': app.store.sessions.length,
+      },
+    );
+    var shared = false;
+    if (PlateShare.supported) {
+      final box = context.findRenderObject() as RenderBox?;
+      final from = box == null ? null : box.localToGlobal(Offset.zero) & box.size;
+      try {
+        shared = await PlateShare.shareText(report, from: from);
+      } catch (_) {}
+    }
+    if (!shared) {
+      await Clipboard.setData(ClipboardData(text: report));
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Copied anonymised diagnostics to clipboard.')),
+        );
+      }
+    }
   }
 
   Widget _dropdown(String label, String value, Map<String, String> items,

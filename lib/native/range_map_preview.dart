@@ -1,15 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 
-import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
+import '../config/release_flags.dart';
+import '../main.dart' show caps, ink, paper, paperDeep, rule, sepia, serif;
 import '../ui/paper_surface.dart' show hapticTap;
 import 'bird_records.dart';
+import 'walk_map.dart' show MiniMapKit, loadMiniMapKit;
 
 /// Compact interactive world seasonal / migration range preview embedded inside
-/// [BirdCard], using GBIF v2 seasonal occurrence density tiles over a quiet
-/// paper-toned basemap.
+/// [BirdCard], using GBIF v2 seasonal occurrence density tiles rendered in
+/// monochrome ink/grey shading & engraving hatching over a paper basemap.
 class RangeMapPreview extends StatefulWidget {
   const RangeMapPreview({
     super.key,
@@ -31,15 +36,36 @@ class RangeMapPreview extends StatefulWidget {
 }
 
 class _RangeMapPreviewState extends State<RangeMapPreview> {
+  static const double _minZoom = 1.0;
+  static const double _maxZoom = 8.0;
+
+  final MapController _mapCtrl = MapController();
   int? _taxonKey;
   bool _loading = true;
   RangeSeason _season = RangeSeason.seasonal;
+  MiniMapKit? _kit;
+  bool _kitFailed = false;
 
   static const _modes = [RangeSeason.seasonal, RangeSeason.thisMonth, RangeSeason.allYear];
+
+  LatLng get _defaultCenter {
+    final loc = widget.userLocation;
+    return loc != null ? LatLng(loc.$1.clamp(-60.0, 72.0), loc.$2) : const LatLng(34.0, 12.0);
+  }
+
+  // Default 50% zoomed in across the [1.0..8.0] world range when a GPS fix is known.
+  double get _defaultZoom => widget.userLocation != null ? 4.5 : 1.85;
 
   @override
   void initState() {
     super.initState();
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      loadMiniMapKit().then((k) {
+        if (mounted) setState(() => _kit = k);
+      }).catchError((_) {
+        if (mounted) setState(() => _kitFailed = true);
+      });
+    }
     BirdRecords.keyFor(widget.sci).then((k) {
       if (!mounted) return;
       setState(() {
@@ -47,6 +73,22 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
         _loading = false;
       });
     });
+  }
+
+  @override
+  void dispose() {
+    _mapCtrl.dispose();
+    super.dispose();
+  }
+
+  void _stepZoom(double delta) {
+    final cam = _mapCtrl.camera;
+    final next = (cam.zoom + delta).clamp(_minZoom, _maxZoom);
+    _mapCtrl.move(cam.center, next);
+  }
+
+  void _resetView() {
+    _mapCtrl.move(_defaultCenter, _defaultZoom);
   }
 
   @override
@@ -71,7 +113,6 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
 
     final layers = BirdRecords.seasonalLayers(key, _season);
     final loc = widget.userLocation;
-    final initialCenter = loc != null ? LatLng(loc.$1.clamp(-45.0, 62.0), loc.$2) : const LatLng(34.0, 12.0);
 
     return Padding(
       padding: const EdgeInsets.only(top: 18),
@@ -105,42 +146,53 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
               child: Stack(
                 children: [
                   FlutterMap(
+                    mapController: _mapCtrl,
                     options: MapOptions(
-                      initialCenter: initialCenter,
-                      initialZoom: 1.85,
-                      minZoom: 1.0,
-                      maxZoom: 8.0,
+                      initialCenter: _defaultCenter,
+                      initialZoom: _defaultZoom,
+                      minZoom: _minZoom,
+                      maxZoom: _maxZoom,
                       backgroundColor: paper,
                       interactionOptions: const InteractionOptions(
                         flags: InteractiveFlag.drag | InteractiveFlag.pinchZoom | InteractiveFlag.doubleTapZoom,
                       ),
                     ),
                     children: [
-                      // Soft sepia/paper-tinted Carto Positron no-labels world basemap
-                      ColorFiltered(
-                        colorFilter: const ColorFilter.mode(paper, BlendMode.multiply),
-                        child: TileLayer(
-                          urlTemplate: 'https://basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png',
-                          userAgentPackageName: 'uk.co.edstone.birdsongApp',
+                      if (_kit != null)
+                        vt.VectorTileLayer(
+                          theme: _kit!.theme,
+                          tileProviders: _kit!.providers,
+                          sprites: _kit!.sprites,
+                          glyphs: _kit!.glyphs,
+                        )
+                      else if (_kitFailed && !Platform.environment.containsKey('FLUTTER_TEST'))
+                        Opacity(
+                          opacity: 0.72,
+                          child: TileLayer(
+                            urlTemplate: 'https://tile.gbif.org/3857/omt/{z}/{x}/{y}@1x.png?style=gbif-light',
+                            userAgentPackageName: 'uk.co.edstone.birdsongApp',
+                          ),
+                        ),
+                      // Engraved monochrome hatching overlay over seasonal density tiles.
+                      for (var i = 0; i < layers.length; i++)
+                        Opacity(
+                          opacity: layers[i].opacity,
+                          child: ColorFiltered(
+                            colorFilter: ColorFilter.mode(
+                              Color(layers[i].tintArgb == 0 ? 0xFF2A241C : layers[i].tintArgb),
+                              BlendMode.srcATop,
+                            ),
+                            child: TileLayer(
+                              urlTemplate: layers[i].url,
+                              userAgentPackageName: 'uk.co.edstone.birdsongApp',
+                            ),
+                          ),
+                        ),
+                      const IgnorePointer(
+                        child: SizedBox.expand(
+                          child: CustomPaint(painter: _EngravingHatchPainter()),
                         ),
                       ),
-                      // Seasonal / migration GBIF occurrence density layers
-                      for (final layer in layers)
-                        Opacity(
-                          opacity: layer.opacity,
-                          child: layer.tintArgb != 0
-                              ? ColorFiltered(
-                                  colorFilter: ColorFilter.mode(Color(layer.tintArgb), BlendMode.srcATop),
-                                  child: TileLayer(
-                                    urlTemplate: layer.url,
-                                    userAgentPackageName: 'uk.co.edstone.birdsongApp',
-                                  ),
-                                )
-                              : TileLayer(
-                                  urlTemplate: layer.url,
-                                  userAgentPackageName: 'uk.co.edstone.birdsongApp',
-                                ),
-                        ),
                       if (loc != null)
                         MarkerLayer(
                           markers: [
@@ -160,56 +212,108 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
                         ),
                     ],
                   ),
-                  if (_season == RangeSeason.seasonal)
-                    Positioned(
-                      left: 8,
-                      bottom: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: paper.withValues(alpha: 0.90),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _LegendDot(Color(0xFFB8452A), 'Breeding'),
-                            SizedBox(width: 8),
-                            _LegendDot(Color(0xFFC58B2B), 'Migration'),
-                            SizedBox(width: 8),
-                            _LegendDot(Color(0xFF3A6082), 'Winter'),
-                          ],
-                        ),
+                  // Top-right zoom in, zoom out & reset buttons.
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: paper.withValues(alpha: 0.90),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: rule.withValues(alpha: 0.65)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _mapCtrlBtn(Symbols.add, 'Zoom in', () => _stepZoom(1.2)),
+                          Container(width: 1, height: 14, color: rule.withValues(alpha: 0.55)),
+                          _mapCtrlBtn(Symbols.remove, 'Zoom out', () => _stepZoom(-1.2)),
+                          Container(width: 1, height: 14, color: rule.withValues(alpha: 0.55)),
+                          _mapCtrlBtn(Symbols.refresh, 'Reset view', _resetView),
+                        ],
                       ),
                     ),
+                  ),
+                  Positioned(
+                    left: 8,
+                    bottom: 8,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: paper.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: rule.withValues(alpha: 0.55)),
+                      ),
+                      child: switch (_season) {
+                        RangeSeason.seasonal => const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _LegendSwatch(Color(0xA32A241C), 'Breeding'),
+                              SizedBox(width: 8),
+                              _LegendSwatch(Color(0x7A7B746B), 'Migration'),
+                              SizedBox(width: 8),
+                              _LegendSwatch(Color(0x8F4F4A42), 'Winter'),
+                            ],
+                          ),
+                        RangeSeason.thisMonth =>
+                          const _LegendSwatch(Color(0xCC2A241C), 'Sightings this month'),
+                        RangeSeason.allYear =>
+                          const _LegendSwatch(Color(0xB82A241C), 'All sightings'),
+                        RangeSeason.breeding =>
+                          const _LegendSwatch(Color(0xC72A241C), 'Breeding'),
+                        RangeSeason.migration =>
+                          const _LegendSwatch(Color(0xAD6B655D), 'Migration'),
+                        RangeSeason.winter =>
+                          const _LegendSwatch(Color(0xB845403A), 'Winter'),
+                      },
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (widget.onOpenNearby != null)
-                _actionPill(
-                  icon: Symbols.near_me,
-                  label: 'Nearby sightings',
-                  accent: true,
-                  onTap: widget.onOpenNearby!,
-                ),
-              if (widget.onOpenFullMap != null)
-                _actionPill(
-                  icon: Symbols.public,
-                  label: 'Open on map',
-                  onTap: () => widget.onOpenFullMap!(_season),
-                ),
-            ],
-          ),
+          if (kShowGbifBirdData && (widget.onOpenNearby != null || widget.onOpenFullMap != null)) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (widget.onOpenNearby != null)
+                  _actionPill(
+                    icon: Symbols.near_me,
+                    label: 'Nearby sightings',
+                    accent: true,
+                    onTap: widget.onOpenNearby!,
+                  ),
+                if (widget.onOpenFullMap != null)
+                  _actionPill(
+                    icon: Symbols.public,
+                    label: 'Open on map',
+                    onTap: () => widget.onOpenFullMap!(_season),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
+
+  Widget _mapCtrlBtn(IconData icon, String tooltip, VoidCallback onTap) => Tooltip(
+        message: tooltip,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () {
+            hapticTap();
+            onTap();
+          },
+          child: SizedBox(
+            width: 26,
+            height: 24,
+            child: Icon(icon, size: 15, color: ink),
+          ),
+        ),
+      );
 
   Widget _modeChip(RangeSeason mode) {
     final on = _season == mode;
@@ -258,7 +362,7 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 15, color: accent ? paper : madder),
+              Icon(icon, size: 15, color: accent ? paper : ink),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -277,8 +381,8 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
   }
 }
 
-class _LegendDot extends StatelessWidget {
-  const _LegendDot(this.color, this.label);
+class _LegendSwatch extends StatelessWidget {
+  const _LegendSwatch(this.color, this.label);
 
   final Color color;
   final String label;
@@ -288,10 +392,52 @@ class _LegendDot extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        CustomPaint(
+          size: const Size.square(9),
+          painter: _SwatchPainter(color),
+        ),
         const SizedBox(width: 4),
         Text(label, style: const TextStyle(fontFamily: caps, fontSize: 9.5, letterSpacing: 0.3, color: ink)),
       ],
     );
   }
+}
+
+class _SwatchPainter extends CustomPainter {
+  const _SwatchPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(2));
+    canvas.drawRRect(rrect, Paint()..color = color);
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = ink.withValues(alpha: 0.45)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.6,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_SwatchPainter old) => old.color != color;
+}
+
+class _EngravingHatchPainter extends CustomPainter {
+  const _EngravingHatchPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = const Color(0x0D2A241C)
+      ..strokeWidth = 0.6;
+    for (double y = 0; y < size.height; y += 5.0) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _EngravingHatchPainter oldDelegate) => false;
 }

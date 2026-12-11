@@ -8,11 +8,15 @@ import '../ui/paper_surface.dart' show hapticTap;
 
 /// One line of the index.
 class IndexEntry {
-  const IndexEntry(this.sci, this.common, this.count, {this.noPlate = false});
+  const IndexEntry(this.sci, this.common, this.count, {this.valueLabel, this.noPlate = false});
 
   final String sci;
   final String common;
   final int count;
+
+  /// Optional formatted metric shown instead of [count] when sorted by a
+  /// non-count attribute (e.g. `125 cm` for Wingspan, `18 g` for Weight).
+  final String? valueLabel;
 
   /// Looked for and not found: the line says "(no plate)".
   final bool noPlate;
@@ -39,6 +43,23 @@ String thousands(int n) {
   }
   return out.toString();
 }
+
+/// Temporary test catalogue of 11 *Index of Species* count/marker styles.
+typedef IndexHeadingStyle = ({String name, String Function(int count) format});
+
+final indexHeadingStyles = <IndexHeadingStyle>[
+  (name: 'Flying dot ·', format: (n) => '· ${thousands(n)}'),
+  (name: 'Open diamond ◇', format: (n) => '◇ ${thousands(n)}'),
+  (name: 'Solid diamond ◆', format: (n) => '◆ ${thousands(n)}'),
+  (name: 'Nested diamond ◈', format: (n) => '◈ ${thousands(n)}'),
+  (name: 'Book lozenge ◊', format: (n) => '◊ ${thousands(n)}'),
+  (name: 'Four-point ✦', format: (n) => '✦ ${thousands(n)}'),
+  (name: 'Tilde ~', format: (n) => '~ ${thousands(n)}'),
+  (name: 'Dash -', format: (n) => '- ${thousands(n)}'),
+  (name: 'Pipe |', format: (n) => '| ${thousands(n)}'),
+  (name: 'Colon :', format: (n) => ': ${thousands(n)}'),
+  (name: 'Number only', format: (n) => thousands(n)),
+];
 
 /// The web plate's "Index of species" and what the app adds to it, in
 /// Flutter. From assets/web/index.html (h2, #index, body.fit) and the app's
@@ -77,9 +98,15 @@ class IndexView extends StatelessWidget {
     this.sortBar,
     this.filterOpen = false,
     this.onToggleFilter,
+    this.onCycleFilter,
+    this.onResetFilter,
+    this.showLabels = false,
+    this.onToggleLabels,
     this.filterTapGroupId,
     this.onOpenCalendar,
     this.onOpenSonograph,
+    this.onOpenSummary,
+    this.headingStyleIndex = 10,
   });
 
   final List<IndexEntry> entries;
@@ -124,6 +151,10 @@ class IndexView extends StatelessWidget {
   /// beside the "Index of Species" heading.
   final bool filterOpen;
   final VoidCallback? onToggleFilter;
+  final VoidCallback? onCycleFilter;
+  final VoidCallback? onResetFilter;
+  final bool showLabels;
+  final VoidCallback? onToggleLabels;
   final Object? filterTapGroupId;
 
   /// Calendar trigger placed to the left of the "Index of Species" heading,
@@ -132,6 +163,12 @@ class IndexView extends StatelessWidget {
 
   /// Full-screen sonograph trigger placed directly to the right of the calendar icon.
   final VoidCallback? onOpenSonograph;
+
+  /// Field Note Summary trigger placed to the left of the "Index of Species" heading.
+  final VoidCallback? onOpenSummary;
+
+  /// Active heading marker style index into [indexHeadingStyles].
+  final int headingStyleIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -233,7 +270,10 @@ class IndexView extends StatelessWidget {
           if (steps) step(-1, Symbols.chevron_left, 'Earlier session', canPrev),
           Flexible(
             child: _IndexHeading(
-              title: species > 0 ? 'Index of Species - ${thousands(species)}' : 'Index of Species',
+              title: 'Index of Species',
+              countLabel: species > 0
+                  ? indexHeadingStyles[headingStyleIndex % indexHeadingStyles.length].format(species)
+                  : null,
               rules: rules,
               gap: gap,
               size: size,
@@ -246,8 +286,13 @@ class IndexView extends StatelessWidget {
               },
               onOpenCalendar: onOpenCalendar,
               onOpenSonograph: onOpenSonograph,
+              onOpenSummary: onOpenSummary,
               filterOpen: filterOpen,
               onToggleFilter: (!inlineMode && !folded) ? onToggleFilter : null,
+              onCycleFilter: onCycleFilter,
+              onResetFilter: onResetFilter,
+              showLabels: showLabels,
+              onToggleLabels: (!inlineMode && !folded) ? onToggleLabels : null,
               filterTapGroupId: filterTapGroupId,
             ),
           ),
@@ -264,6 +309,7 @@ class IndexView extends StatelessWidget {
 class _IndexHeading extends StatefulWidget {
   const _IndexHeading({
     required this.title,
+    this.countLabel,
     required this.rules,
     required this.gap,
     required this.size,
@@ -273,12 +319,18 @@ class _IndexHeading extends StatefulWidget {
     required this.onFold,
     this.onOpenCalendar,
     this.onOpenSonograph,
+    this.onOpenSummary,
     this.filterOpen = false,
     this.onToggleFilter,
+    this.onCycleFilter,
+    this.onResetFilter,
+    this.showLabels = false,
+    this.onToggleLabels,
     this.filterTapGroupId,
   });
 
   final String title;
+  final String? countLabel;
   final double rules;
   final double gap;
   final double size;
@@ -288,8 +340,13 @@ class _IndexHeading extends StatefulWidget {
   final VoidCallback onFold;
   final VoidCallback? onOpenCalendar;
   final VoidCallback? onOpenSonograph;
+  final VoidCallback? onOpenSummary;
   final bool filterOpen;
   final VoidCallback? onToggleFilter;
+  final VoidCallback? onCycleFilter;
+  final VoidCallback? onResetFilter;
+  final bool showLabels;
+  final VoidCallback? onToggleLabels;
   final Object? filterTapGroupId;
 
   @override
@@ -361,6 +418,18 @@ class _IndexHeadingState extends State<_IndexHeading> {
                         color: ink,
                       ),
                     ),
+                    if (widget.countLabel != null) ...[
+                      const SizedBox(width: 6),
+                      Text(
+                        widget.countLabel!,
+                        style: TextStyle(
+                          fontFamily: caps,
+                          fontSize: widget.size * 0.9,
+                          letterSpacing: widget.size * .04,
+                          color: ink,
+                        ),
+                      ),
+                    ],
                     SizedBox(width: widget.gap),
                     line(),
                   ],
@@ -371,7 +440,14 @@ class _IndexHeadingState extends State<_IndexHeading> {
         ),
       ),
     );
-    if (widget.onOpenCalendar == null && widget.onOpenSonograph == null && widget.onToggleFilter == null) {
+    if (widget.countLabel == null &&
+        widget.onOpenCalendar == null &&
+        widget.onOpenSonograph == null &&
+        widget.onOpenSummary == null &&
+        widget.onToggleFilter == null &&
+        widget.onCycleFilter == null &&
+        widget.onResetFilter == null &&
+        widget.onToggleLabels == null) {
       return headingButton;
     }
     final btnSize = widget.compact ? 32.0 : 34.0;
@@ -382,7 +458,10 @@ class _IndexHeadingState extends State<_IndexHeading> {
             padding: EdgeInsets.zero,
             iconSize: 19,
             tooltip: widget.filterOpen ? 'Hide filters' : 'Filter & sort',
-            icon: Icon(widget.filterOpen ? Symbols.close : Symbols.filter_alt, color: ink),
+            icon: Icon(
+              widget.filterOpen ? Symbols.close : Symbols.filter_list,
+              color: ink,
+            ),
             onPressed: () {
               hapticTap();
               widget.onToggleFilter!();
@@ -419,7 +498,63 @@ class _IndexHeadingState extends State<_IndexHeading> {
           ),
           const SizedBox(width: 2),
         ],
+        if (widget.onOpenSummary != null) ...[
+          IconButton(
+            constraints: BoxConstraints.tightFor(width: btnSize, height: btnSize),
+            padding: EdgeInsets.zero,
+            iconSize: widget.compact ? 18 : 19,
+            tooltip: 'Summary',
+            icon: const Icon(Symbols.article, color: ink),
+            onPressed: () {
+              hapticTap();
+              widget.onOpenSummary!();
+            },
+          ),
+          const SizedBox(width: 2),
+        ],
         Flexible(child: headingButton),
+        if (widget.onCycleFilter != null) ...[
+          const SizedBox(width: 2),
+          IconButton(
+            constraints: BoxConstraints.tightFor(width: btnSize, height: btnSize),
+            padding: EdgeInsets.zero,
+            iconSize: widget.compact ? 18 : 19,
+            tooltip: 'Cycle filter',
+            icon: const Icon(Symbols.lens_blur, color: ink),
+            onPressed: () {
+              hapticTap();
+              widget.onCycleFilter!();
+            },
+          ),
+        ],
+        if (widget.onResetFilter != null) ...[
+          const SizedBox(width: 2),
+          IconButton(
+            constraints: BoxConstraints.tightFor(width: btnSize, height: btnSize),
+            padding: EdgeInsets.zero,
+            iconSize: widget.compact ? 18 : 19,
+            tooltip: 'Reset filters & sort',
+            icon: const Icon(Symbols.refresh, color: ink),
+            onPressed: () {
+              hapticTap();
+              widget.onResetFilter!();
+            },
+          ),
+        ],
+        if (widget.onToggleLabels != null) ...[
+          const SizedBox(width: 2),
+          IconButton(
+            constraints: BoxConstraints.tightFor(width: btnSize, height: btnSize),
+            padding: EdgeInsets.zero,
+            iconSize: widget.compact ? 18 : 19,
+            tooltip: widget.showLabels ? 'Hide bird labels' : 'Show bird labels',
+            icon: Icon(Symbols.label, fill: widget.showLabels ? 1.0 : 0.0, color: ink),
+            onPressed: () {
+              hapticTap();
+              widget.onToggleLabels!();
+            },
+          ),
+        ],
         if (filterBtn != null) ...[
           const SizedBox(width: 2),
           if (widget.filterTapGroupId != null)
@@ -462,6 +597,7 @@ class _LineState extends State<_Line> {
   @override
   Widget build(BuildContext context) {
     final e = widget.entry, size = widget.fontSize;
+    final valText = e.valueLabel ?? thousands(e.count);
     final name = TextStyle(
       fontFamily: serif,
       fontSize: size,
@@ -479,7 +615,7 @@ class _LineState extends State<_Line> {
         onExit: (_) => setState(() => _over = false),
         child: Semantics(
           button: true,
-          label: '${e.common}, ${thousands(e.count)}${e.noPlate ? ', no plate' : ''}',
+          label: '${e.common}, $valText${e.noPlate ? ', no plate' : ''}',
           excludeSemantics: true,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
@@ -491,10 +627,9 @@ class _LineState extends State<_Line> {
                 textBaseline: TextBaseline.alphabetic,
                 children: [
                   // the name takes what it needs, wrapping only when it must:
-                  // room is kept for a short leader and a count of up to four
-                  // figures
+                  // room is kept for a short leader and a count / metric
                   ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: math.max(40, widget.width - 56)),
+                    constraints: BoxConstraints(maxWidth: math.max(40, widget.width - (valText.length > 5 ? 74 : 56))),
                     child: Text.rich(
                       TextSpan(text: e.common, children: [
                         if (e.noPlate)
@@ -519,7 +654,7 @@ class _LineState extends State<_Line> {
                     ),
                   ),
                   const SizedBox(width: 6.4),
-                  Text(thousands(e.count),
+                  Text(valText,
                       style: TextStyle(
                           fontFamily: serif,
                           fontSize: size,

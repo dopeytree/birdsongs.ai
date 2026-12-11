@@ -1,25 +1,33 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart' show Float32List, compute;
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:plate_share/plate_share.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../config/release_flags.dart';
 import '../engine/geo_advisor.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../store/codex_curation.dart';
 import '../store/detection_store.dart';
+import '../store/media.dart' show spectrogramBmp;
 import '../ui/paper_surface.dart' show PaperSurface, hapticTap;
 import 'bird_records.dart' show RangeSeason;
 import 'bird_tags.dart';
 import 'collage_view.dart' show PlateImage, calls;
+import 'conservation_status.dart';
 import 'index_view.dart' show thousands;
 import 'plate_library.dart';
 import 'range_map_preview.dart';
 import 'reference_audio.dart';
+import 'sonograph_grid.dart';
 import 'species_traits.dart';
+import 'station_filter.dart';
 
 const _months = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -63,6 +71,12 @@ class BirdFacts {
     return BirdFacts._(sci, common, mine, mine.take(4).toList(), days);
   }
 
+  BirdFacts withoutDeleted(Set<String> deletedUuids) {
+    if (deletedUuids.isEmpty) return this;
+    final kept = [for (final d in heard) if (!deletedUuids.contains(d.uuid)) d];
+    return BirdFacts._(sci, common, kept, kept.take(4).toList(), daysKnown);
+  }
+
   final String sci;
   final String common;
 
@@ -99,6 +113,10 @@ class BirdFacts {
     return h;
   }
 
+  int get activeMinutes => activeMinutesForDetections(heard);
+  int get hoursHeard => distinctClockHoursOf(hours);
+  int get visits => countBouts(heard.map((d) => d.at));
+
   /// Calls each day for the thirty days to [today], oldest first.
   List<({DateTime day, int count})> trend({DateTime? today}) {
     final end = today ?? DateTime.now();
@@ -115,8 +133,10 @@ class BirdFacts {
   /// The card's particulars, in the page's order and words.
   List<(String, String)> get rows => [
         ('Heard', calls(count)),
+        if (activeMinutes > 0) ('Active minutes', activeMinutes == 1 ? '1 min' : '$activeMinutes min'),
+        if (hoursHeard > 1) ('Hours heard', '$hoursHeard of 24 h'),
+        if (visits > 1 && visits < count) ('Visits', '$visits'),
         if (first != null) ('First heard', whenHeard(first!)),
-        if (last != null) ('Last heard', whenHeard(last!)),
         if (maxConfidence > 0) ('Surest identification', inHundred(maxConfidence)),
         if (avgConfidence > 0) ('Usual confidence', inHundred(avgConfidence)),
         if (daysKnown > 0)
@@ -137,6 +157,10 @@ class CardRecording {
     this.clip,
     this.spectrogramFile,
     this.spectrogramUrl,
+    this.detection,
+    this.source = 'auto',
+    this.evidence,
+    this.note,
   });
 
   final String key;
@@ -148,6 +172,10 @@ class CardRecording {
   final (double, double)? clip;
   final File? spectrogramFile;
   final String? spectrogramUrl;
+  final Detection? detection;
+  final String source;
+  final String? evidence;
+  final String? note;
 
   bool get playable => file != null || url != null;
 }
@@ -195,11 +223,15 @@ class LocalCard implements CardSource {
   Future<List<CardRecording>> recordings() async => [
         for (final d in facts.latest)
           CardRecording(
-            key: '${d.id}',
+            key: d.uuid,
             at: d.at,
             confidence: d.confidence,
             file: d.hasClip ? clipOf(d) : null,
             spectrogramFile: d.hasClip ? spectrogramOf(d) : null,
+            detection: d,
+            source: d.source,
+            evidence: d.evidence,
+            note: d.note,
           )
       ];
 }
@@ -225,11 +257,19 @@ class BirdCard extends StatefulWidget {
     this.curation,
     this.referenceAudio,
     this.heardByMe = false,
+    this.isStarred = false,
+    this.onToggleStar,
     this.onSelectTag,
     this.onOpenNearby,
     this.onOpenFullMap,
     this.stationPlace,
     this.stationName,
+    this.onDeleteDetection,
+    this.onDeleteSpeciesFromSession,
+    this.onReviewDetection,
+    this.onIgnoreSpecies,
+    this.isRecording,
+    this.onOpenDetectionSonograph,
   });
 
   final PlateLibrary lib;
@@ -242,11 +282,19 @@ class BirdCard extends StatefulWidget {
   final CodexCurationStore? curation;
   final ReferenceAudio? referenceAudio;
   final bool heardByMe;
+  final bool isStarred;
+  final VoidCallback? onToggleStar;
   final ValueChanged<BirdTag>? onSelectTag;
   final VoidCallback? onOpenNearby;
   final ValueChanged<RangeSeason>? onOpenFullMap;
   final (double, double)? stationPlace;
   final String? stationName;
+  final Future<void> Function(Detection d)? onDeleteDetection;
+  final Future<bool> Function()? onDeleteSpeciesFromSession;
+  final Future<void> Function(Detection d, String status)? onReviewDetection;
+  final VoidCallback? onIgnoreSpecies;
+  final bool Function()? isRecording;
+  final void Function(CardRecording rec, SonographPalette palette)? onOpenDetectionSonograph;
 
   /// Open the card over [context]. `useSafeArea: false` ensures mobile
   /// [Dialog.fullscreen] runs truly edge-to-edge on iPhone without dark bars.
@@ -267,12 +315,22 @@ class _BirdCardState extends State<BirdCard> {
       widget.lib.candidates(widget.source.sci, widget.source.common);
   late final Future<({String text, String url})?> _blurb = widget.lib.blurb(widget.source.sci);
   late final Future<List<(String, String)>> _more = widget.source.moreRows();
-  late final Future<({List<int> hours, String label})?> _hours = widget.source.hours();
-  late final Future<List<({DateTime day, int count})>?> _trend = widget.source.trend();
-  late final Future<List<CardRecording>> _recs = widget.source.recordings();
+  late Future<({List<int> hours, String label})?> _hours = widget.source.hours();
+  late Future<List<({DateTime day, int count})>?> _trend = widget.source.trend();
+  late Future<List<CardRecording>> _recs = widget.source.recordings();
   Future<List<ReferenceClip>>? _refClips;
+  Future<File?>? _refSonogram;
   StreamSubscription<Duration>? _at;
   double? _stopAt;
+  late bool _starred = widget.isStarred;
+  bool _showLatest = true;
+  bool _showRefCalls = false;
+  bool _showFacts = true;
+  bool _showOtherPlates = false;
+  SonographPalette _sonographPalette = SonographPalette.dark;
+  CardRecording? _previewDetection;
+  final Map<String, File> _generatedDetSonograms = {};
+  final Set<String> _generatingDetSonograms = {};
   String? _choosing;
   bool _rejecting = false;
 
@@ -280,6 +338,15 @@ class _BirdCardState extends State<BirdCard> {
   final AudioPlayer _player = AudioPlayer();
   StreamSubscription<void>? _done;
   String? _playing;
+  final Set<String> _deletedKeys = {};
+
+  @override
+  void didUpdateWidget(covariant BirdCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isStarred != widget.isStarred) {
+      _starred = widget.isStarred;
+    }
+  }
 
   @override
   void initState() {
@@ -315,12 +382,53 @@ class _BirdCardState extends State<BirdCard> {
     });
   }
 
+  void _deleteTempFile(File? f) {
+    if (f == null) return;
+    unawaited(f.delete().then((_) {}, onError: (_) {}));
+  }
+
+  bool _canPlayAudio() {
+    if (widget.isRecording?.call() == true) {
+      _notifyPlaybackBlocked();
+      return false;
+    }
+    return true;
+  }
+
+  CardSource get _activeSource {
+    final s = widget.source;
+    if (s is LocalCard && _deletedKeys.isNotEmpty) {
+      return LocalCard(
+        s.facts.withoutDeleted(_deletedKeys),
+        clipOf: s.clipOf,
+        spectrogramOf: s.spectrogramOf,
+      );
+    }
+    return s;
+  }
+
   @override
   void dispose() {
     _done?.cancel();
     _at?.cancel();
     _player.dispose();
+    for (final f in _generatedDetSonograms.values) {
+      _deleteTempFile(f);
+    }
+    _generatedDetSonograms.clear();
     super.dispose();
+  }
+
+  void _notifyPlaybackBlocked() {
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      const SnackBar(
+        content: Text('Bird call playback is blocked until recording ends.'),
+        duration: Duration(seconds: 2),
+      ),
+    );
   }
 
   Future<void> _play(CardRecording r) async {
@@ -329,6 +437,11 @@ class _BirdCardState extends State<BirdCard> {
     if (!mounted) return;
     setState(() => _playing = null);
     if (was == r.key) return; // that was Stop
+    if (widget.isRecording?.call() == true) {
+      _notifyPlaybackBlocked();
+      return;
+    }
+    unawaited(_showPreviewDetection(r));
     final clip = r.clip;
     _stopAt = clip?.$2;
     try {
@@ -351,6 +464,7 @@ class _BirdCardState extends State<BirdCard> {
     final svc = widget.referenceAudio;
     if (svc == null) return;
     _refClips = svc.clipsFor(widget.source.sci, limit: 2, curation: widget.curation);
+    _refSonogram = svc.primarySonogramFor(widget.source.sci, curation: widget.curation);
   }
 
   Future<void> _playRef(ReferenceClip clip) async {
@@ -360,10 +474,14 @@ class _BirdCardState extends State<BirdCard> {
     if (!mounted) return;
     setState(() => _playing = null);
     if (was == key) return;
+    if (widget.isRecording?.call() == true) {
+      _notifyPlaybackBlocked();
+      return;
+    }
     _stopAt = null;
     try {
       final cached = await widget.referenceAudio?.cachedFileFor(clip);
-      if (!mounted) return;
+      if (!mounted || !_canPlayAudio()) return;
       if (cached != null) {
         await _player.play(DeviceFileSource(cached.path));
       } else {
@@ -371,6 +489,77 @@ class _BirdCardState extends State<BirdCard> {
       }
       if (mounted) setState(() => _playing = key);
     } catch (_) {}
+  }
+
+  Future<void> _confirmIgnoreSpecies() async {
+    final onIgnore = widget.onIgnoreSpecies;
+    if (onIgnore == null) return;
+    hapticTap();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: paper,
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: rule),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        title: Text('Ignore ${widget.source.common}?', style: const TextStyle(fontFamily: serif, color: ink)),
+        content: Text(
+          'Hides this species from plates, index, and future detections. You can undo this in Settings → Listening.',
+          style: TextStyle(fontFamily: serif, color: ink.withValues(alpha: 0.85)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: sepia)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Ignore', style: TextStyle(fontFamily: serif, color: madder)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    onIgnore();
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _confirmDeleteSpeciesFromSession() async {
+    final onDelete = widget.onDeleteSpeciesFromSession;
+    if (onDelete == null) return;
+    hapticTap();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: paper,
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: rule),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        title: Text(
+          'Remove ${widget.source.common} from this session?',
+          style: const TextStyle(fontFamily: serif, color: ink),
+        ),
+        content: Text(
+          'Permanently deletes all detections of this species from this session only.',
+          style: TextStyle(fontFamily: serif, color: ink.withValues(alpha: 0.85)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: sepia)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete', style: TextStyle(fontFamily: serif, color: madder)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final removed = await onDelete();
+    if (mounted && removed) Navigator.of(context).pop();
   }
 
   Future<void> _verifyCurrentImage() async {
@@ -456,6 +645,14 @@ class _BirdCardState extends State<BirdCard> {
 
   void _open(String url) => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
 
+  Future<void> _openInAppBrowser(Uri uri) async {
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
+      if (ok) return;
+    } catch (_) {}
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
@@ -469,10 +666,10 @@ class _BirdCardState extends State<BirdCard> {
       children: [
         SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
-            narrow ? 20 : 28.8,
-            narrow ? topPad + 44 : 28.8,
-            narrow ? 20 : 28.8,
-            narrow ? bottomPad + 24 : 28.8,
+            narrow ? 20 : 48.0,
+            narrow ? topPad + 44 : 56.0,
+            narrow ? 20 : 48.0,
+            narrow ? bottomPad + 24 : 40.0,
           ),
           child: DefaultTextStyle(
             style: text,
@@ -489,44 +686,77 @@ class _BirdCardState extends State<BirdCard> {
                       _creditFooter(),
                     ],
                   )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                : Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1080),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(
-                            flex: 105,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _artSection(text, screen, false),
-                                _recordingsSection(text),
-                                _referenceAudioSection(text),
-                              ],
-                            ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 105,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    _artSection(text, screen, false),
+                                    _recordingsSection(text),
+                                    _referenceAudioSection(text),
+                                    const SizedBox(height: 14),
+                                    _rangeMapSection(),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 36),
+                              Expanded(
+                                flex: 100,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _nameAndBlurb(text, padRightForClose: false),
+                                    _detailsAndCharts(text, includeMap: false),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 32),
-                          Expanded(
-                            flex: 100,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _nameAndBlurb(text, padRightForClose: true),
-                                _detailsAndCharts(text),
-                              ],
-                            ),
-                          ),
+                          _creditFooter(),
                         ],
                       ),
-                      _creditFooter(),
-                    ],
+                    ),
                   ),
           ),
         ),
+        if (widget.onIgnoreSpecies != null || widget.onDeleteSpeciesFromSession != null)
+          Positioned(
+            top: narrow ? topPad : 14,
+            left: narrow ? 6 : 16,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.onDeleteSpeciesFromSession != null)
+                  IconButton(
+                    tooltip: 'Remove ${widget.source.common} from this session',
+                    icon: const Icon(Symbols.delete, weight: 400),
+                    iconSize: 19,
+                    color: ink,
+                    onPressed: () => unawaited(_confirmDeleteSpeciesFromSession()),
+                  ),
+                if (widget.onIgnoreSpecies != null)
+                  IconButton(
+                    tooltip: 'Ignore ${widget.source.common}',
+                    icon: const Icon(Symbols.block, weight: 400),
+                    iconSize: 19,
+                    color: ink,
+                    onPressed: () => unawaited(_confirmIgnoreSpecies()),
+                  ),
+              ],
+            ),
+          ),
         Positioned(
-          top: narrow ? topPad : 8,
-          right: narrow ? 6 : 8,
+          top: narrow ? topPad : 14,
+          right: narrow ? 6 : 16,
           child: IconButton(
             tooltip: 'Close',
             icon: const Icon(Symbols.close),
@@ -536,33 +766,107 @@ class _BirdCardState extends State<BirdCard> {
         ),
       ],
     );
-    if (narrow) {
-      return Dialog.fullscreen(
-        backgroundColor: paper,
-        child: inner,
-      );
-    }
-    return Dialog(
-      backgroundColor: paper.withValues(alpha: 0.97),
-      surfaceTintColor: Colors.transparent,
-      elevation: 10,
-      shadowColor: const Color(0x382A241C),
-      insetPadding: EdgeInsets.symmetric(horizontal: screen.width * .03, vertical: screen.height * .04),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: rule.withValues(alpha: 0.7)),
-      ),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: math.min(960, screen.width * .94), maxHeight: screen.height * .92),
-        child: inner,
-      ),
+    return Dialog.fullscreen(
+      backgroundColor: paper,
+      child: inner,
     );
   }
 
+  Future<Size?> _readImageSize(File file) async {
+    ui.ImmutableBuffer? buf;
+    ui.ImageDescriptor? desc;
+    try {
+      buf = await ui.ImmutableBuffer.fromFilePath(file.path);
+      desc = await ui.ImageDescriptor.encoded(buf);
+      return Size(desc.width.toDouble(), desc.height.toDouble());
+    } catch (_) {
+      return null;
+    } finally {
+      desc?.dispose();
+      buf?.dispose();
+    }
+  }
+
+  Widget _buildFullImageSonograph(String common, PlateArt art) {
+    Widget bandFor(
+      File? file,
+      String? url, {
+      File? audioFile,
+      String? audioUrl,
+      (double, double)? audioClip,
+      Future<({File? file, String? url})?> Function()? loadAudio,
+    }) {
+      if (file == null && (url == null || url.isEmpty)) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: SpectrogramBand(
+            file: file,
+            url: url,
+            audioFile: audioFile,
+            audioUrl: audioUrl,
+            audioClip: audioClip,
+            loadAudio: loadAudio,
+            speciesName: common,
+            sciName: widget.source.sci,
+            art: art,
+            height: 84,
+            padding: EdgeInsets.zero,
+            darkBackground: _sonographPalette.isDark,
+            palette: _sonographPalette,
+            showPlayButton: true,
+            canPlay: _canPlayAudio,
+          ),
+        ),
+      );
+    }
+
+    Widget latestRecFallback() => FutureBuilder<List<CardRecording>>(
+          future: _recs,
+          builder: (_, recSnap) {
+            final recs = [
+              for (final r in recSnap.data ?? const <CardRecording>[])
+                if (!_deletedKeys.contains(r.key)) r,
+            ];
+            if (recs.isEmpty) return const SizedBox.shrink();
+            final newest = recs.first;
+            return bandFor(
+              newest.spectrogramFile,
+              newest.spectrogramUrl,
+              audioFile: newest.file,
+              audioUrl: newest.url,
+              audioClip: newest.clip,
+            );
+          },
+        );
+
+    if (_refSonogram != null) {
+      return FutureBuilder<File?>(
+        future: _refSonogram,
+        builder: (_, sonoSnap) {
+          final refFile = sonoSnap.data;
+          if (refFile != null) {
+            return bandFor(
+              refFile,
+              null,
+              loadAudio: widget.referenceAudio == null
+                  ? null
+                  : () => widget.referenceAudio!.primaryAudioFor(widget.source.sci, curation: widget.curation),
+            );
+          }
+          return latestRecFallback();
+        },
+      );
+    }
+    return latestRecFallback();
+  }
+
   void _openFullImage(PlateArt art) {
-    final screen = MediaQuery.sizeOf(context);
     final pad = MediaQuery.paddingOf(context);
     final topPad = pad.top > 24 ? math.max(16.0, pad.top - 16.0) : math.max(8.0, pad.top);
+    final common = widget.curation?.commonName(widget.source.sci, widget.source.common) ?? widget.source.common;
+    final sizeFuture = _readImageSize(art.file);
     showDialog<void>(
       context: context,
       useSafeArea: false,
@@ -572,42 +876,65 @@ class _BirdCardState extends State<BirdCard> {
         child: Stack(
           children: [
             Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.of(c).pop(),
-                child: InteractiveViewer(
-                  minScale: 1,
-                  maxScale: 4,
-                  child: Center(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(20, topPad + 44, 20, math.max(24.0, pad.bottom + 12)),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          ConstrainedBox(
-                            constraints: BoxConstraints(maxHeight: screen.height * 0.72),
-                            child: PlateImage(
-                              art: art,
-                              width: math.min(screen.width - 40, screen.height * 0.72),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            widget.source.common,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontFamily: serif, fontSize: 20, height: 1.2, color: ink),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            widget.source.sci,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 15, color: sepia),
-                          ),
-                        ],
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  math.max(16.0, pad.left + 16.0),
+                  topPad + 44,
+                  math.max(16.0, pad.right + 16.0),
+                  math.max(20.0, pad.bottom + 14.0),
+                ),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: LayoutBuilder(
+                        builder: (_, box) => FutureBuilder<Size?>(
+                          future: sizeFuture,
+                          builder: (_, sizeSnap) {
+                            final nat = sizeSnap.data;
+                            final maxW = nat != null && nat.width > 0
+                                ? math.min(box.maxWidth, nat.width * 1.3)
+                                : box.maxWidth;
+                            final maxH = nat != null && nat.height > 0
+                                ? math.min(box.maxHeight, nat.height * 1.3)
+                                : box.maxHeight;
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => Navigator.of(c).pop(),
+                              child: InteractiveViewer(
+                                minScale: 1,
+                                maxScale: 4,
+                                child: Center(
+                                  child: SizedBox(
+                                    width: maxW,
+                                    height: maxH,
+                                    child: PlateImage(art: art, width: 0),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 12),
+                    Text(
+                      common,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontFamily: serif, fontSize: 22, height: 1.2, color: ink),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      widget.source.sci,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontFamily: serif,
+                        fontStyle: FontStyle.italic,
+                        fontSize: 15.5,
+                        color: sepia,
+                      ),
+                    ),
+                    _buildFullImageSonograph(common, art),
+                  ],
                 ),
               ),
             ),
@@ -652,7 +979,7 @@ class _BirdCardState extends State<BirdCard> {
               ),
             ),
           ),
-        if (cur != null) ...[
+        if (kDevTools && cur != null) ...[
           const SizedBox(height: 10),
           Wrap(
             spacing: 6,
@@ -736,92 +1063,146 @@ class _BirdCardState extends State<BirdCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SizedBox(height: 14),
-            _small('Reference calls', text),
-            const DecoratedBox(decoration: BoxDecoration(border: Border(top: BorderSide(color: rule)))),
-            for (final clip in clips)
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: rule))),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: size * 2.6,
-                      child: _Link(
-                        _playing == 'ref:${clip.url}' ? 'Stop' : 'Play',
+            _collapsibleHeader(
+              'Reference calls',
+              text,
+              open: _showRefCalls,
+              badge: '${clips.length}',
+              onToggle: () => setState(() => _showRefCalls = !_showRefCalls),
+            ),
+            if (_showRefCalls) ...[
+              if (_refSonogram != null)
+                FutureBuilder<List<CardRecording>>(
+                  future: _recs,
+                  builder: (context, recSnap) {
+                    final hasVisibleRecs = (recSnap.data ?? const <CardRecording>[])
+                        .any((r) => !_deletedKeys.contains(r.key));
+                    if (hasVisibleRecs) return const SizedBox.shrink();
+                    return FutureBuilder<File?>(
+                      future: _refSonogram,
+                      builder: (context, sonoSnap) {
+                        final refFile = sonoSnap.data;
+                        if (refFile == null) return const SizedBox.shrink();
+                        return SpectrogramBand(
+                          file: refFile,
+                          loadAudio: widget.referenceAudio == null
+                              ? null
+                              : () => widget.referenceAudio!
+                                  .primaryAudioFor(widget.source.sci, curation: widget.curation),
+                          speciesName:
+                              widget.curation?.commonName(widget.source.sci, widget.source.common) ?? widget.source.common,
+                          sciName: widget.source.sci,
+                          art: _art,
+                          height: 112,
+                          darkBackground: _sonographPalette.isDark,
+                          palette: _sonographPalette,
+                          showPlayButton: true,
+                          canPlay: _canPlayAudio,
+                          onToggleInvert: () => setState(() => _sonographPalette = _sonographPalette.next),
+                        );
+                      },
+                    );
+                  },
+                ),
+              const DecoratedBox(decoration: BoxDecoration(border: Border(top: BorderSide(color: rule)))),
+              for (final clip in clips)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: rule))),
+                  child: Row(
+                    children: [
+                      Semantics(
+                        label: '${_playing == 'ref:${clip.url}' ? 'Stop' : 'Play'} reference call ${clip.label}',
+                        button: true,
+                        excludeSemantics: true,
                         onTap: () => _playRef(clip),
-                        size: size,
-                        color: madder,
-                      ),
-                    ),
-                    SizedBox(width: size * .6),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${clip.label} · ${clip.source}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: size, color: ink),
+                        child: Tooltip(
+                          message: _playing == 'ref:${clip.url}' ? 'Stop' : 'Play',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _playRef(clip),
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: Icon(
+                                _playing == 'ref:${clip.url}' ? Symbols.stop : Symbols.play_arrow,
+                                fill: 1.0,
+                                size: 20,
+                                color: ink,
+                              ),
+                            ),
                           ),
-                          if (clip.recordist.isNotEmpty || clip.location.isNotEmpty)
+                        ),
+                      ),
+                      SizedBox(width: size * .5),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              [if (clip.recordist.isNotEmpty) clip.recordist, if (clip.location.isNotEmpty) clip.location]
-                                  .join(' — '),
+                              '${clip.label} · ${clip.source}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: size * .84, fontStyle: FontStyle.italic, color: sepia),
+                              style: TextStyle(fontSize: size, color: ink),
                             ),
-                        ],
-                      ),
-                    ),
-                    if (clip.pageUrl != null)
-                      IconButton(
-                        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                        padding: EdgeInsets.zero,
-                        iconSize: 15,
-                        tooltip: 'Open on ${clip.source}',
-                        icon: const Icon(Symbols.open_in_new, color: sepia),
-                        onPressed: () => _open(clip.pageUrl!),
-                      ),
-                    if (cur != null) ...[
-                      IconButton(
-                        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                        padding: EdgeInsets.zero,
-                        iconSize: 15,
-                        tooltip: 'Mark recording correct',
-                        icon: Icon(
-                          Symbols.thumb_up,
-                          fill: cur.audioVerdict(widget.source.sci, clip.url) == CurationVerdict.correct ? 1.0 : 0.0,
-                          color: cur.audioVerdict(widget.source.sci, clip.url) == CurationVerdict.correct ? madder : ink,
+                            if (clip.recordist.isNotEmpty || clip.location.isNotEmpty)
+                              Text(
+                                [if (clip.recordist.isNotEmpty) clip.recordist, if (clip.location.isNotEmpty) clip.location]
+                                    .join(' — '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: size * .84, fontStyle: FontStyle.italic, color: sepia),
+                              ),
+                          ],
                         ),
-                        onPressed: () {
-                          hapticTap();
-                          final isOn = cur.audioVerdict(widget.source.sci, clip.url) == CurationVerdict.correct;
-                          cur.setAudioVerdict(widget.source.sci, clip.url, isOn ? null : CurationVerdict.correct);
-                          setState(() {});
-                        },
                       ),
-                      IconButton(
-                        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-                        padding: EdgeInsets.zero,
-                        iconSize: 15,
-                        tooltip: 'Wrong recording (hide & replace)',
-                        icon: const Icon(Symbols.thumb_down, color: sepia),
-                        onPressed: () {
-                          hapticTap();
-                          if (_playing == 'ref:${clip.url}') _player.stop();
-                          cur.setAudioVerdict(widget.source.sci, clip.url, CurationVerdict.wrong);
-                          setState(() {
-                            if (_playing == 'ref:${clip.url}') _playing = null;
-                            _reloadRefClips();
-                          });
-                        },
-                      ),
+                      if (clip.pageUrl != null)
+                        IconButton(
+                          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                          padding: EdgeInsets.zero,
+                          iconSize: 15,
+                          tooltip: 'Open on ${clip.source}',
+                          icon: const Icon(Symbols.open_in_new, color: sepia),
+                          onPressed: () => _open(clip.pageUrl!),
+                        ),
+                      if (kDevTools && cur != null) ...[
+                        IconButton(
+                          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                          padding: EdgeInsets.zero,
+                          iconSize: 15,
+                          tooltip: 'Mark recording correct',
+                          icon: Icon(
+                            Symbols.thumb_up,
+                            fill: cur.audioVerdict(widget.source.sci, clip.url) == CurationVerdict.correct ? 1.0 : 0.0,
+                            color: cur.audioVerdict(widget.source.sci, clip.url) == CurationVerdict.correct ? madder : ink,
+                          ),
+                          onPressed: () {
+                            hapticTap();
+                            final isOn = cur.audioVerdict(widget.source.sci, clip.url) == CurationVerdict.correct;
+                            cur.setAudioVerdict(widget.source.sci, clip.url, isOn ? null : CurationVerdict.correct);
+                            setState(() {});
+                          },
+                        ),
+                        IconButton(
+                          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                          padding: EdgeInsets.zero,
+                          iconSize: 15,
+                          tooltip: 'Wrong recording (hide & replace)',
+                          icon: const Icon(Symbols.thumb_down, color: sepia),
+                          onPressed: () {
+                            hapticTap();
+                            if (_playing == 'ref:${clip.url}') _player.stop();
+                            cur.setAudioVerdict(widget.source.sci, clip.url, CurationVerdict.wrong);
+                            setState(() {
+                              if (_playing == 'ref:${clip.url}') _playing = null;
+                              _reloadRefClips();
+                            });
+                          },
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
+            ],
             const SizedBox(height: 12),
           ],
         );
@@ -857,57 +1238,474 @@ class _BirdCardState extends State<BirdCard> {
     );
   }
 
+  Future<void> _deleteRecording(CardRecording r, List<CardRecording> visibleRecs) async {
+    final det = r.detection;
+    final onDelete = widget.onDeleteDetection;
+    if (det == null || onDelete == null) return;
+    hapticTap();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: paper,
+        shape: RoundedRectangleBorder(
+          side: const BorderSide(color: rule),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        title: const Text('Delete detection?', style: TextStyle(fontFamily: serif, color: ink)),
+        content: Text(
+          'Remove this ${r.source == 'manual' ? 'sighting' : 'detection'} from ${dayLabel(r.at)} at ${_two(r.at.hour)}:${_two(r.at.minute)}?',
+          style: TextStyle(fontFamily: serif, color: ink.withValues(alpha: 0.85)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: sepia)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete', style: TextStyle(fontFamily: serif, color: madder)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    if (_playing == r.key) {
+      await _player.stop();
+      if (!mounted) return;
+      setState(() => _playing = null);
+    }
+    try {
+      await onDelete(det);
+    } catch (e) {
+      debugPrint('delete detection: $e');
+      if (mounted) {
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        messenger?.hideCurrentSnackBar();
+        messenger?.showSnackBar(
+          const SnackBar(
+            content: Text('Could not delete recording.'),
+            duration: Duration(seconds: 2),
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted) return;
+    final generated = _generatedDetSonograms.remove(r.key);
+    _deleteTempFile(generated);
+    setState(() {
+      _deletedKeys.add(r.key);
+      if (_previewDetection?.key == r.key) {
+        _previewDetection = null;
+      }
+      final src = _activeSource;
+      _recs = src.recordings();
+      _hours = src.hours();
+      _trend = src.trend();
+    });
+    final src = _activeSource;
+    final isEmptyNow = src is LocalCard
+        ? src.facts.heard.isEmpty
+        : visibleRecs.every((x) => _deletedKeys.contains(x.key));
+    if (isEmptyNow) {
+      unawaited(Navigator.of(context).maybePop());
+    }
+  }
+
+  Future<void> _toggleReview(Detection det, String targetStatus) async {
+    final onReview = widget.onReviewDetection;
+    if (onReview == null) return;
+    hapticTap();
+    final next = det.reviewStatus == targetStatus ? 'unreviewed' : targetStatus;
+    await onReview(det, next);
+    if (mounted) setState(() {});
+  }
+
+  static List<int> _renderDetBmp(Float32List samples) => spectrogramBmp(samples, 48000);
+
+  Future<void> _showPreviewDetection(CardRecording d) async {
+    if (!mounted) return;
+    if (_previewDetection?.key != d.key) {
+      setState(() => _previewDetection = d);
+    }
+    final specExists = d.spectrogramFile != null && d.spectrogramFile!.existsSync();
+    final hasFileOrUrl = specExists || (d.spectrogramUrl != null && d.spectrogramUrl!.isNotEmpty);
+    if (hasFileOrUrl || _generatedDetSonograms.containsKey(d.key) || _generatingDetSonograms.contains(d.key)) {
+      return;
+    }
+    final audioFile = d.file;
+    if (audioFile == null || !audioFile.existsSync() || !PlateShare.supported) return;
+    setState(() => _generatingDetSonograms.add(d.key));
+    try {
+      final pcm = await PlateShare.decodePcm(audioFile.path, sampleRate: 48000);
+      if (!mounted || pcm == null || pcm.lengthInBytes < 4096) return;
+      final samples = ReferenceAudio.extractPeakWindowFromPcm16(pcm);
+      if (samples.isEmpty) return;
+      final bmp = await compute(_renderDetBmp, samples);
+      if (!mounted || bmp.isEmpty) return;
+      final name = d.key.hashCode.toUnsigned(32).toRadixString(16);
+      final out = File('${Directory.systemTemp.path}/birdcard_det_$name.bmp');
+      await out.writeAsBytes(bmp, flush: true);
+      if (mounted && !_deletedKeys.contains(d.key)) {
+        setState(() => _generatedDetSonograms[d.key] = out);
+      } else {
+        _deleteTempFile(out);
+      }
+    } catch (_) {} finally {
+      _generatingDetSonograms.remove(d.key);
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _togglePreviewDetection(CardRecording d) async {
+    hapticTap();
+    if (_previewDetection?.key == d.key) {
+      setState(() => _previewDetection = null);
+      return;
+    }
+    await _showPreviewDetection(d);
+  }
+
+  void _openRealDetectionSonograph(CardRecording d, String commonName) {
+    hapticTap();
+    final specFile = (d.spectrogramFile != null && d.spectrogramFile!.existsSync())
+        ? d.spectrogramFile
+        : _generatedDetSonograms[d.key];
+    if (widget.onOpenDetectionSonograph != null) {
+      final resolved = specFile != null && specFile != d.spectrogramFile
+          ? CardRecording(
+              key: d.key,
+              at: d.at,
+              confidence: d.confidence,
+              weather: d.weather,
+              file: d.file,
+              url: d.url,
+              clip: d.clip,
+              spectrogramFile: specFile,
+              spectrogramUrl: d.spectrogramUrl,
+              detection: d.detection,
+              source: d.source,
+              evidence: d.evidence,
+              note: d.note,
+            )
+          : d;
+      widget.onOpenDetectionSonograph!(resolved, _sonographPalette);
+      return;
+    }
+    unawaited(showFullScreenSpectrogram(
+      context,
+      file: specFile,
+      url: d.spectrogramUrl,
+      audioFile: d.file,
+      audioUrl: d.url,
+      audioClip: d.clip,
+      speciesName: commonName,
+      sciName: widget.source.sci,
+      art: _art,
+      darkBackground: _sonographPalette.isDark,
+      palette: _sonographPalette,
+      canPlay: _canPlayAudio,
+    ));
+  }
+
   /// The latest recordings and spectrogram.
   Widget _recordingsSection(TextStyle text) => FutureBuilder<List<CardRecording>>(
         future: _recs,
         builder: (context, snap) {
-          final recs = snap.data ?? const <CardRecording>[];
+          final allRecs = snap.data ?? const <CardRecording>[];
+          final recs = [for (final r in allRecs) if (!_deletedKeys.contains(r.key)) r];
           if (recs.isEmpty) return const SizedBox();
           final newest = recs.first;
+          final commonName =
+              widget.curation?.commonName(widget.source.sci, widget.source.common) ?? widget.source.common;
+          final preview = _previewDetection;
+          final previewFile = preview == null
+              ? null
+              : ((preview.spectrogramFile != null && preview.spectrogramFile!.existsSync())
+                  ? preview.spectrogramFile
+                  : _generatedDetSonograms[preview.key]);
+          final previewGenerating = preview != null &&
+              previewFile == null &&
+              (preview.spectrogramUrl == null || preview.spectrogramUrl!.isEmpty) &&
+              _generatingDetSonograms.contains(preview.key);
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 19.2),
-              _small('Latest recordings', text),
-              if (newest.spectrogramFile != null || newest.spectrogramUrl != null)
-                _Spectrogram(file: newest.spectrogramFile, url: newest.spectrogramUrl),
-              const DecoratedBox(decoration: BoxDecoration(border: Border(top: BorderSide(color: rule)))),
-              for (final r in recs) _recording(r, text),
+              _collapsibleHeader(
+                'Latest',
+                text,
+                open: _showLatest,
+                badge: '${recs.length}',
+                onToggle: () => setState(() => _showLatest = !_showLatest),
+              ),
+              if (_showLatest) ...[
+                if (preview != null)
+                  if (previewGenerating)
+                    Container(
+                      height: 112,
+                      margin: const EdgeInsets.only(bottom: 4.8),
+                      decoration: BoxDecoration(
+                        color: _sonographPalette.background,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      alignment: Alignment.center,
+                      child: SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 1.8, color: _sonographPalette.accentColor),
+                      ),
+                    )
+                  else
+                    SpectrogramBand(
+                      file: previewFile,
+                      url: preview.spectrogramUrl,
+                      audioFile: preview.file,
+                      audioUrl: preview.url,
+                      audioClip: preview.clip,
+                      speciesName: commonName,
+                      sciName: widget.source.sci,
+                      art: _art,
+                      height: 112,
+                      darkBackground: _sonographPalette.isDark,
+                      palette: _sonographPalette,
+                      showPlayButton: true,
+                      onToggleInvert: () => setState(() => _sonographPalette = _sonographPalette.next),
+                      onTap: () => _openRealDetectionSonograph(preview, commonName),
+                    )
+                else if (_refSonogram != null)
+                  FutureBuilder<File?>(
+                    future: _refSonogram,
+                    builder: (context, sonoSnap) {
+                      final refFile = sonoSnap.data;
+                      if (refFile != null) {
+                        return SpectrogramBand(
+                          file: refFile,
+                          loadAudio: widget.referenceAudio == null
+                              ? null
+                              : () => widget.referenceAudio!
+                                  .primaryAudioFor(widget.source.sci, curation: widget.curation),
+                          speciesName: commonName,
+                          sciName: widget.source.sci,
+                          art: _art,
+                          height: 112,
+                          darkBackground: _sonographPalette.isDark,
+                          palette: _sonographPalette,
+                          showPlayButton: true,
+                          canPlay: _canPlayAudio,
+                          onToggleInvert: () => setState(() => _sonographPalette = _sonographPalette.next),
+                        );
+                      }
+                      if (newest.spectrogramFile != null || newest.spectrogramUrl != null) {
+                        return SpectrogramBand(
+                          file: newest.spectrogramFile,
+                          url: newest.spectrogramUrl,
+                          audioFile: newest.file,
+                          audioUrl: newest.url,
+                          audioClip: newest.clip,
+                          speciesName: commonName,
+                          sciName: widget.source.sci,
+                          art: _art,
+                          height: 112,
+                          darkBackground: _sonographPalette.isDark,
+                          palette: _sonographPalette,
+                          showPlayButton: true,
+                          canPlay: _canPlayAudio,
+                          onToggleInvert: () => setState(() => _sonographPalette = _sonographPalette.next),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  )
+                else if (newest.spectrogramFile != null || newest.spectrogramUrl != null)
+                  SpectrogramBand(
+                    file: newest.spectrogramFile,
+                    url: newest.spectrogramUrl,
+                    audioFile: newest.file,
+                    audioUrl: newest.url,
+                    audioClip: newest.clip,
+                    speciesName: commonName,
+                    sciName: widget.source.sci,
+                    art: _art,
+                    height: 112,
+                    darkBackground: _sonographPalette.isDark,
+                    palette: _sonographPalette,
+                    showPlayButton: true,
+                    onToggleInvert: () => setState(() => _sonographPalette = _sonographPalette.next),
+                  ),
+                const DecoratedBox(decoration: BoxDecoration(border: Border(top: BorderSide(color: rule)))),
+                for (final r in recs) _recording(r, text, recs),
+              ],
               const SizedBox(height: 17.6),
             ],
           );
         },
       );
 
-  Widget _recording(CardRecording d, TextStyle text) {
+  static String _evidenceLabel(String? evidence) => switch (evidence) {
+        'heard' => 'Heard',
+        'seen' => 'Seen',
+        'heard_and_seen' => 'Heard & seen',
+        _ => 'Manual',
+      };
+
+  Widget _recording(CardRecording d, TextStyle text, List<CardRecording> visibleRecs) {
     final size = text.fontSize! * .95;
+    final canDelete = widget.onDeleteDetection != null && d.detection != null;
+    final canReview = widget.onReviewDetection != null && d.detection != null;
+    final hasSonograph =
+        d.spectrogramFile != null || (d.spectrogramUrl != null && d.spectrogramUrl!.isNotEmpty);
+    final canInspectSonograph = hasSonograph || d.playable;
+    final isPreviewing = _previewDetection?.key == d.key;
+    final det = d.detection;
+    final commonName = widget.curation?.commonName(widget.source.sci, widget.source.common) ?? widget.source.common;
+    final hasNote = d.note != null && d.note!.trim().isNotEmpty;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 4.8),
       decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: rule))),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (d.playable) ...[
-            SizedBox(
-              width: size * 2.6,
-              child: Semantics(
-                label: '${_playing == d.key ? 'Stop' : 'Play'} the recording from ${dayLabel(d.at)} at ${_two(d.at.hour)}:${_two(d.at.minute)}',
-                excludeSemantics: true,
-                child: _Link(_playing == d.key ? 'Stop' : 'Play', onTap: () => _play(d), size: size, color: madder),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (d.playable) ...[
+                Semantics(
+                  label: '${_playing == d.key ? 'Stop' : 'Play'} the recording from ${dayLabel(d.at)} at ${_two(d.at.hour)}:${_two(d.at.minute)}',
+                  button: true,
+                  excludeSemantics: true,
+                  onTap: () {
+                    hapticTap();
+                    _play(d);
+                  },
+                  child: Tooltip(
+                    message: _playing == d.key ? 'Stop' : 'Play',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () {
+                        hapticTap();
+                        _play(d);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(
+                          _playing == d.key ? Symbols.stop : Symbols.play_arrow,
+                          fill: 1.0,
+                          size: 20,
+                          color: ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(width: size * .5),
+              ],
+              Text('${dayLabel(d.at)}, ${_two(d.at.hour)}:${_two(d.at.minute)}', style: TextStyle(fontSize: size)),
+              SizedBox(width: size * .8),
+              if (d.source == 'manual')
+                Text(
+                  _evidenceLabel(d.evidence),
+                  style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: sepia),
+                )
+              else
+                Text(inHundred(d.confidence), style: TextStyle(fontSize: size)),
+              if (d.weather != null)
+                Expanded(
+                  child: Text(d.weather!,
+                      textAlign: TextAlign.right,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: sepia)),
+                )
+              else if (canInspectSonograph || canDelete || canReview)
+                const Spacer(),
+              if (canInspectSonograph) ...[
+                SizedBox(width: size * .4),
+                Tooltip(
+                  message: isPreviewing ? 'Return to default call sonograph' : 'Preview detection sonograph',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => unawaited(_togglePreviewDetection(d)),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        Symbols.visibility,
+                        fill: isPreviewing ? 1.0 : 0.0,
+                        size: 16,
+                        color: isPreviewing ? ink : sepia.withValues(alpha: 0.72),
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(width: size * .35),
+                Tooltip(
+                  message: 'Open detection in full-screen sonograph',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _openRealDetectionSonograph(d, commonName),
+                    child: const Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(Symbols.graphic_eq, size: 16, color: ink),
+                    ),
+                  ),
+                ),
+              ],
+              if (canReview && det != null) ...[
+                SizedBox(width: size * .4),
+                Tooltip(
+                  message: det.reviewStatus == 'correct' ? 'Verified (tap to clear)' : 'Verify ID',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => unawaited(_toggleReview(det, 'correct')),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        Symbols.check_circle,
+                        fill: det.reviewStatus == 'correct' ? 1.0 : 0.0,
+                        size: 16,
+                        color: det.reviewStatus == 'correct' ? ink : sepia.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ),
+                ),
+                Tooltip(
+                  message: det.reviewStatus == 'wrong' ? 'Flagged wrong (tap to clear)' : 'Mark wrong ID',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => unawaited(_toggleReview(det, 'wrong')),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        Symbols.cancel,
+                        fill: det.reviewStatus == 'wrong' ? 1.0 : 0.0,
+                        size: 16,
+                        color: det.reviewStatus == 'wrong' ? madder : sepia.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              if (canDelete) ...[
+                SizedBox(width: size * .5),
+                Tooltip(
+                  message: 'Delete detection',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => unawaited(_deleteRecording(d, visibleRecs)),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(Symbols.delete, weight: 400, size: 16, color: madder.withValues(alpha: 0.78)),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (hasNote)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                d.note!.trim(),
+                style: TextStyle(fontSize: size * .9, fontStyle: FontStyle.italic, color: sepia),
               ),
-            ),
-            SizedBox(width: size * .8),
-          ],
-          Text('${dayLabel(d.at)}, ${_two(d.at.hour)}:${_two(d.at.minute)}', style: TextStyle(fontSize: size)),
-          SizedBox(width: size * .8),
-          Text(inHundred(d.confidence), style: TextStyle(fontSize: size)),
-          if (d.weather != null)
-            Expanded(
-              child: Text(d.weather!,
-                  textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: sepia)),
             ),
         ],
       ),
@@ -930,6 +1728,7 @@ class _BirdCardState extends State<BirdCard> {
         trait: widget.traits?.of(f.sci),
         likelihoodToday: widget.geo?.likelihoodToday(f.sci),
         heardByMe: widget.heardByMe,
+        starred: _starred,
       );
       final entry = cur?.of(f.sci);
       final tagIds = {
@@ -937,7 +1736,13 @@ class _BirdCardState extends State<BirdCard> {
           if (!(entry?.removedTags.contains(t.id) ?? false)) t.id,
         ...?entry?.addedTags,
       };
-      final tags = [for (final t in allBirdTags) if (tagIds.contains(t.id)) t];
+      const contextOrder = ['nocturnal', 'likely', 'heard', 'bocc_red', 'bocc_amber', 'starred'];
+      final tags = <BirdTag>[
+        for (final t in allBirdTags)
+          if (!t.isContext && tagIds.contains(t.id)) t,
+        for (final id in contextOrder)
+          if (tagIds.contains(id) && birdTagById(id) != null) birdTagById(id)!,
+      ];
       if (tags.isEmpty) return const SizedBox.shrink();
       return Padding(
         padding: EdgeInsets.only(top: size * .45),
@@ -962,23 +1767,34 @@ class _BirdCardState extends State<BirdCard> {
                           widget.onSelectTag!(tag);
                         },
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(tag.icon, size: 14, color: tag.id == 'likely' ? madder : ink),
-                        const SizedBox(width: 5),
-                        Text(
-                          tag.label,
-                          style: const TextStyle(
-                            fontFamily: caps,
-                            fontSize: 11.5,
-                            letterSpacing: 0.4,
+                    padding: EdgeInsets.symmetric(horizontal: tag.id == 'starred' ? 8 : 9, vertical: 4),
+                    child: tag.id == 'starred'
+                        ? BirdTagIcon(
+                            tag: tag,
+                            size: 14,
                             color: ink,
+                            fill: 1.0,
+                          )
+                        : Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              BirdTagIcon(
+                                tag: tag,
+                                size: tag.isContext ? 14 : 16,
+                                color: ink,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                tag.label,
+                                style: const TextStyle(
+                                  fontFamily: caps,
+                                  fontSize: 11.5,
+                                  letterSpacing: 0.4,
+                                  color: ink,
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
               ),
@@ -996,31 +1812,74 @@ class _BirdCardState extends State<BirdCard> {
         children: [
           SizedBox(height: size * .4),
           Padding(
-            padding: EdgeInsets.only(right: padRightForClose ? 44 : 0),
+            padding: EdgeInsets.only(
+              right: padRightForClose ? (widget.onIgnoreSpecies != null ? 88 : 44) : 0,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Flexible(
-                  child: Text(displayCommon, style: TextStyle(fontSize: size * 2 * 16 / 18, height: 1.1)),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text(displayCommon, style: TextStyle(fontSize: size * 2 * 16 / 18, height: 1.1)),
+                      ),
+                      if (kDevTools && overallVerdict == CurationVerdict.correct) ...[
+                        const SizedBox(width: 8),
+                        const Tooltip(
+                          message: 'Curated & verified',
+                          child: Icon(Symbols.verified, fill: 1.0, size: 19, color: ink),
+                        ),
+                      ] else if (kDevTools && overallVerdict == CurationVerdict.wrong) ...[
+                        const SizedBox(width: 8),
+                        const Tooltip(
+                          message: 'Flagged for data review',
+                          child: Icon(Symbols.flag, fill: 1.0, size: 18, color: ink),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-                if (overallVerdict == CurationVerdict.correct) ...[
-                  const SizedBox(width: 8),
-                  const Tooltip(
-                    message: 'Curated & verified',
-                    child: Icon(Symbols.verified, fill: 1.0, size: 19, color: madder),
-                  ),
-                ] else if (overallVerdict == CurationVerdict.wrong) ...[
-                  const SizedBox(width: 8),
-                  const Tooltip(
-                    message: 'Flagged for data review',
-                    child: Icon(Symbols.flag, fill: 1.0, size: 18, color: madder),
-                  ),
-                ],
               ],
             ),
           ),
           SizedBox(height: size * .15),
-          Text(f.sci, style: TextStyle(fontStyle: FontStyle.italic, color: sepia, fontSize: size * 1.15 * 16 / 18)),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  f.sci,
+                  style: TextStyle(fontStyle: FontStyle.italic, color: sepia, fontSize: size * 1.15 * 16 / 18),
+                ),
+              ),
+              if (widget.onToggleStar != null) ...[
+                const SizedBox(width: 4),
+                Tooltip(
+                  message: _starred ? 'Remove from favourites' : 'Add to favourites',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      hapticTap();
+                      setState(() => _starred = !_starred);
+                      widget.onToggleStar!();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Icon(
+                        Symbols.star,
+                        fill: _starred ? 1.0 : 0.0,
+                        size: 16,
+                        color: ink,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
           tagRow(),
           SizedBox(height: size * .6),
           if (entry?.blurbOverride != null && entry!.blurbOverride!.isNotEmpty)
@@ -1036,18 +1895,19 @@ class _BirdCardState extends State<BirdCard> {
                 if (b == null || b.text.isEmpty) return const SizedBox();
                 return Padding(
                   padding: EdgeInsets.only(bottom: size),
-                  child: Text.rich(
-                    TextSpan(text: b.text, children: [
-                      if (b.url.isNotEmpty) ...[
-                        const TextSpan(text: ' '),
-                        WidgetSpan(
-                          alignment: PlaceholderAlignment.baseline,
-                          baseline: TextBaseline.alphabetic,
-                          child: _Link('Wikipedia', onTap: () => _open(b.url), size: size * .85, underline: false),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(b.text, style: const TextStyle(height: 1.4)),
+                      if (b.url.isNotEmpty)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: _Link('~ Wikipedia', onTap: () => _open(b.url), size: size * .85, underline: false),
+                          ),
                         ),
-                      ],
-                    ]),
-                    style: const TextStyle(height: 1.4),
+                    ],
                   ),
                 );
               },
@@ -1069,9 +1929,42 @@ class _BirdCardState extends State<BirdCard> {
         : content();
   }
 
+  static IconData? _factIcon(String label) => switch (label.toLowerCase()) {
+        'heard' || 'calls logged' => Symbols.graphic_eq,
+        'raw hits' => Symbols.radar,
+        'active minutes' => Symbols.timer,
+        'hours heard' => Symbols.schedule,
+        'visits' => Symbols.repeat,
+        'first heard' => Symbols.history,
+        'surest identification' => Symbols.verified,
+        'usual confidence' => Symbols.analytics,
+        'known at this station' => Symbols.calendar_month,
+        'place' => Symbols.location_on,
+        'status' => Symbols.info,
+        _ => null,
+      };
+
+  static String _displayLocationLabel(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty ||
+        trimmed.toLowerCase() == 'saved location' ||
+        trimmed.toLowerCase() == 'gps') {
+      return 'GPS';
+    }
+    return trimmed;
+  }
+
+  Widget _rangeMapSection() => RangeMapPreview(
+        sci: widget.source.sci,
+        common: widget.curation?.commonName(widget.source.sci, widget.source.common) ?? widget.source.common,
+        userLocation: widget.geo?.location,
+        onOpenNearby: kShowGbifBirdData ? widget.onOpenNearby : null,
+        onOpenFullMap: kShowGbifBirdData ? widget.onOpenFullMap : null,
+      );
+
   /// Particulars, seasonal likelihood, the two bar charts, and other plates.
-  Widget _detailsAndCharts(TextStyle text) {
-    final f = widget.source, size = text.fontSize!;
+  Widget _detailsAndCharts(TextStyle text, {bool includeMap = true}) {
+    final f = _activeSource, size = text.fontSize!;
     final traits = widget.traits;
     final geo = widget.geo;
     Widget buildParticulars(List<(String, String)> extra, List<int>? hoursList) {
@@ -1079,24 +1972,88 @@ class _BirdCardState extends State<BirdCard> {
       final cur = widget.curation?.of(f.sci);
       final meanHour = hoursList == null ? null : circularMeanHour(hoursList);
       final todayScore = geo?.likelihoodToday(f.sci);
-      final existingKeys = {for (final r in [...f.rows, ...extra]) r.$1.toLowerCase()};
-      final family = cur?.familyOverride ?? t?.family;
+      final combinedSource = [...f.rows, ...extra];
+      String? sourceFamily;
+      String? sourceOrder;
+      final sessionFacts = <_FactItem>[];
+      for (final r in combinedSource) {
+        final key = r.$1.toLowerCase();
+        if (key == 'last heard') continue;
+        if (key == 'family') {
+          sourceFamily ??= r.$2;
+          continue;
+        }
+        if (key == 'order') {
+          sourceOrder ??= r.$2;
+          continue;
+        }
+        sessionFacts.add((
+          label: r.$1,
+          value: r.$2,
+          icon: _factIcon(r.$1),
+          onTap: null,
+        ));
+      }
+      final family = cur?.familyOverride ?? t?.family ?? sourceFamily;
+      final order = t?.order ?? sourceOrder;
       final region = cur?.regionOverride ?? t?.region;
       final wingspan = cur?.wingspanCmOverride ?? t?.wingspanCm;
       final mass = cur?.massGramsOverride ?? t?.massGrams;
-      final bioRows = <(String, String)>[
+      final cons = conservationStatusOf(f.sci);
+      final commonName = widget.curation?.commonName(f.sci, f.common) ?? f.common;
+      void openConservationSearch() => unawaited(_openInAppBrowser(
+            Uri.https('www.google.com', '/search', {
+              'q': '$commonName (${f.sci}) conservation status',
+            }),
+          ));
+      final rows = <_FactItem>[
+        if (family != null && family.isNotEmpty)
+          (label: 'Family', value: family, icon: Symbols.category, onTap: null),
+        if (order != null && order.isNotEmpty)
+          (label: 'Order', value: order, icon: Symbols.account_tree, onTap: null),
+        if (region != null && region.isNotEmpty)
+          (label: 'Native range', value: region, icon: Symbols.public, onTap: null),
+        if (wingspan != null)
+          (label: 'Wingspan', value: formatWingspan(wingspan), icon: Symbols.arrow_range, onTap: null),
+        if (mass != null)
+          (label: 'Weight', value: formatWeight(mass), icon: Symbols.scale, onTap: null),
+        if (cons?.bocc != null)
+          (
+            label: 'Conservation status',
+            value: '${cons!.bocc!.label}${cons.schedule1 ? ' · Schedule 1' : ''}',
+            icon: Symbols.pulse_alert,
+            onTap: openConservationSearch,
+          )
+        else if (cons?.schedule1 == true)
+          (
+            label: 'Conservation status',
+            value: 'UK Schedule 1',
+            icon: Symbols.pulse_alert,
+            onTap: openConservationSearch,
+          ),
+        ...sessionFacts,
+        if (meanHour != null)
+          (label: 'Most active', value: formatActiveHour(meanHour), icon: Symbols.wb_twilight, onTap: null),
         if (todayScore != null)
           (
-            geo?.locationLabel != null ? 'Today (${geo!.locationLabel})' : 'Likely today',
-            GeoAdvisor.formatLikelihood(todayScore),
+            label: 'Today',
+            value: GeoAdvisor.formatLikelihood(todayScore),
+            icon: Symbols.visibility,
+            onTap: null,
           ),
-        if (meanHour != null) ('Most active', formatActiveHour(meanHour)),
-        if (family != null && !existingKeys.contains('family')) ('Family', family),
-        if (region != null) ('Native range', region),
-        if (wingspan != null) ('Wingspan', formatWingspan(wingspan)),
-        if (mass != null) ('Weight', formatWeight(mass)),
       ];
-      return _particulars([...f.rows, ...extra, ...bioRows], text);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _collapsibleHeader(
+            'Details',
+            text,
+            open: _showFacts,
+            onToggle: () => setState(() => _showFacts = !_showFacts),
+          ),
+          if (_showFacts) _particulars(rows, text),
+        ],
+      );
     }
 
     final listenables = <Listenable>[
@@ -1136,8 +2093,8 @@ class _BirdCardState extends State<BirdCard> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _small(
-                      geo.locationLabel != null
-                          ? 'Likelihood through the year (${geo.locationLabel})'
+                      geo.locationLabel != null && _displayLocationLabel(geo.locationLabel) != 'GPS'
+                          ? 'Likelihood through the year (${_displayLocationLabel(geo.locationLabel)})'
                           : 'Likelihood through the year',
                       text,
                     ),
@@ -1209,53 +2166,97 @@ class _BirdCardState extends State<BirdCard> {
             );
           },
         ),
-        RangeMapPreview(
-          sci: f.sci,
-          common: widget.curation?.commonName(f.sci, f.common) ?? f.common,
-          userLocation: geo?.location,
-          onOpenNearby: widget.onOpenNearby == null
-              ? null
-              : () {
-                  Navigator.of(context).pop();
-                  widget.onOpenNearby!();
-                },
-          onOpenFullMap: widget.onOpenFullMap == null
-              ? null
-              : (season) {
-                  Navigator.of(context).pop();
-                  widget.onOpenFullMap!(season);
-                },
-        ),
+        if (includeMap) _rangeMapSection(),
         const SizedBox(height: 14),
         _alternatives(text),
       ],
     );
   }
 
-  /// The page's dl: name in italic sepia, value beside it; the count large
-  /// and in madder; ruled above and below.
-  Widget _particulars(List<(String, String)> rows, TextStyle text) {
+  /// Two-column ruled particulars grid, with optional icons on each label
+  /// and `madder` emphasis on the primary count.
+  Widget _particulars(List<_FactItem> rows, TextStyle text) {
+    if (rows.isEmpty) return const SizedBox.shrink();
     final size = text.fontSize!;
+    Widget cell(_FactItem item) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (item.icon != null) ...[
+                  Icon(item.icon, size: 14, color: sepia),
+                  const SizedBox(width: 5),
+                ],
+                Flexible(
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontStyle: FontStyle.italic, color: sepia, fontSize: size * .86),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 1.5),
+            if (item.onTap != null)
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    hapticTap();
+                    item.onTap!();
+                  },
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          item.value,
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: size * .96,
+                            height: 1.25,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(Symbols.open_in_new, size: 12, color: sepia.withValues(alpha: 0.7)),
+                    ],
+                  ),
+                ),
+              )
+            else
+              Text(
+                item.value,
+                style: TextStyle(color: ink, fontSize: size * .96, height: 1.25),
+              ),
+          ],
+        );
+
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 9.6),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: rule), bottom: BorderSide(color: rule)),
       ),
-      child: Table(
-        columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},
-        defaultVerticalAlignment: TableCellVerticalAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < rows.length; i++)
-            TableRow(children: [
-              Padding(
-                padding: EdgeInsets.only(right: 19.2, bottom: i == rows.length - 1 ? 0 : 2.4),
-                child: Text(rows[i].$1, style: const TextStyle(fontStyle: FontStyle.italic, color: sepia)),
-              ),
-              Text(rows[i].$2,
-                  style: i == 0 ? TextStyle(color: madder, fontSize: size * 1.3 * 16 / 18, height: 1.2) : null),
-            ]),
+          for (var i = 0; i < rows.length; i += 2) ...[
+            if (i > 0) const SizedBox(height: 9),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: cell(rows[i])),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: i + 1 < rows.length ? cell(rows[i + 1]) : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -1273,25 +2274,83 @@ class _BirdCardState extends State<BirdCard> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _small('Other plates of this species', text),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final c in all)
-                    _Alt(
-                      lib: widget.lib,
-                      style: widget.style,
-                      candidate: c,
-                      on: art?.from.url == c.url,
-                      busy: _choosing == c.url,
-                      onTap: _choosing == null && art?.from.url != c.url ? () => _choose(c) : null,
-                    ),
-                ],
+              _collapsibleHeader(
+                'Other plates',
+                text,
+                open: _showOtherPlates,
+                badge: '${all.length}',
+                onToggle: () => setState(() => _showOtherPlates = !_showOtherPlates),
               ),
+              if (_showOtherPlates)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final c in all)
+                      _Alt(
+                        lib: widget.lib,
+                        style: widget.style,
+                        candidate: c,
+                        on: art?.from.url == c.url,
+                        busy: _choosing == c.url,
+                        onTap: _choosing == null && art?.from.url != c.url ? () => _choose(c) : null,
+                      ),
+                  ],
+                ),
             ],
           );
         },
+      );
+
+  Widget _collapsibleHeader(
+    String title,
+    TextStyle text, {
+    required bool open,
+    required VoidCallback onToggle,
+    String? badge,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 4.8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () {
+            hapticTap();
+            onToggle();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: text.fontSize! * .92,
+                      color: sepia,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                ),
+                if (badge != null) ...[
+                  Text(
+                    '($badge)',
+                    style: TextStyle(
+                      fontSize: text.fontSize! * .92,
+                      color: sepia,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                Icon(
+                  open ? Symbols.expand_less : Symbols.expand_more,
+                  size: 18,
+                  color: sepia,
+                ),
+              ],
+            ),
+          ),
+        ),
       );
 
   Widget _small(String s, TextStyle text) => Padding(
@@ -1300,6 +2359,8 @@ class _BirdCardState extends State<BirdCard> {
             style: TextStyle(fontSize: text.fontSize! * .92, color: sepia, fontStyle: FontStyle.italic)),
       );
 }
+
+typedef _FactItem = ({String label, String value, IconData? icon, VoidCallback? onTap});
 
 /// An underlined word that does something: Close, Play, View the source.
 class _Link extends StatelessWidget {
@@ -1331,75 +2392,6 @@ class _Link extends StatelessWidget {
                   decorationColor: color,
                 )),
           ),
-        ),
-      );
-}
-
-/// The newest recording's spectrogram: a band 5.5rem tall, ruled in sepia,
-/// greyed and warmed (the page's grayscale(1) sepia(.7) contrast(1.15)).
-class _Spectrogram extends StatelessWidget {
-  const _Spectrogram({this.file, this.url});
-
-  final File? file;
-  final String? url;
-
-  // grayscale, then sepia at .7, then contrast 1.15, as one matrix
-  static List<double> _mul(List<double> a, List<double> b) => [
-        for (var r = 0; r < 4; r++)
-          for (var c = 0; c < 5; c++)
-            a[r * 5] * b[c] +
-                a[r * 5 + 1] * b[5 + c] +
-                a[r * 5 + 2] * b[10 + c] +
-                a[r * 5 + 3] * b[15 + c] +
-                (c == 4 ? a[r * 5 + 4] : 0),
-      ];
-
-  static final ColorFilter _filter = _makeFilter(invert: false);
-  static final ColorFilter _remoteFilter = _makeFilter(invert: true);
-
-  static ColorFilter _makeFilter({required bool invert}) {
-    const grey = <double>[
-      .2126, .7152, .0722, 0, 0, //
-      .2126, .7152, .0722, 0, 0,
-      .2126, .7152, .0722, 0, 0,
-      0, 0, 0, 1, 0,
-    ];
-    const inv = <double>[
-      -1, 0, 0, 0, 255, //
-      0, -1, 0, 0, 255,
-      0, 0, -1, 0, 255,
-      0, 0, 0, 1, 0,
-    ];
-    const s = .7;
-    final sepiaM = <double>[
-      .393 + .607 * (1 - s), .769 - .769 * (1 - s), .189 - .189 * (1 - s), 0, 0, //
-      .349 - .349 * (1 - s), .686 + .314 * (1 - s), .168 - .168 * (1 - s), 0, 0,
-      .272 - .272 * (1 - s), .534 - .534 * (1 - s), .131 + .869 * (1 - s), 0, 0,
-      0, 0, 0, 1, 0,
-    ];
-    const k = 1.15, o = (1 - 1.15) / 2 * 255;
-    const contrast = <double>[
-      k, 0, 0, 0, o, //
-      0, k, 0, 0, o,
-      0, 0, k, 0, o,
-      0, 0, 0, 1, 0,
-    ];
-    final base = invert ? _mul(inv, grey) : grey;
-    return ColorFilter.matrix(_mul(contrast, _mul(sepiaM, base)));
-  }
-
-  @override
-  Widget build(BuildContext context) => Container(
-        height: 88,
-        margin: const EdgeInsets.only(bottom: 4.8),
-        decoration: BoxDecoration(border: Border.all(color: sepia)),
-        child: ColorFiltered(
-          // Remote station spectrograms (BirdNET-Go / BirdWeather) come on a
-          // dark background; invert them so they render as dark ink on paper.
-          colorFilter: file != null ? _filter : _remoteFilter,
-          child: file != null
-              ? Image.file(file!, fit: BoxFit.fill, width: double.infinity, errorBuilder: (_, __, ___) => const SizedBox())
-              : Image.network(url!, fit: BoxFit.fill, width: double.infinity, errorBuilder: (_, __, ___) => const SizedBox()),
         ),
       );
 }

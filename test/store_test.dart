@@ -227,12 +227,70 @@ void main() {
     );
     await store.endSession(mixedSes, at: t1.add(const Duration(seconds: 30)));
 
+    // Remote session with a manual sighting still keeps other model detections visible when
+    // the active plateModel was not used in that session.
+    await store.add(
+      model: 'manual',
+      sci: 'Pica pica',
+      common: 'Eurasian Magpie',
+      confidence: 1.0,
+      at: t0.add(const Duration(seconds: 40)),
+      source: 'manual',
+      session: remoteSes,
+    );
+
     // Current device's plateModel is bnl-v3-10k: remoteSes falls back to its own detections;
     // mixedSes strictly filters to bnl-v3-10k (returning empty).
-    expect(store.forPlate('bnl-v3-10k', session: remoteSes).length, 2);
+    expect(store.forPlate('bnl-v3-10k', session: remoteSes).length, 3);
     expect(store.forPlate('bnl-v3-10k', session: mixedSes), isEmpty);
-    expect(store.forPlate('bnl-v3-10k').map((d) => d.sci).toList(), ['Tyto alba', 'Tyto alba']);
-    expect(store.forPlate('all', session: remoteSes).length, 2);
+    expect(store.forPlate('bnl-v3-10k').map((d) => d.sci).toList(), ['Tyto alba', 'Tyto alba', 'Pica pica']);
+    expect(store.forPlate('all', session: remoteSes).length, 3);
     expect(store.forPlate('all', session: mixedSes).length, 1);
+  });
+
+  test('deleteSpeciesFromSession removes only that species from the target session', () async {
+    final store = await DetectionStore.open(root);
+    final ses1 = await store.startSession(at: DateTime(2026, 12, 5, 8, 0));
+    await store.add(
+      model: 'm',
+      sci: 'Turdus merula',
+      common: 'Blackbird',
+      confidence: 0.9,
+      at: DateTime(2026, 12, 5, 8, 5),
+      session: ses1,
+    );
+    await store.add(
+      model: 'm',
+      sci: 'Turdus merula',
+      common: 'Blackbird',
+      confidence: 0.88,
+      at: DateTime(2026, 12, 5, 8, 6),
+      session: ses1,
+    );
+    await store.add(
+      model: 'm',
+      sci: 'Erithacus rubecula',
+      common: 'Robin',
+      confidence: 0.92,
+      at: DateTime(2026, 12, 5, 8, 10),
+      session: ses1,
+    );
+    await store.endSession(ses1, at: DateTime(2026, 12, 5, 8, 20));
+
+    final ses2 = await store.startSession(at: DateTime(2026, 12, 6, 8, 0));
+    await store.add(
+      model: 'm',
+      sci: 'Turdus merula',
+      common: 'Blackbird',
+      confidence: 0.91,
+      at: DateTime(2026, 12, 6, 8, 2),
+      session: ses2,
+    );
+    await store.endSession(ses2, at: DateTime(2026, 12, 6, 8, 10));
+
+    final removed = await store.deleteSpeciesFromSession(ses1, 'Turdus merula');
+    expect(removed, 2);
+    expect(store.inSession(ses1).map((d) => d.sci), ['Erithacus rubecula']);
+    expect(store.inSession(ses2).map((d) => d.sci), ['Turdus merula']);
   });
 }

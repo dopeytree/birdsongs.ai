@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:birdsong_app/engine/labels.dart';
 import 'package:birdsong_app/settings.dart';
 import 'package:birdsong_app/ui/plate_buttons.dart';
 import 'package:flutter/material.dart';
@@ -105,8 +106,9 @@ void main() {
     expect(s.isIgnoredSpecies('Domestic sounds'), isTrue);
     expect(s.isIgnoredSpecies('Home sounds'), isTrue);
     expect(s.isIgnoredSpecies('Harbor Seal'), isTrue);
+    expect(s.isIgnoredSpecies('Domestic Cat', 'Felis catus'), isTrue);
     expect(s.isIgnoredSpecies('European Robin', 'Erithacus rubecula'), isFalse);
-    final custom = await loadWith({'ignoredSpecies': ['Gull'], 'animalsOnly': false});
+    final custom = await loadWith({'defaults': 3, 'ignoredSpecies': ['Gull'], 'animalsOnly': false});
     expect(custom.animalsOnly, isTrue);
     expect(custom.isIgnoredSpecies('Herring Gull'), isTrue);
     expect(custom.isIgnoredSpecies('Human vocal'), isFalse);
@@ -120,6 +122,53 @@ void main() {
     expect(custom.toJson()['ignoredSpecies'], ['Gull']);
     expect(custom.nativeAllNameTickets, isFalse);
     expect((await loadWith({'nativeAllNameTickets': true})).toJson()['nativeAllNameTickets'], isTrue);
+
+    // Migrating v2 settings adds Domestic Cat automatically.
+    final migrated = await loadWith({'defaults': 2, 'ignoredSpecies': ['Human']});
+    expect(migrated.isIgnoredSpecies('Domestic Cat', 'Felis catus'), isTrue);
+    expect(migrated.toJson()['defaults'], 3);
+  });
+
+  test('taxonomic class ignore toggles filter mammals, amphibians, and insects via CSV & fallback', () async {
+    final parsed = parseLabels(
+      'sci_name,com_name,class\n'
+      'Myotis daubentonii,Daubenton Bat,Mammalia\n'
+      'Erithacus rubecula,European Robin,Aves\n',
+    );
+    expect(parsed.first.taxonClass, 'mammalia');
+    expect(taxonClassOf('Myotis daubentonii'), 'mammalia');
+    expect(taxonClassOf('Erithacus rubecula'), 'aves');
+
+    final s = await loadWith({});
+    expect(s.isIgnoredSpecies('Common Pipistrelle', 'Pipistrellus pipistrellus'), isFalse);
+    expect(s.isIgnoredSpecies('Common Frog', 'Rana temporaria'), isFalse);
+    expect(s.isIgnoredSpecies('Field Cricket', 'Gryllus campestris'), isFalse);
+
+    s.update((x) {
+      x.ignoreMammals = true;
+      x.ignoreAmphibians = true;
+      x.ignoreInsects = true;
+    });
+    expect(s.isIgnoredSpecies('Common Pipistrelle', 'Pipistrellus pipistrellus'), isTrue);
+    expect(s.isIgnoredSpecies('Daubenton Bat', 'Myotis daubentonii'), isTrue);
+    expect(s.isIgnoredSpecies('Common Frog', 'Rana temporaria'), isTrue);
+    expect(s.isIgnoredSpecies('Field Cricket', 'Gryllus campestris'), isTrue);
+    expect(s.isIgnoredSpecies('European Robin', 'Erithacus rubecula'), isFalse);
+
+    final json = s.toJson();
+    expect((json['ignoreMammals'], json['ignoreAmphibians'], json['ignoreInsects']), (true, true, true));
+    final syncJson = s.toSyncJson();
+    expect((syncJson['ignoreMammals'], syncJson['ignoreAmphibians'], syncJson['ignoreInsects']), (true, true, true));
+
+    final target = await loadWith({
+      'syncUpdatedAt': 10,
+      'ignoreMammals': false,
+      'ignoreAmphibians': false,
+      'ignoreInsects': false,
+    });
+    syncJson['updatedAt'] = s.syncUpdatedAt + 100;
+    expect(target.mergeFromSyncJson(syncJson), isTrue);
+    expect((target.ignoreMammals, target.ignoreAmphibians, target.ignoreInsects), (true, true, true));
   });
 
   test('removing the station on show moves to the next, or back here', () async {
@@ -193,13 +242,26 @@ void main() {
     final defaults = await loadWith({});
     expect(defaults.verticalSourcePill, isTrue);
     expect(defaults.notifyAllSpecies, isFalse);
+    expect(defaults.menuLatestBirdSource, 'blend');
+    expect(defaults.humanVoicePrivacy, isTrue);
 
-    final disabled = await loadWith({'verticalSourcePill': false, 'notifyAllSpecies': true});
+    final disabled = await loadWith({
+      'verticalSourcePill': false,
+      'notifyAllSpecies': true,
+      'menuLatestBirdSource': 'remote',
+      'humanVoicePrivacy': false,
+    });
     expect(disabled.verticalSourcePill, isFalse);
     expect(disabled.notifyAllSpecies, isTrue);
+    expect(disabled.menuLatestBirdSource, 'remote');
+    expect(disabled.humanVoicePrivacy, isFalse);
     expect(disabled.toJson()['verticalSourcePill'], isFalse);
     expect(disabled.toJson()['notifyAllSpecies'], isTrue);
+    expect(disabled.toJson()['menuLatestBirdSource'], 'remote');
+    expect(disabled.toJson()['humanVoicePrivacy'], isFalse);
     expect(disabled.toSyncJson()['verticalSourcePill'], isFalse);
+    expect(disabled.toSyncJson()['menuLatestBirdSource'], 'remote');
+    expect(disabled.toSyncJson()['humanVoicePrivacy'], isFalse);
     expect(disabled.toSyncJson().containsKey('notifyAllSpecies'), isFalse);
 
     final merged = defaults.mergeFromSyncJson({
@@ -239,5 +301,101 @@ void main() {
     expect(remoted, 1);
     await tester.tap(micFinder);
     expect(listened, 1);
+  });
+
+  test('Station filter preferences persist and sync via iCloud JSON while omitting defaults', () async {
+    final s = await loadWith({});
+    final def = Station.fromInput('Garden', 'http://192.168.1.50:8080');
+    expect(def.dedupSources, isTrue);
+    expect(def.dedupWindowSeconds, 12);
+    expect(def.weightingMode, 'activeMinutes');
+    expect(def.manualBatCap, 50);
+    expect(def.toJson().containsKey('dedupSources'), isFalse);
+
+    final custom = def.copyWith(
+      dedupSources: false,
+      dedupWindowSeconds: 15,
+      weightingMode: 'manualCap',
+      manualBatCap: 75,
+    );
+    s.putStation(custom);
+    await s.saved;
+
+    final reloaded = await Settings.load(root);
+    expect(reloaded.station!.dedupSources, isFalse);
+    expect(reloaded.station!.dedupWindowSeconds, 15);
+    expect(reloaded.station!.weightingMode, 'manualCap');
+    expect(reloaded.station!.manualBatCap, 75);
+    expect((reloaded.toSyncJson()['stations'] as List).first['manualBatCap'], 75);
+  });
+
+  test('verifierName persists and syncs via iCloud JSON', () async {
+    final s = await loadWith({});
+    s.update((x) => x.verifierName = 'Ed Stone');
+    await s.saved;
+
+    final reloaded = await Settings.load(root);
+    expect(reloaded.verifierName, 'Ed Stone');
+    expect(reloaded.toSyncJson()['verifierName'], 'Ed Stone');
+
+    final peer = await loadWith({});
+    final changed = peer.mergeFromSyncJson({
+      'updatedAt': DateTime.now().millisecondsSinceEpoch + 1000,
+      'verifierName': 'E.S.',
+    });
+    expect(changed, isTrue);
+    expect(peer.verifierName, 'E.S.');
+  });
+
+  test('equalSort accepts visits and persists/syncs it', () async {
+    final s = await loadWith({});
+    s.update((x) {
+      x.equalSort = 'visits';
+      x.equalSortAsc = false;
+    });
+    await s.saved;
+
+    final reloaded = await Settings.load(root);
+    expect(reloaded.equalSort, 'visits');
+    expect(reloaded.equalSortAsc, isFalse);
+
+    final peer = await loadWith({});
+    final changed = peer.mergeFromSyncJson({
+      'updatedAt': DateTime.now().millisecondsSinceEpoch + 2000,
+      'equalSort': 'visits',
+      'equalSortAsc': false,
+    });
+    expect(changed, isTrue);
+    expect(peer.equalSort, 'visits');
+  });
+
+  test('starredSpecies toggles, persists to disk, and syncs via iCloud JSON', () async {
+    final s = await loadWith({});
+    expect(s.isStarred('Erithacus rubecula'), isFalse);
+
+    s.toggleStarred('Erithacus rubecula');
+    s.toggleStarred('Tyto alba');
+    expect(s.isStarred('Erithacus rubecula'), isTrue);
+    expect(s.isStarred('Tyto alba'), isTrue);
+    await s.saved;
+
+    final reloaded = await Settings.load(root);
+    expect(reloaded.isStarred('Erithacus rubecula'), isTrue);
+    expect(reloaded.isStarred('Tyto alba'), isTrue);
+    expect(reloaded.toJson()['starredSpecies'], ['Erithacus rubecula', 'Tyto alba']);
+
+    reloaded.toggleStarred('Erithacus rubecula');
+    expect(reloaded.isStarred('Erithacus rubecula'), isFalse);
+    await reloaded.saved;
+
+    final peerRoot = Directory('${root.path}/peer')..createSync();
+    await File('${peerRoot.path}/settings.json').writeAsString('{}');
+    final peer = await Settings.load(peerRoot);
+    final changed = peer.mergeFromSyncJson({
+      'updatedAt': DateTime.now().millisecondsSinceEpoch + 3000,
+      'starredSpecies': ['Tyto alba', 'Falco peregrinus'],
+    });
+    expect(changed, isTrue);
+    expect(peer.starredSpecies, {'Tyto alba', 'Falco peregrinus'});
   });
 }

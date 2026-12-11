@@ -1,10 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:plate_share/plate_share.dart';
 
 import '../store/codex_curation.dart';
+import '../store/media.dart' show spectrogramBmp;
 import 'bird_records.dart';
+
+Uint8List _renderRefSpectrogramBmp(Float32List samples) =>
+    spectrogramBmp(samples, 48000, fftSize: 2048, maxWidth: 1280, height: 400);
 
 /// One public reference audio recording for a species (e.g. a Song or Call
 /// from Xeno-canto via GBIF Sound Media, or iNaturalist Research-Grade).
@@ -17,6 +23,7 @@ class ReferenceClip {
     this.location = '',
     this.license = '',
     this.pageUrl,
+    this.qualityScore = 0,
   });
 
   final String url;
@@ -30,6 +37,7 @@ class ReferenceClip {
   final String location;
   final String license;
   final String? pageUrl;
+  final int qualityScore;
 
   Map<String, dynamic> toJson() => {
         'url': url,
@@ -39,6 +47,7 @@ class ReferenceClip {
         if (location.isNotEmpty) 'location': location,
         if (license.isNotEmpty) 'license': license,
         if (pageUrl != null && pageUrl!.isNotEmpty) 'pageUrl': pageUrl,
+        if (qualityScore != 0) 'q': qualityScore,
       };
 
   static ReferenceClip? fromJson(Map<String, dynamic> j) {
@@ -52,6 +61,7 @@ class ReferenceClip {
       location: (j['location'] as String?) ?? '',
       license: (j['license'] as String?) ?? '',
       pageUrl: j['pageUrl'] is String ? j['pageUrl'] as String : null,
+      qualityScore: (j['q'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -74,15 +84,28 @@ class ReferenceAudio {
   final Map<String, ({int fetchedAt, List<ReferenceClip> clips})> _cache = {};
   final Map<String, Future<List<ReferenceClip>>> _inflight = {};
   final Map<String, Future<File?>> _audioFetching = {};
+  final Map<String, Future<File?>> _sonoFetching = {};
+  final Set<String> _prefetched = {};
   bool _loaded = false;
 
   static const _ttlMs = 7 * 86400000;
+  static const _cacheSchema = 2;
   static const _agent = 'BirdsongApp/0.1 (https://github.com/dopeytree/birdsongs.ai)';
 
   static ReferenceAudio? _instance;
 
   static ReferenceAudio forDir(Directory dataDir) =>
       _instance ??= ReferenceAudio._(dataDir, File('${dataDir.path}/reference_audio_cache.json'));
+
+  @visibleForTesting
+  ReferenceAudio.test(Directory dataDir)
+      : this._(dataDir, File('${dataDir.path}/reference_audio_cache.json'));
+
+  @visibleForTesting
+  Future<void> loadCacheForTest() => _ensureLoaded();
+
+  @visibleForTesting
+  List<ReferenceClip>? cachedClipsForTest(String sci) => _cache[sci]?.clips;
 
   Directory get audioDir => Directory('${_dataDir.path}/reference_audio');
 
@@ -134,6 +157,173 @@ class ReferenceAudio {
     return '${hex(fnv(0x811C9DC5))}${hex(fnv(0x9747B28C))}';
   }
 
+  /// Path where a clean HD (1280x400) reference-call sonograph BMP for [clip] is cached.
+  File sonogramFileFor(ReferenceClip clip) =>
+      File('${audioDir.path}/${_hashUrl(clip.url)}_hd.bmp');
+
+  /// Extracts a contiguous up-to-[maxSeconds] window around the loudest 1-second
+  /// energy blocks from 16-bit signed little-endian PCM bytes so leading silence
+  /// or spoken announcements are skipped when rendering sonographs.
+  static Float32List extractPeakWindowFromPcm16(
+    Uint8List pcm16Le, {
+    int sampleRate = 48000,
+    double maxSeconds = 6.0,
+  }) {
+    final total = pcm16Le.lengthInBytes ~/ 2;
+    if (total <= 0) return Float32List(0);
+    final bd = ByteData.sublistView(pcm16Le);
+    final all = Float32List(total);
+    for (var i = 0; i < total; i++) {
+      all[i] = bd.getInt16(i * 2, Endian.little) / 32768.0;
+    }
+    final maxSamples = (sampleRate * maxSeconds).round();
+    if (total <= maxSamples) return all;
+
+    // Score each 1-second block by mean-square energy and pick the hottest
+    // contiguous window of length `windowBlocks`.
+    final blockSamples = math.max(1, sampleRate);
+    final numBlocks = (total / blockSamples).ceil();
+    final blockEnergy = Float64List(numBlocks);
+    for (var b = 0; b < numBlocks; b++) {
+      final start = b * blockSamples;
+      final end = math.min(total, start + blockSamples);
+      var sum = 0.0;
+      for (var i = start; i < end; i++) {
+        final s = all[i];
+        sum += s * s;
+      }
+      blockEnergy[b] = sum / math.max(1, end - start);
+    }
+
+    final windowBlocks = math.max(1, math.min(numBlocks, maxSeconds.round()));
+    var bestStartBlock = 0;
+    var windowSum = 0.0;
+    for (var b = 0; b < windowBlocks; b++) {
+      windowSum += blockEnergy[b];
+    }
+    var bestSum = windowSum;
+    for (var b = windowBlocks; b < numBlocks; b++) {
+      windowSum += blockEnergy[b] - blockEnergy[b - windowBlocks];
+      if (windowSum > bestSum) {
+        bestSum = windowSum;
+        bestStartBlock = b - windowBlocks + 1;
+      }
+    }
+
+    final startIdx = (bestStartBlock * blockSamples).clamp(0, total - 1);
+    final endIdx = math.min(total, startIdx + maxSamples);
+    return Float32List.sublistView(all, startIdx, endIdx);
+  }
+
+  /// Returns a cached vintage-paper sonograph BMP for [clip], decoding its
+  /// downloaded reference recording via AVFoundation on Apple platforms and
+  /// rendering it in the background on first request.
+  Future<File?> ensureSonogramFor(ReferenceClip clip) async {
+    final out = sonogramFileFor(clip);
+    if (await out.exists() && await out.length() > 0) return out;
+    if (!PlateShare.supported) return null;
+    return _sonoFetching[clip.url] ??= () async {
+      try {
+        final audio = await cachedFileFor(clip);
+        if (audio == null) return null;
+        final pcm = await PlateShare.decodePcm(audio.path, sampleRate: 48000);
+        if (pcm == null || pcm.lengthInBytes < 4096) return null;
+        final samples = extractPeakWindowFromPcm16(pcm);
+        if (samples.isEmpty) return null;
+        final bmp = await compute(_renderRefSpectrogramBmp, samples);
+        if (bmp.isEmpty) return null;
+        await audioDir.create(recursive: true);
+        final part = File('${out.path}.part');
+        await part.writeAsBytes(bmp, flush: true);
+        return await part.rename(out.path);
+      } catch (e) {
+        debugPrint('reference sonogram ${clip.url}: $e');
+        return null;
+      } finally {
+        _sonoFetching.remove(clip.url);
+      }
+    }();
+  }
+
+  /// Returns the primary clean reference-call sonograph BMP for [sci], fetching
+  /// up to 2 reference clips and rendering the first valid audio file.
+  Future<File?> primarySonogramFor(
+    String sci, {
+    CodexCurationStore? curation,
+  }) async {
+    final clips = await clipsFor(sci, limit: 2, curation: curation);
+    for (final clip in clips) {
+      final sono = await ensureSonogramFor(clip);
+      if (sono != null) return sono;
+    }
+    return null;
+  }
+
+  /// Returns both the primary clean reference-call sonograph BMP and its
+  /// corresponding playable audio file/URL for [sci].
+  Future<({File sonogram, File? audioFile, String audioUrl})?> primaryMediaFor(
+    String sci, {
+    CodexCurationStore? curation,
+  }) async {
+    final clips = await clipsFor(sci, limit: 2, curation: curation);
+    for (final clip in clips) {
+      final sono = await ensureSonogramFor(clip);
+      if (sono != null) {
+        final audioFile = await cachedFileFor(clip);
+        return (sonogram: sono, audioFile: audioFile, audioUrl: clip.url);
+      }
+    }
+    return null;
+  }
+
+  /// Resolves the playable audio file (if cached) or URL for the primary
+  /// reference recording of [sci].
+  Future<({File? file, String? url})?> primaryAudioFor(
+    String sci, {
+    CodexCurationStore? curation,
+  }) async {
+    final clips = await clipsFor(sci, limit: 2, curation: curation);
+    if (clips.isEmpty) return null;
+    for (final clip in clips) {
+      final sono = sonogramFileFor(clip);
+      if (await sono.exists() && await sono.length() > 0) {
+        final cached = await cachedFileFor(clip);
+        return (file: cached, url: clip.url);
+      }
+    }
+    final first = clips.first;
+    final cached = await cachedFileFor(first);
+    return (file: cached, url: first.url);
+  }
+
+  /// Pre-downloads up to 2 reference clips (Song + Call) and builds the cached
+  /// reference sonograph for [sci] in the background when a bird is detected.
+  Future<void> prefetchForSpecies(
+    String sci, {
+    CodexCurationStore? curation,
+  }) async {
+    if (!_prefetched.add(sci)) return;
+    var ready = false;
+    try {
+      final clips = await clipsFor(sci, limit: 2, curation: curation);
+      if (clips.isEmpty) return;
+      for (final clip in clips) {
+        await cachedFileFor(clip);
+      }
+      for (final clip in clips) {
+        final sono = await ensureSonogramFor(clip);
+        if (sono != null) {
+          ready = true;
+          break;
+        }
+      }
+    } catch (e) {
+      debugPrint('prefetch reference audio $sci: $e');
+    } finally {
+      if (!ready) _prefetched.remove(sci);
+    }
+  }
+
   /// Returns up to [limit] (default 2) public recordings for [sci], skipping
   /// any URL marked `'wrong'` in [curation].
   Future<List<ReferenceClip>> clipsFor(
@@ -158,6 +348,9 @@ class ReferenceAudio {
     }
     return _inflight[sci] ??= _queryRemote(sci).then((clips) {
       _inflight.remove(sci);
+      if (clips.isEmpty && hit != null && hit.clips.isNotEmpty) {
+        return hit.clips;
+      }
       _cache[sci] = (fetchedAt: DateTime.now().millisecondsSinceEpoch, clips: clips);
       _saveCache();
       return clips;
@@ -185,7 +378,7 @@ class ReferenceAudio {
         final raw = await _getJson(Uri.https('api.gbif.org', '/v1/occurrence/search', {
           'taxonKey': '$key',
           'mediaType': 'Sound',
-          'limit': '25',
+          'limit': '40',
         }));
         if (raw is Map<String, dynamic>) {
           addAll(parseGbifSounds(raw));
@@ -195,22 +388,26 @@ class ReferenceAudio {
       }
     }
 
-    // 2. Fallback / supplement: iNaturalist Research-Grade M4A/MP3 observations
-    if (pool.length < 4) {
-      try {
-        final raw = await _getJson(Uri.https('api.inaturalist.org', '/v1/observations', {
+    // 2. Always also query iNaturalist Research-Grade ordered by community votes so
+    // well-regarded recordings can outrank noisy/ungraded GBIF clips, but bound the
+    // supplementary wait when GBIF has already provided clips.
+    final inatTimeout = pool.isNotEmpty ? const Duration(seconds: 4) : const Duration(seconds: 15);
+    try {
+      final raw = await _getJson(
+        Uri.https('api.inaturalist.org', '/v1/observations', {
           'taxon_name': sci,
           'sounds': 'true',
           'quality_grade': 'research',
           'per_page': '10',
           'order_by': 'votes',
-        }));
-        if (raw is Map<String, dynamic>) {
-          addAll(parseInatSounds(raw));
-        }
-      } catch (e) {
-        debugPrint('inat sound $sci: $e');
+        }),
+        timeout: inatTimeout,
+      );
+      if (raw is Map<String, dynamic>) {
+        addAll(parseInatSounds(raw));
       }
+    } catch (e) {
+      debugPrint('inat sound $sci: $e');
     }
 
     return pool;
@@ -248,6 +445,52 @@ class ReferenceAudio {
     return 'Recording';
   }
 
+  /// Heuristic quality score used to prefer clean, community-verified Song/Call
+  /// clips over noisy, distant, nocturnal-flight-call, or low-grade recordings.
+  @visibleForTesting
+  static int scoreClipQuality({
+    required String source,
+    required String label,
+    required String remarks,
+    int votes = 0,
+  }) {
+    var score = 0;
+    final low = remarks.toLowerCase();
+
+    // Parse Xeno-canto quality grades when surfaced in remarks/properties.
+    final gradeMatch = RegExp(r'(?:quality|grade)\s*[:=]?\s*([abcde])\b').firstMatch(low);
+    if (gradeMatch != null) {
+      score += switch (gradeMatch.group(1)) {
+        'a' => 40,
+        'b' => 25,
+        'c' => -15,
+        'd' || 'e' => -45,
+        _ => 0,
+      };
+    }
+
+    if (source == 'iNaturalist') {
+      if (votes >= 3) {
+        score += 30;
+      } else if (votes >= 1) {
+        score += 18;
+      }
+    }
+
+    if (label == 'Song') {
+      score += 12;
+    } else if (label != 'Recording') {
+      score += 8;
+    }
+
+    if (RegExp(r'\b(nocturnal|nfc|nocmig|distant|faint|far\s+away|noisy|wind|rain|traffic|background|uncertain|unidentified|poor|static)\b')
+        .hasMatch(low)) {
+      score -= 35;
+    }
+
+    return score;
+  }
+
   @visibleForTesting
   static List<ReferenceClip> parseGbifSounds(Map<String, dynamic> json) {
     final results = json['results'];
@@ -266,7 +509,8 @@ class ReferenceAudio {
         '${item['country'] ?? ''}'.trim(),
       ].where((s) => s.isNotEmpty).toList();
       final location = locParts.join(', ');
-      final remarks = '${item['occurrenceRemarks'] ?? ''} ${item['behavior'] ?? ''} ${item['eventRemarks'] ?? ''}';
+      final remarks =
+          '${item['occurrenceRemarks'] ?? ''} ${item['behavior'] ?? ''} ${item['eventRemarks'] ?? ''} ${item['fieldNotes'] ?? ''} ${item['dynamicProperties'] ?? ''}';
       final occPage = item['references'] is String ? item['references'] as String : null;
       for (final m in media) {
         if (m is! Map) continue;
@@ -281,14 +525,21 @@ class ReferenceAudio {
         final page = (m['references'] is String && (m['references'] as String).isNotEmpty)
             ? m['references'] as String
             : occPage;
+        final clipSource = url.contains('xeno-canto.org') ? 'Xeno-canto' : source;
+        final label = inferLabel(mediaDesc);
         out.add(ReferenceClip(
           url: url,
-          label: inferLabel(mediaDesc),
-          source: url.contains('xeno-canto.org') ? 'Xeno-canto' : source,
+          label: label,
+          source: clipSource,
           recordist: rec,
           location: location,
           license: '${m['license'] ?? item['license'] ?? ''}'.trim(),
           pageUrl: page,
+          qualityScore: scoreClipQuality(
+            source: clipSource,
+            label: label,
+            remarks: mediaDesc,
+          ),
         ));
       }
     }
@@ -309,37 +560,50 @@ class ReferenceAudio {
       final location = '${obs['place_guess'] ?? ''}'.trim();
       final pageUrl = obs['uri'] is String ? obs['uri'] as String : null;
       final desc = '${obs['description'] ?? ''}';
+      final votes = ((obs['faves_count'] as num?)?.toInt() ?? 0) +
+          ((obs['cached_votes_total'] as num?)?.toInt() ?? 0) +
+          ((obs['num_identification_agreements'] as num?)?.toInt() ?? 0);
       for (final s in sounds) {
         if (s is! Map) continue;
         final url = (s['file_url'] as String?)?.trim() ?? '';
         if (url.isEmpty || !url.startsWith('http')) continue;
         final mime = s['file_content_type'] as String?;
         if (!isApplePlayable(url, mime: mime)) continue;
+        final label = inferLabel(desc);
         out.add(ReferenceClip(
           url: url,
-          label: inferLabel(desc),
+          label: label,
           source: 'iNaturalist',
-          recordist: '${s['attribution'] ?? ''}'.trim().isNotEmpty ? recordist : recordist,
+          recordist: recordist,
           location: location,
           license: '${s['license_code'] ?? ''}'.trim(),
           pageUrl: pageUrl,
+          qualityScore: scoreClipQuality(
+            source: 'iNaturalist',
+            label: label,
+            remarks: desc,
+            votes: votes,
+          ),
         ));
       }
     }
     return out;
   }
 
-  /// Selects up to [limit] clips maximizing vocalisation diversity (prefers
-  /// 1 Song + 1 Call, preferring Xeno-canto first).
+  /// Selects up to [limit] clips maximizing quality first, then vocalisation
+  /// diversity (prefers 1 Song + 1 Call, preferring Xeno-canto on ties).
   @visibleForTesting
   static List<ReferenceClip> pickDiverseClips(List<ReferenceClip> pool, {int limit = 2}) {
-    if (pool.length <= limit) return pool;
+    if (pool.isEmpty || limit <= 0) return const [];
     final sorted = List<ReferenceClip>.from(pool)
       ..sort((a, b) {
+        final q = b.qualityScore.compareTo(a.qualityScore);
+        if (q != 0) return q;
         final ax = a.source == 'Xeno-canto' ? 0 : 1;
         final bx = b.source == 'Xeno-canto' ? 0 : 1;
         return ax.compareTo(bx);
       });
+    if (sorted.length <= limit) return sorted;
     final chosen = <ReferenceClip>[];
     ReferenceClip? song;
     ReferenceClip? call;
@@ -356,16 +620,17 @@ class ReferenceAudio {
     return chosen;
   }
 
-  Future<Object?> _getJson(Uri uri) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+  Future<Object?> _getJson(Uri uri, {Duration timeout = const Duration(seconds: 15)}) async {
+    final connectTimeout = timeout < const Duration(seconds: 10) ? timeout : const Duration(seconds: 10);
+    final client = HttpClient()..connectionTimeout = connectTimeout;
     try {
-      final req = await client.getUrl(uri);
+      final req = await client.getUrl(uri).timeout(timeout);
       req.headers.set(HttpHeaders.userAgentHeader, _agent);
-      final res = await req.close().timeout(const Duration(seconds: 15));
+      final res = await req.close().timeout(timeout);
       if (res.statusCode != 200) return null;
-      return jsonDecode(await res.transform(utf8.decoder).join());
+      return jsonDecode(await res.transform(utf8.decoder).join().timeout(timeout));
     } finally {
-      client.close();
+      client.close(force: true);
     }
   }
 
@@ -376,10 +641,11 @@ class ReferenceAudio {
       if (!await _cacheFile.exists()) return;
       final decoded = jsonDecode(await _cacheFile.readAsString());
       if (decoded is! Map) return;
+      final schemaMatches = decoded['schema'] == _cacheSchema;
       for (final e in decoded.entries) {
         if (e.key is! String || e.value is! Map) continue;
         final m = e.value as Map;
-        final t = (m['t'] as num?)?.toInt() ?? 0;
+        final t = schemaMatches ? ((m['t'] as num?)?.toInt() ?? 0) : 0;
         final raw = m['v'];
         final clips = <ReferenceClip>[
           if (raw is List)
@@ -388,7 +654,9 @@ class ReferenceAudio {
                 if (ReferenceClip.fromJson(Map<String, dynamic>.from(x)) case final c?) c,
               ],
         ];
-        _cache[e.key as String] = (fetchedAt: t, clips: clips);
+        if (clips.isNotEmpty || schemaMatches) {
+          _cache[e.key as String] = (fetchedAt: t, clips: clips);
+        }
       }
     } catch (e) {
       debugPrint('reference audio cache read: $e');
@@ -396,7 +664,8 @@ class ReferenceAudio {
   }
 
   void _saveCache() {
-    final payload = {
+    final payload = <String, dynamic>{
+      'schema': _cacheSchema,
       for (final e in _cache.entries)
         e.key: {
           't': e.value.fetchedAt,

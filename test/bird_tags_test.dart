@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:birdsong_app/engine/labels.dart';
 import 'package:birdsong_app/native/bird_tags.dart';
 import 'package:birdsong_app/native/species_traits.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,5 +87,98 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('BoCC5 conservation tags classify Red and Amber species and union with OR', () {
+    final swiftTags = tagsForSpecies(sci: 'Apus apus', common: 'Common Swift');
+    expect(swiftTags.map((t) => t.id), contains('bocc_red'));
+    expect(swiftTags.firstWhere((t) => t.id == 'bocc_red').label, 'Endangered');
+
+    final thrushTags = tagsForSpecies(sci: 'Turdus philomelos', common: 'Song Thrush');
+    expect(thrushTags.map((t) => t.id), contains('bocc_amber'));
+    expect(thrushTags.firstWhere((t) => t.id == 'bocc_amber').label, 'At risk');
+
+    expect(
+      speciesMatchesTags(tagIds: const {'bocc_red', 'bocc_amber'}, sci: 'Apus apus', common: 'Common Swift'),
+      isTrue,
+    );
+    expect(
+      speciesMatchesTags(tagIds: const {'bocc_red', 'bocc_amber'}, sci: 'Turdus philomelos', common: 'Song Thrush'),
+      isTrue,
+    );
+    expect(
+      speciesMatchesTags(tagIds: const {'bocc_red', 'bocc_amber'}, sci: 'Erithacus rubecula', common: 'European Robin'),
+      isFalse,
+    );
+  });
+
+  test('bats receive bats and nocturnal tags and do not match bird groups', () {
+    final pipTags = tagsForSpecies(sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle');
+    expect(pipTags.map((t) => t.id), containsAll(['bats', 'nocturnal']));
+    expect(
+      tagsForSpecies(sci: 'Erithacus rubecula', common: 'European Robin', starred: true).map((t) => t.id),
+      contains('starred'),
+    );
+    expect(
+      speciesMatchesTags(tagIds: const {'starred'}, sci: 'Erithacus rubecula', common: 'European Robin', starred: true),
+      isTrue,
+    );
+    expect(
+      speciesMatchesTags(tagIds: const {'starred'}, sci: 'Erithacus rubecula', common: 'European Robin', starred: false),
+      isFalse,
+    );
+    expect(
+      speciesMatchesTags(tagIds: const {'bats'}, sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle'),
+      isTrue,
+    );
+    expect(
+      speciesMatchesTags(tagIds: const {'songbirds', 'owls'}, sci: 'Pipistrellus pipistrellus', common: 'Common Pipistrelle'),
+      isFalse,
+    );
+
+    final longEaredOwl = tagsForSpecies(
+      sci: 'Asio otus',
+      common: 'Long-eared Owl',
+      trait: const SpeciesTrait(order: 'Strigiformes', family: 'Strigidae'),
+    );
+    expect(longEaredOwl.map((t) => t.id), containsAll(['owls', 'nocturnal']));
+    expect(longEaredOwl.map((t) => t.id), isNot(contains('bats')));
+  });
+
+  test('every non-context species group has a bundled PNG asset icon', () {
+    for (final t in allBirdTags) {
+      if (t.isContext) {
+        expect(t.assetPath, isNull);
+      } else {
+        expect(t.assetPath, 'assets/icons/species/${t.id}.png');
+        expect(File(t.assetPath!).existsSync(), isTrue, reason: 'Missing ${t.assetPath}');
+      }
+    }
+  });
+
+  test('taxonClassOf recognises supported bat genera and avoids false matches on bird common names', () {
+    for (final sci in const [
+      'Barbastella barbastellus',
+      'Vespertilio murinus',
+      'Tadarida teniotis',
+      'Miniopterus schreibersii',
+      'Hypsugo savii',
+    ]) {
+      expect(taxonClassOf(sci, ''), 'mammalia', reason: sci);
+    }
+
+    for (final pair in const [
+      ('Merops apiaster', 'European Bee-eater'),
+      ('Passerella iliaca', 'Fox Sparrow'),
+      ('Locustella naevia', 'Grasshopper Warbler'),
+      ('Macheiramphus alcinus', 'Bat Hawk'),
+      ('Piaya cayana', 'Squirrel Cuckoo'),
+    ]) {
+      expect(taxonClassOf(pair.$1, pair.$2), '', reason: '${pair.$1} (${pair.$2})');
+    }
+
+    expect(taxonClassOf('Vulpes vulpes', 'Red Fox'), 'mammalia');
+    expect(taxonClassOf('Unknownus sp', 'Common Frog'), 'amphibia');
+    expect(taxonClassOf('Unknownus sp', 'Field Cricket'), 'insecta');
   });
 }

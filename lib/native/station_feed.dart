@@ -7,26 +7,34 @@ import 'package:flutter/foundation.dart';
 
 import '../settings.dart';
 import 'station_archive.dart';
+import 'station_filter.dart';
 
 /// A remote station's plate: what it heard over a period, or on one day,
 /// asked of BirdNET-Go (its /api/v2) or of a public BirdWeather station
 /// (its GraphQL), as the web plate asks them (assets/web/index.html,
 /// fetchSpecies, fetchSpeciesBW, loadExtras). Asked again every minute.
 
-/// The four periods of the web plate.
+/// The periods of the plate.
 enum Span {
   today('Today', 'Today'),
   week('Seven days', 'Week'),
   month('Thirty days', 'Month'),
-  all('Since records began', 'All');
+  all('Since records began', 'All'),
+  custom('Custom range', 'Custom');
 
   const Span(this.label, this.short);
   final String label;
 
-  /// The word on a phone, where the four share a corner.
+  /// The word on a phone, where the periods share a corner.
   final String short;
 
-  Span get next => Span.values[(index + 1) % Span.values.length];
+  /// Cycles through the four standard periods (and back to Today from Custom).
+  Span get next => switch (this) {
+        Span.today => Span.week,
+        Span.week => Span.month,
+        Span.month => Span.all,
+        Span.all || Span.custom => Span.today,
+      };
 }
 
 /// Which part of the day a station's plate counts: all of it, the hours
@@ -138,6 +146,12 @@ class StationSpecies {
     required this.sci,
     required this.common,
     required this.count,
+    int? rawCount,
+    this.activeMinutes = 0,
+    this.visits = 0,
+    this.isBat = false,
+    this.displayWeight,
+    this.sources = const [],
     this.first,
     this.last,
     this.maxConf = 0,
@@ -145,11 +159,17 @@ class StationSpecies {
     this.daysKnown = 0,
     this.hourly,
     this.bwId,
-  });
+  }) : rawCount = rawCount ?? count;
 
   final String sci;
   final String common;
   final int count;
+  final int rawCount;
+  final int activeMinutes;
+  final int visits;
+  final bool isBat;
+  final double? displayWeight;
+  final List<String> sources;
   final DateTime? first;
   final DateTime? last;
   final double maxConf;
@@ -165,16 +185,61 @@ class StationSpecies {
   /// The same species, heard [n] times (the day or the night alone), with
   /// [byHour] in place of its hours when the recount has them.
   StationSpecies withCount(int n, {List<int>? byHour}) => StationSpecies(
-      sci: sci,
-      common: common,
-      count: n,
-      first: first,
-      last: last,
-      maxConf: maxConf,
-      avgConf: avgConf,
-      daysKnown: daysKnown,
-      hourly: byHour ?? hourly,
-      bwId: bwId);
+        sci: sci,
+        common: common,
+        count: n,
+        rawCount: rawCount,
+        activeMinutes: activeMinutes,
+        visits: visits,
+        isBat: isBat,
+        displayWeight: displayWeight,
+        sources: sources,
+        first: first,
+        last: last,
+        maxConf: maxConf,
+        avgConf: avgConf,
+        daysKnown: daysKnown,
+        hourly: byHour ?? hourly,
+        bwId: bwId,
+      );
+
+  StationSpecies withDisplayWeight(double weight) => StationSpecies(
+        sci: sci,
+        common: common,
+        count: count,
+        rawCount: rawCount,
+        activeMinutes: activeMinutes,
+        visits: visits,
+        isBat: isBat,
+        displayWeight: weight,
+        sources: sources,
+        first: first,
+        last: last,
+        maxConf: maxConf,
+        avgConf: avgConf,
+        daysKnown: daysKnown,
+        hourly: hourly,
+        bwId: bwId,
+      );
+
+  StationSpecies withBwId(String id) => StationSpecies(
+        sci: sci,
+        common: common,
+        count: count,
+        rawCount: rawCount,
+        activeMinutes: activeMinutes,
+        visits: visits,
+        isBat: isBat,
+        displayWeight: displayWeight,
+        sources: sources,
+        first: first,
+        last: last,
+        maxConf: maxConf,
+        avgConf: avgConf,
+        daysKnown: daysKnown,
+        hourly: hourly,
+        bwId: id,
+      );
 }
 
 /// One of a species' latest recordings at a station.
@@ -212,6 +277,11 @@ class StationCall {
     this.spectrogramUrl,
     this.clip,
     this.daysKnown = 0,
+    this.sourceId,
+    this.sourceName,
+    this.modelType,
+    this.speciesClass,
+    this.bwSpeciesId,
   });
 
   /// The station's own number for it.
@@ -231,6 +301,21 @@ class StationCall {
 
   /// Days since the station first heard this species, when it says.
   final int daysKnown;
+
+  /// Audio input identifier on multi-mic BirdNET-Go stations (`sourceId` / `source_id`).
+  final String? sourceId;
+
+  /// Human-readable audio input label (`sourceName` / `source_name`).
+  final String? sourceName;
+
+  /// Classifier type (`"bird"` or `"bat"`).
+  final String? modelType;
+
+  /// Taxon classification from BirdWeather (`"avian"` or `"bat"`).
+  final String? speciesClass;
+
+  /// BirdWeather's species ID for archival queries without losing per-species lookups.
+  final String? bwSpeciesId;
 }
 
 /// BirdNET-Go's daily lists for several [dates] ({date: [{scientific_name,
@@ -258,6 +343,9 @@ Map<String, (int, int)> daySumsOf(Object? j, List<String> dates) {
 String _two(int n) => n.toString().padLeft(2, '0');
 String ymd(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
 DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
+DateTime _addDays(DateTime d, int days) => DateTime(d.year, d.month, d.day + days);
+int _daysBetween(DateTime a, DateTime b) =>
+    DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 /// "Sat 21 Nov", with the year when it isn't this one.
 String dayWords(DateTime d) {
@@ -272,9 +360,19 @@ String dayWords(DateTime d) {
 Map<String, dynamic>? dayWeather(Object? j, {required bool today}) {
   final rows = (j is Map ? j['data'] : j);
   if (rows is! List) return null;
+  final bareTime = RegExp(r'^\d{1,2}:\d{2}(:\d{2})?$');
   int mins(Map r) {
-    final p = '${r['time']}'.split(':');
-    return p.length < 2 ? -1 : (int.tryParse(p[0]) ?? 0) * 60 + (int.tryParse(p[1]) ?? 0);
+    final raw = r['time'];
+    if (raw is! String || raw.isEmpty) return -1;
+    if (bareTime.hasMatch(raw)) {
+      final p = raw.split(':');
+      final h = int.tryParse(p[0]), m = int.tryParse(p[1]);
+      return h != null && m != null ? h * 60 + m : -1;
+    }
+    final parsed = DateTime.tryParse(raw.replaceFirst(' ', 'T'));
+    if (parsed == null) return -1;
+    final dt = parsed.isUtc ? parsed.toLocal() : parsed;
+    return dt.hour * 60 + dt.minute;
   }
   Map? best;
   for (final r in rows) {
@@ -297,6 +395,36 @@ Map<String, dynamic>? dayWeather(Object? j, {required bool today}) {
     _ => null,
   };
   return {'temperatureC': best['temperature'], if (symbol != null) 'symbol': symbol};
+}
+
+/// Resolves a single day's BirdNET-Go weather using [fetchHourly].
+/// For today, if BirdNET-Go has not logged any hourly reading yet (e.g.
+/// shortly after midnight before the first poll or detection), falls back
+/// to the latest reading from the previous day until today updates.
+Future<Map<String, dynamic>?> resolveDayWeather(
+  Future<Object?> Function(DateTime day) fetchHourly,
+  DateTime day, {
+  DateTime? now,
+}) async {
+  final today = _dayOf(now ?? DateTime.now());
+  final target = _dayOf(day);
+  final isToday = target == today;
+  Map<String, dynamic>? read(Object? j, {required bool latest}) =>
+      dayWeather(j, today: latest);
+  try {
+    final current = read(await fetchHourly(target), latest: isToday);
+    if (current != null || !isToday) return current;
+  } catch (_) {
+    if (!isToday) return null;
+  }
+  try {
+    return read(
+      await fetchHourly(target.subtract(const Duration(days: 1))),
+      latest: true,
+    );
+  } catch (_) {
+    return null;
+  }
 }
 
 /// A station's time: "2026-11-20 07:42:10", an ISO stamp, or a bare
@@ -327,11 +455,14 @@ List<StationSpecies> birdnetRows(Object? j, DateTime day) {
     final sci = (o['scientific_name'] ?? o['scientificName'] ?? '') as String;
     final count = ((o['count'] ?? o['total'] ?? o['count_in_period'] ?? 0) as num).toInt();
     if (sci.isEmpty || count <= 0) continue;
+    final common = (o['common_name'] ?? o['commonName'] ?? sci) as String;
     final hourly = o['hourly_counts'];
+    final modelType = (o['model_type'] ?? o['modelType']) as String?;
     out.add(StationSpecies(
       sci: sci,
-      common: (o['common_name'] ?? o['commonName'] ?? sci) as String,
+      common: common,
       count: count,
+      isBat: isBatSpecies(sci, common: common, modelType: modelType),
       first: stationTime(o['first_heard'] ?? o['first_seen'] ?? o['first_heard_date'], day),
       last: stationTime(o['last_heard'] ?? o['latest_heard'] ?? o['last_seen'] ?? o['latest_seen'], day),
       hourly: hourly is List && hourly.length == 24 ? [for (final h in hourly) (h as num).toInt()] : null,
@@ -344,17 +475,94 @@ List<StationSpecies> birdnetRows(Object? j, DateTime day) {
   return out;
 }
 
+/// Merges `visits`, `activeMinutes`, `hourly`, `sources`, and archived-only
+/// species (such as bats dropped by BirdNET-Go's summary endpoint) from
+/// locally archived detections onto a remote period summary, preserving the
+/// remote summary's full-period call counts.
+List<StationSpecies> mergeArchivedVisits(
+  List<StationSpecies> summary,
+  List<StationSpecies> archived,
+) {
+  if (archived.isEmpty) return summary;
+  final bySci = <String, StationSpecies>{for (final a in archived) a.sci: a};
+  final seen = <String>{};
+  final out = <StationSpecies>[];
+  for (final s in summary) {
+    seen.add(s.sci);
+    final a = bySci[s.sci];
+    if (a == null) {
+      out.add(s);
+      continue;
+    }
+    final first = s.first == null
+        ? a.first
+        : (a.first != null && a.first!.isBefore(s.first!) ? a.first : s.first);
+    final last = s.last == null
+        ? a.last
+        : (a.last != null && a.last!.isAfter(s.last!) ? a.last : s.last);
+    out.add(StationSpecies(
+      sci: s.sci,
+      common: s.common == s.sci && a.common.isNotEmpty ? a.common : s.common,
+      count: s.count,
+      rawCount: s.rawCount,
+      activeMinutes: a.activeMinutes > 0 ? a.activeMinutes : s.activeMinutes,
+      visits: a.visits > 0 ? a.visits : s.visits,
+      isBat: s.isBat || a.isBat,
+      displayWeight: s.displayWeight,
+      sources: s.sources.isNotEmpty ? s.sources : a.sources,
+      first: first,
+      last: last,
+      maxConf: s.maxConf > 0 ? s.maxConf : a.maxConf,
+      avgConf: s.avgConf > 0 ? s.avgConf : a.avgConf,
+      daysKnown: s.daysKnown > 0 ? s.daysKnown : a.daysKnown,
+      hourly: s.hourly ?? a.hourly,
+      bwId: s.bwId ?? a.bwId,
+    ));
+  }
+  for (final a in archived) {
+    if (!seen.contains(a.sci)) out.add(a);
+  }
+  out.sort((a, b) => b.count.compareTo(a.count));
+  return out;
+}
+
 class StationFeed extends ChangeNotifier {
   /// [root] is the app's data folder: each day shown is kept there in the
   /// session format, and the station's back days filled in
   /// (station_archive.dart).
-  StationFeed(this.station, {Directory? root, bool Function()? keepPast}) {
+  StationFeed(
+    this.station, {
+    Directory? root,
+    bool Function()? keepPast,
+    bool autoLoad = true,
+    DateTime Function()? clock,
+  })  : _autoLoad = autoLoad,
+        _now = clock ?? DateTime.now {
     if (root != null) archive = StationArchive(root, this, keepPast: keepPast);
-    _timer = Timer.periodic(const Duration(minutes: 1), (_) => load(quiet: true));
-    load();
+    if (_autoLoad) {
+      _timer = Timer.periodic(const Duration(minutes: 1), (_) => load(quiet: true));
+      load();
+    }
   }
 
-  final Station station;
+  final bool _autoLoad;
+  final DateTime Function() _now;
+  Station station;
+
+  /// Calls for the currently viewed single day when available (kept in memory for
+  /// Field Note summaries; cleared for multi-day summary ranges).
+  List<StationCall>? dayCalls;
+
+  void updateStation(Station next) {
+    final changedFilter = station.filterSignature != next.filterSignature;
+    final changedName = station.name != next.name;
+    station = next;
+    if (changedFilter) {
+      load();
+    } else if (changedName) {
+      notifyListeners();
+    }
+  }
 
   /// The station's days kept on the device; null in tests.
   StationArchive? archive;
@@ -365,6 +573,9 @@ class StationFeed extends ChangeNotifier {
   /// A station opens on today.
   Span span = Span.today;
   DateTime? day;
+  DateTime? rangeEnd;
+  DateTime? customStart;
+  DateTime? customEnd;
 
   /// What the plate shows: the period's species, by the part of the day
   /// chosen ([light]).
@@ -405,6 +616,22 @@ class StationFeed extends ChangeNotifier {
   String get _bwId => station.birdweather.replaceAll(RegExp(r'\D'), '');
 
   int _run = 0;
+  final Map<String, String> _bwSpeciesIds = {};
+
+  List<StationSpecies> _rememberAndFillBwIds(List<StationSpecies> rows) {
+    for (final r in rows) {
+      if (r.bwId != null && r.bwId!.isNotEmpty) {
+        _bwSpeciesIds[r.sci] = r.bwId!;
+      }
+    }
+    return [
+      for (final r in rows)
+        if ((r.bwId == null || r.bwId!.isEmpty) && _bwSpeciesIds.containsKey(r.sci))
+          r.withBwId(_bwSpeciesIds[r.sci]!)
+        else
+          r,
+    ];
+  }
 
   @override
   void dispose() {
@@ -414,34 +641,133 @@ class StationFeed extends ChangeNotifier {
     super.dispose();
   }
 
+  void _triggerLoad() {
+    if (_autoLoad) {
+      load();
+    } else {
+      notifyListeners();
+    }
+  }
+
   void setSpan(Span s) {
     span = s;
     day = null;
-    load();
+    rangeEnd = null;
+    if (s == Span.custom && (customStart == null || customEnd == null)) {
+      final today = _dayOf(_now());
+      customStart ??= _addDays(today, -6);
+      customEnd ??= today;
+    }
+    _triggerLoad();
   }
 
-  /// Show [d] alone (the calendar, or the index's ‹ ›).
+  /// Show an arbitrary inclusive date range `[start .. end]`.
+  void setCustomRange(DateTime start, DateTime end) {
+    final today = _dayOf(_now());
+    var s = _dayOf(start);
+    var e = _dayOf(end);
+    if (s.isAfter(today)) s = today;
+    if (e.isAfter(today)) e = today;
+    if (s.isAfter(e)) {
+      final tmp = s;
+      s = e;
+      e = tmp;
+    }
+    span = Span.custom;
+    day = null;
+    rangeEnd = null;
+    customStart = s;
+    customEnd = e;
+    _triggerLoad();
+  }
+
+  /// Show [d] alone (the calendar, or the index's ‹ › in Today/day mode).
   void setDay(DateTime d) {
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     final x = _dayOf(d);
-    day = x.isAfter(today) ? today : x;
-    load();
+    final clamped = x.isAfter(today) ? today : x;
+    day = (clamped == today && span == Span.today) ? null : clamped;
+    rangeEnd = null;
+    _triggerLoad();
   }
 
-  /// The day shown, or today for the periods, a day on or back.
-  void stepDay(int by) => setDay((day ?? _dayOf(DateTime.now())).add(Duration(days: by)));
+  /// Step backwards or forwards by the unit of what is currently shown:
+  /// days in Today/single-day mode, weeks in Week mode, calendar months in
+  /// Month mode, or the chosen span length in Custom mode.
+  void stepDay(int by) {
+    if (by == 0) return;
+    final today = _dayOf(_now());
+    if (day != null || span == Span.today) {
+      setDay(_addDays(day ?? today, by));
+      return;
+    }
+    switch (span) {
+      case Span.week:
+        final end = _addDays(rangeEnd ?? today, by * 7);
+        rangeEnd = !end.isBefore(today) ? null : end;
+        _triggerLoad();
+      case Span.month:
+        if (by < 0) {
+          final base = rangeEnd ?? today;
+          rangeEnd = DateTime(base.year, base.month + by + 1, 0);
+          _triggerLoad();
+        } else if (rangeEnd != null) {
+          final nextMonthStart = DateTime(rangeEnd!.year, rangeEnd!.month + by, 1);
+          final currentMonthStart = DateTime(today.year, today.month, 1);
+          rangeEnd = !nextMonthStart.isBefore(currentMonthStart)
+              ? null
+              : DateTime(nextMonthStart.year, nextMonthStart.month + 1, 0);
+          _triggerLoad();
+        }
+      case Span.custom:
+        final (s, e) = _range;
+        final len = _daysBetween(s, e) + 1;
+        var nextStart = _addDays(s, by * len);
+        var nextEnd = _addDays(e, by * len);
+        if (nextEnd.isAfter(today)) {
+          nextEnd = today;
+          nextStart = _addDays(today, -(len - 1));
+        }
+        customStart = nextStart;
+        customEnd = nextEnd;
+        _triggerLoad();
+      case Span.all:
+      case Span.today:
+        break;
+    }
+  }
 
-  bool get canStepBack => since == null || (day ?? _dayOf(DateTime.now())).isAfter(_dayOf(since!));
-  bool get canStepOn => day != null && day!.isBefore(_dayOf(DateTime.now()));
+  bool get canStepBack {
+    if (day == null && span == Span.all) return false;
+    final (from, _) = _range;
+    return since == null || from.isAfter(_dayOf(since!));
+  }
+
+  bool get canStepOn {
+    if (day == null && span == Span.all) return false;
+    final (_, to) = _range;
+    return to.isBefore(_dayOf(_now()));
+  }
 
   /// The period or day in words, for the heading.
   String get showing {
     final d = day;
-    if (d == null) return span.label;
-    final today = _dayOf(DateTime.now());
-    if (d == today) return 'Today';
-    if (d == today.subtract(const Duration(days: 1))) return 'Yesterday';
-    return dayWords(d);
+    if (d != null) {
+      final today = _dayOf(_now());
+      if (d == today) return 'Today';
+      if (d == _addDays(today, -1)) return 'Yesterday';
+      return dayWords(d);
+    }
+    if (span == Span.week && rangeEnd != null) return 'Week to ${dayWords(rangeEnd!)}';
+    if (span == Span.month && rangeEnd != null) {
+      const months = [
+        'January', 'February', 'March', 'April', 'May', 'June',
+        'July', 'August', 'September', 'October', 'November', 'December',
+      ];
+      return '${months[rangeEnd!.month - 1]} ${rangeEnd!.year}';
+    }
+    if (span == Span.custom) return dates;
+    return span.label;
   }
 
   /// The dates the plate covers, in words: "Sun 15 Nov – Sat 21 Nov", or
@@ -454,16 +780,30 @@ class StationFeed extends ChangeNotifier {
     return '${dayWords(from)} – ${dayWords(to)}';
   }
 
+  /// The active date range `(from, to)` (inclusive).
+  (DateTime, DateTime) get range => _range;
+
   /// The dates asked for: from, and to (inclusive for BirdNET-Go).
   (DateTime, DateTime) get _range {
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     final d = day;
     if (d != null) return (d, d);
     return switch (span) {
       Span.today => (today, today),
-      Span.week => (today.subtract(const Duration(days: 6)), today),
-      Span.month => (today.subtract(const Duration(days: 29)), today),
+      Span.week => () {
+          final end = rangeEnd ?? today;
+          return (_addDays(end, -6), end);
+        }(),
+      Span.month => () {
+          final end = rangeEnd;
+          if (end == null) return (_addDays(today, -29), today);
+          return (DateTime(end.year, end.month, 1), end);
+        }(),
       Span.all => (since ?? DateTime(2015), today),
+      Span.custom => (
+          customStart ?? _addDays(today, -6),
+          customEnd ?? today,
+        ),
     };
   }
 
@@ -475,7 +815,7 @@ class StationFeed extends ChangeNotifier {
       notifyListeners();
     }
     try {
-      var got = _bw ? await _speciesBW() : await _speciesGo();
+      var (got, fetchedCalls) = _bw ? await _speciesBW() : await _speciesGo();
       if (run != _run) return;
       lightNote = null;
       if (light != Light.all && !_bw) {
@@ -492,6 +832,7 @@ class StationFeed extends ChangeNotifier {
         }
       }
       species = got;
+      dayCalls = fetchedCalls;
       error = null;
       // one day on show: keep it (today's again, as it fills); then the
       // back days, quietly
@@ -533,20 +874,82 @@ class StationFeed extends ChangeNotifier {
     return jsonDecode(body);
   }
 
-  Future<List<StationSpecies>> _speciesGo() async {
+  Future<(List<StationSpecies>, List<StationCall>?)> _speciesGo() async {
     final (from, to) = _range;
-    final today = _dayOf(DateTime.now());
+    final today = _dayOf(_now());
     // One day is counted from the raw detections: BirdNET-Go's daily summary
     // leaves out bat species the detections list has (its own page shows
     // them). A range keeps the summary, which is small enough to ask for whole.
     final List<StationSpecies> rows;
+    List<StationCall>? fetchedCalls;
     if (from == to) {
-      rows = await _dayFromDetections(from);
+      (rows, fetchedCalls) = await _dayFromDetections(from);
     } else {
-      final j = await _get(day == null && span == Span.all
-          ? '/api/v2/analytics/species/summary'
-          : '/api/v2/analytics/species/summary?start_date=${ymd(from)}&end_date=${ymd(to)}');
-      rows = birdnetRows(j, today);
+      fetchedCalls = null;
+      if (day == null && span == Span.all) {
+        final saved = archive == null ? null : await archive!.allSavedCalls(before: today);
+        List<StationCall>? todayCalls;
+        try {
+          todayCalls = await _callsGo(today);
+        } catch (_) {
+          todayCalls = null;
+        }
+        final combined = [
+          ...?saved?.calls,
+          ...?todayCalls,
+        ];
+        final isArchiveComplete = archive != null &&
+            since != null &&
+            saved != null &&
+            todayCalls != null &&
+            saved.savedDays >= today.difference(_dayOf(since!)).inDays &&
+            combined.isNotEmpty;
+        if (isArchiveComplete) {
+          rows = speciesOfCalls(combined, filter: station.filterConfig);
+        } else {
+          final j = await _get('/api/v2/analytics/species/summary');
+          final summaryRows = birdnetRows(j, today);
+          if (combined.isNotEmpty) {
+            final archivedRows = speciesOfCalls(combined, filter: station.filterConfig);
+            rows = applyStationWeights(mergeArchivedVisits(summaryRows, archivedRows), station.filterConfig);
+          } else {
+            rows = applyStationWeights(summaryRows, station.filterConfig);
+          }
+        }
+      } else {
+        List<StationSpecies>? fromArchive;
+        List<StationSpecies>? archivedPartial;
+        if (archive != null) {
+          final pastTo = to.isBefore(today) ? to : today.subtract(const Duration(days: 1));
+          final partial = from.isAfter(pastTo)
+              ? (calls: <StationCall>[], savedDays: 0, totalDays: 0, complete: true)
+              : await archive!.callsInRangePartial(from, pastTo);
+          List<StationCall>? todayCalls;
+          if (!to.isBefore(today)) {
+            try {
+              todayCalls = await _callsGo(today);
+            } catch (_) {
+              todayCalls = null;
+            }
+          }
+          final combined = [...partial.calls, ...?todayCalls];
+          if (partial.complete && (to.isBefore(today) || todayCalls != null)) {
+            fromArchive = speciesOfCalls(combined, filter: station.filterConfig);
+          } else if (combined.isNotEmpty) {
+            archivedPartial = speciesOfCalls(combined, filter: station.filterConfig);
+          }
+        }
+        if (fromArchive != null) {
+          rows = fromArchive;
+        } else {
+          final j = await _get('/api/v2/analytics/species/summary?start_date=${ymd(from)}&end_date=${ymd(to)}');
+          final summaryRows = birdnetRows(j, today);
+          rows = applyStationWeights(
+            archivedPartial == null ? summaryRows : mergeArchivedVisits(summaryRows, archivedPartial),
+            station.filterConfig,
+          );
+        }
+      }
     }
     // how far back the station goes: its longest-known species
     if (since == null && rows.isNotEmpty) {
@@ -554,17 +957,14 @@ class StationFeed extends ChangeNotifier {
       if (known > 0) since = today.subtract(Duration(days: known));
     }
     _placeGo();
-    // one day: its weather, as BirdNET-Go logged it
+    // one day: its weather, as BirdNET-Go logged it (carrying over
+    // yesterday's latest reading until today updates)
     if (from == to) {
-      try {
-        weather = dayWeather(await _get('/api/v2/weather/hourly/${ymd(from)}'), today: from == today);
-      } catch (_) {
-        weather = null;
-      }
+      weather = await weatherOn(from);
     } else {
       weather = null;
     }
-    return rows;
+    return (rows, fetchedCalls);
   }
 
   bool _askedPlace = false;
@@ -629,12 +1029,26 @@ class StationFeed extends ChangeNotifier {
   /// One day's species, counted from the raw detections rather than the
   /// summary. Falls back to the day's summary if the station won't list its
   /// calls.
-  Future<List<StationSpecies>> _dayFromDetections(DateTime d) async {
+  Future<(List<StationSpecies>, List<StationCall>?)> _dayFromDetections(DateTime d) async {
+    final today = _dayOf(_now());
+    if (d.isBefore(today) && archive != null) {
+      final cached = await archive!.callsOn(d, requireComplete: true);
+      if (cached != null) {
+        return (speciesOfCalls(cached, filter: station.filterConfig), cached);
+      }
+    }
     try {
-      return speciesOfCalls(await _callsGo(d));
+      final calls = await _callsGo(d);
+      return (speciesOfCalls(calls, filter: station.filterConfig), calls);
     } catch (e) {
       debugPrint('station day from detections: $e');
-      return birdnetRows(await _get('/api/v2/analytics/species/daily?date=${ymd(d)}'), d);
+      return (
+        applyStationWeights(
+          birdnetRows(await _get('/api/v2/analytics/species/daily?date=${ymd(d)}'), d),
+          station.filterConfig,
+        ),
+        null,
+      );
     }
   }
 
@@ -663,6 +1077,24 @@ class StationFeed extends ChangeNotifier {
         final sci = '${r['scientificName'] ?? r['scientific_name'] ?? ''}';
         if (at == null || sci.isEmpty) continue;
         final id = (r['id'] as num?)?.toInt();
+        final srcMap = r['source'] is Map ? r['source'] as Map : null;
+        final sourceId = _cleanSourceId([
+          r['sourceId'],
+          r['source_id'],
+          srcMap?['id'],
+          if (r['source'] is String) r['source'],
+        ]);
+        final sourceName = _cleanSourceId([
+          r['sourceName'],
+          r['source_name'],
+          srcMap?['name'],
+        ]);
+        final modelType = _firstText([
+          r['modelType'],
+          r['model_type'],
+          r['detectionType'],
+          r['detection_type'],
+        ]);
         out.add(StationCall(
           id: id ?? seen,
           at: at,
@@ -673,6 +1105,9 @@ class StationFeed extends ChangeNotifier {
           daysKnown: ((r['daysSinceFirstSeen'] ?? r['days_since_first_seen'] ?? 0) as num).toInt(),
           audioUrl: id != null && r['spectrogramOnly'] != true ? '$_base/api/v2/audio/$id' : null,
           spectrogramUrl: id != null ? '$_base/api/v2/spectrogram/$id?size=md' : null,
+          sourceId: sourceId,
+          sourceName: sourceName,
+          modelType: modelType,
         ));
       }
       final total = j is Map ? (j['total'] as num?)?.toInt() : null;
@@ -688,7 +1123,7 @@ class StationFeed extends ChangeNotifier {
     for (var page = 0; page < 100; page++) {
       final j = await _gql(
           r'query($ids:[ID!],$p:InputDuration,$after:String){detections(stationIds:$ids,period:$p,first:100,after:$after)'
-          r'{pageInfo{hasNextPage endCursor} nodes{id timestamp confidence species{commonName scientificName}'
+          r'{pageInfo{hasNextPage endCursor} nodes{id timestamp confidence species{id commonName scientificName classification}'
           r' soundscape{url startTime endTime}}}}',
           {'ids': [_bwId], 'p': _bwPeriod((d, d)), 'after': after});
       final c = (j['detections'] as Map?) ?? const {};
@@ -708,6 +1143,8 @@ class StationFeed extends ChangeNotifier {
           confidence: ((n['confidence'] ?? 0) as num).toDouble(),
           audioUrl: sc['url'] as String?,
           clip: a != null && b != null && b > a ? (a, b) : null,
+          speciesClass: sp['classification'] as String?,
+          bwSpeciesId: sp['id'] != null ? '${sp['id']}' : null,
         ));
       }
       final info = (c['pageInfo'] as Map?) ?? const {};
@@ -745,13 +1182,10 @@ class StationFeed extends ChangeNotifier {
   }
 
   /// BirdNET-Go's weather on [d], as a session keeps it; null without it.
-  Future<Map<String, dynamic>?> weatherOn(DateTime d) async {
-    if (_bw) return null;
-    try {
-      return dayWeather(await _get('/api/v2/weather/hourly/${ymd(d)}'), today: d == _dayOf(DateTime.now()));
-    } catch (_) {
-      return null;
-    }
+  /// For today, falls back to yesterday's latest reading until today updates.
+  Future<Map<String, dynamic>?> weatherOn(DateTime d) {
+    if (_bw) return Future.value(null);
+    return resolveDayWeather((x) => _get('/api/v2/weather/hourly/${ymd(x)}'), d);
   }
 
   // ---- BirdWeather -------------------------------------------------------------
@@ -785,7 +1219,7 @@ class StationFeed extends ChangeNotifier {
 
   bool _checked = false;
 
-  Future<List<StationSpecies>> _speciesBW() async {
+  Future<(List<StationSpecies>, List<StationCall>?)> _speciesBW() async {
     if (!_checked) {
       // once: the station exists and is public, when its records begin,
       // its time zone and where it is
@@ -801,13 +1235,37 @@ class StationFeed extends ChangeNotifier {
       }
       _checked = true;
     }
+    final (from, to) = _range;
+    final today = _dayOf(_now());
+    if (from == to && from.isBefore(today) && archive != null) {
+      final cached = await archive!.callsOn(from, requireComplete: true);
+      if (cached != null) {
+        return (_rememberAndFillBwIds(speciesOfCalls(cached, filter: station.filterConfig)), cached);
+      }
+    }
+    List<StationSpecies>? archivedForRange;
+    if (from != to && archive != null) {
+      if (day == null && span == Span.all) {
+        final saved = await archive!.allSavedCalls();
+        if (saved.calls.isNotEmpty) {
+          archivedForRange = speciesOfCalls(saved.calls, filter: station.filterConfig);
+        }
+      } else {
+        final partial = await archive!.callsInRangePartial(from, to);
+        if (partial.complete && to.isBefore(today)) {
+          return (_rememberAndFillBwIds(speciesOfCalls(partial.calls, filter: station.filterConfig)), null);
+        }
+        if (partial.calls.isNotEmpty) {
+          archivedForRange = speciesOfCalls(partial.calls, filter: station.filterConfig);
+        }
+      }
+    }
     final d = await _gql(
         r'query($ids:[ID!],$p:InputDuration){topSpecies(stationIds:$ids,period:$p,limit:500)'
-        r'{count speciesId species{commonName scientificName}}'
+        r'{count speciesId species{commonName scientificName classification}}'
         r' detections(stationIds:$ids,period:$p,first:20){nodes{timestamp species{scientificName}}}}',
         {'ids': [_bwId], 'p': _bwPeriod()});
     final lastBySci = <String, DateTime>{};
-    final today = _dayOf(DateTime.now());
     for (final n in (((d['detections'] as Map?)?['nodes'] as List?) ?? const [])) {
       if (n is! Map) continue;
       final at = stationTime(n['timestamp'], day ?? today);
@@ -821,17 +1279,22 @@ class StationFeed extends ChangeNotifier {
       if (o is! Map) continue;
       final s = (o['species'] as Map?) ?? const {};
       final sci = (s['scientificName'] ?? '') as String;
+      final common = (s['commonName'] ?? sci) as String;
       final count = ((o['count'] ?? 0) as num).toInt();
       if (sci.isEmpty || count <= 0) continue;
       out.add(StationSpecies(
           sci: sci,
-          common: (s['commonName'] ?? sci) as String,
+          common: common,
           count: count,
+          isBat: isBatSpecies(sci, common: common, classification: s['classification'] as String?),
           last: lastBySci[sci],
-          bwId: '${o['speciesId']}'));
+          bwId: o['speciesId'] != null ? '${o['speciesId']}' : null));
     }
-    out.sort((a, b) => b.count.compareTo(a.count));
-    return out;
+    final weighted = applyStationWeights(
+      archivedForRange == null ? out : mergeArchivedVisits(out, archivedForRange),
+      station.filterConfig,
+    );
+    return (_rememberAndFillBwIds(weighted), null);
   }
 
   // ---- a bird's card -------------------------------------------------------------
@@ -843,9 +1306,10 @@ class StationFeed extends ChangeNotifier {
     try {
       if (_bw) {
         if (s.bwId == null) return null;
-        final short = day != null || span == Span.today || span == Span.week;
-        final today = _dayOf(DateTime.now());
-        final r = short ? _range : (today.subtract(const Duration(days: 6)), today);
+        final (from, to) = _range;
+        final short = day != null || span == Span.today || span == Span.week || to.difference(from).inDays <= 6;
+        final today = _dayOf(_now());
+        final r = short ? _range : (_addDays(today, -6), today);
         final d = await _gql(
             r'query($sp:ID,$ids:[ID!],$p:InputDuration){species(id:$sp){detectionCounts(period:$p,group:60,stationIds:$ids)'
             r'{bins{key count}}}}',
@@ -874,11 +1338,13 @@ class StationFeed extends ChangeNotifier {
 
   String _hoursLabel() => day != null || span == Span.today
       ? 'Calls by hour, ${day == null ? 'today' : showing}'
-      : 'Calls by hour of the day, over this period';
+      : span == Span.custom
+          ? 'Calls by hour of the day, ${dayWords(_range.$1)} – ${dayWords(_range.$2)}'
+          : 'Calls by hour of the day, over this period';
 
   /// Calls each day for the thirty days to the day shown (or today).
   Future<List<({DateTime day, int count})>?> trend(StationSpecies s) async {
-    final end = day ?? _dayOf(DateTime.now());
+    final end = day ?? _dayOf(_now());
     final start = end.subtract(const Duration(days: 29));
     try {
       final got = <String, int>{};
@@ -919,10 +1385,10 @@ class StationFeed extends ChangeNotifier {
         final d = await _gql(
             r'query($ids:[ID!],$sp:ID,$p:InputDuration){detections(stationIds:$ids,speciesId:$sp,period:$p,first:4)'
             r'{nodes{timestamp confidence soundscape{url startTime endTime}}}}',
-            {'ids': [_bwId], 'sp': s.bwId, 'p': _bwPeriod((since ?? DateTime(2015), _dayOf(DateTime.now())))});
+            {'ids': [_bwId], 'sp': s.bwId, 'p': _bwPeriod((since ?? DateTime(2015), _dayOf(_now())))});
         final out = <StationRecording>[];
         for (final n in (((d['detections'] as Map?)?['nodes'] as List?) ?? const [])) {
-          final t = stationTime((n as Map)['timestamp'], DateTime.now());
+          final t = stationTime((n as Map)['timestamp'], _now());
           if (t == null) continue;
           final sc = (n['soundscape'] as Map?) ?? const {};
           final a = (sc['startTime'] as num?)?.toDouble(), b = (sc['endTime'] as num?)?.toDouble();
@@ -941,7 +1407,7 @@ class StationFeed extends ChangeNotifier {
       final out = <StationRecording>[];
       for (final r in rows.take(4)) {
         if (r is! Map) continue;
-        final day = DateTime.tryParse('${r['date']}') ?? DateTime.now();
+        final day = DateTime.tryParse('${r['date']}') ?? _now();
         final at = stationTime(r['time'], day) ?? day;
         final w = (r['weather'] as Map?) ?? const {};
         final temp = (w['temperature'] as num?)?.round();
@@ -991,6 +1457,25 @@ class StationFeed extends ChangeNotifier {
     }
   }
 
-  @visibleForTesting
-  (DateTime, DateTime) get range => _range;
+  static String? _firstText(List<Object?> candidates) {
+    for (final c in candidates) {
+      if (c == null) continue;
+      final s = '$c'.trim();
+      if (s.isNotEmpty && s != 'null') return s;
+    }
+    return null;
+  }
+
+  static final _clipPathRe = RegExp(r'\.(wav|mp3|flac|m4a|ogg)$', caseSensitive: false);
+
+  static String? _cleanSourceId(List<Object?> candidates) {
+    for (final c in candidates) {
+      if (c == null) continue;
+      final s = '$c'.trim();
+      if (s.isEmpty || s == 'null') continue;
+      if (s.contains('/') || _clipPathRe.hasMatch(s)) continue;
+      return s;
+    }
+    return null;
+  }
 }

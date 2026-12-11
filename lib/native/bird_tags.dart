@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import 'conservation_status.dart';
 import 'species_traits.dart';
+import 'station_filter.dart' show isBatSpecies;
 
 /// A natural-history bird group or contextual tag for quick navigation across
 /// BirdCard, Filters, No pecking order, and the Codex.
@@ -16,6 +18,9 @@ class BirdTag {
   /// than taxonomic bird groups.
   final bool isContext;
 
+  /// Bundled monochrome silhouette asset for taxonomic species-group tags.
+  String? get assetPath => isContext ? null : 'assets/icons/species/$id.png';
+
   @override
   bool operator ==(Object other) => other is BirdTag && other.id == id;
 
@@ -23,12 +28,47 @@ class BirdTag {
   int get hashCode => id.hashCode;
 }
 
+/// Renders a [BirdTag]'s custom silhouette asset when available, falling back to
+/// its Material Symbol icon for contextual tags or headless test runs.
+class BirdTagIcon extends StatelessWidget {
+  const BirdTagIcon({
+    super.key,
+    required this.tag,
+    required this.size,
+    required this.color,
+    this.fill = 0.0,
+  });
+
+  final BirdTag tag;
+  final double size;
+  final Color color;
+  final double fill;
+
+  @override
+  Widget build(BuildContext context) {
+    final path = tag.assetPath;
+    if (path == null) return Icon(tag.icon, size: size, color: color, fill: fill);
+    return Image.asset(
+      path,
+      width: size,
+      height: size,
+      color: color,
+      colorBlendMode: BlendMode.srcIn,
+      filterQuality: FilterQuality.medium,
+      errorBuilder: (_, __, ___) => Icon(tag.icon, size: size, color: color),
+    );
+  }
+}
+
 /// Curated natural-history bird tags, ordered naturally for field guides.
 const allBirdTags = <BirdTag>[
   // Contextual tags
-  BirdTag('likely', 'Likely today', Symbols.my_location, isContext: true),
+  BirdTag('starred', 'Favourites', Symbols.star, isContext: true),
+  BirdTag('likely', 'Likely today', Symbols.visibility, isContext: true),
   BirdTag('heard', 'Heard by me', Symbols.favorite, isContext: true),
   BirdTag('nocturnal', 'Nocturnal', Symbols.nights_stay, isContext: true),
+  BirdTag('bocc_red', 'Endangered', Symbols.pulse_alert, isContext: true),
+  BirdTag('bocc_amber', 'At risk', Symbols.priority_high, isContext: true),
   // Taxonomic groups
   BirdTag('raptors', 'Raptors', Symbols.air),
   BirdTag('owls', 'Owls', Symbols.visibility),
@@ -45,6 +85,7 @@ const allBirdTags = <BirdTag>[
   BirdTag('swallows', 'Swallows & Swifts', Symbols.flight),
   BirdTag('pigeons', 'Pigeons & Doves', Symbols.flutter_dash),
   BirdTag('songbirds', 'Songbirds', Symbols.graphic_eq),
+  BirdTag('bats', 'Bats', Symbols.dark_mode),
 ];
 
 final Map<String, BirdTag> _tagById = {for (final t in allBirdTags) t.id: t};
@@ -210,10 +251,12 @@ List<BirdTag> tagsForSpecies({
   double? likelihoodToday,
   bool heardByMe = false,
   double? meanActiveHour,
+  bool starred = false,
 }) {
   final ids = <String>{};
 
-  // 1. Taxonomic group (prefer GBIF family/order, fall back to instant genus/common name).
+  // 1. Taxonomic group: explicit avian GBIF family/order first, then bat check,
+  // then instant genus/common name fallbacks.
   String? group;
   final fam = trait?.family?.trim().toLowerCase();
   final ord = trait?.order?.trim().toLowerCase();
@@ -221,6 +264,9 @@ List<BirdTag> tagsForSpecies({
     group = _familyToTag[fam];
   } else if (ord != null && _orderToTag.containsKey(ord)) {
     group = _orderToTag[ord];
+  }
+  if (group == null && isBatSpecies(sci, common: common)) {
+    group = 'bats';
   }
   if (group == null) {
     final genus = sci.trim().split(' ').first.toLowerCase();
@@ -237,6 +283,9 @@ List<BirdTag> tagsForSpecies({
   if (group != null) ids.add(group);
 
   // 2. Dynamic contextual tags.
+  if (starred) {
+    ids.add('starred');
+  }
   if (likelihoodToday != null && likelihoodToday >= 0.05) {
     ids.add('likely');
   }
@@ -244,8 +293,16 @@ List<BirdTag> tagsForSpecies({
     ids.add('heard');
   }
   final isNightHour = meanActiveHour != null && (meanActiveHour >= 21.0 || meanActiveHour < 4.5);
-  if (group == 'owls' || isNightHour || _nocturnalPattern.hasMatch(common)) {
+  if (group == 'owls' || group == 'bats' || isNightHour || _nocturnalPattern.hasMatch(common)) {
     ids.add('nocturnal');
+  }
+  switch (boccStatusOf(sci)) {
+    case BoccStatus.red:
+      ids.add('bocc_red');
+    case BoccStatus.amber:
+      ids.add('bocc_amber');
+    case null:
+      break;
   }
 
   // Return in canonical display order (taxonomic group first, then context tags).
@@ -268,6 +325,7 @@ bool speciesMatchesTag({
   double? likelihoodToday,
   bool heardByMe = false,
   double? meanActiveHour,
+  bool starred = false,
 }) {
   return speciesMatchesTags(
     tagIds: {tagId},
@@ -277,16 +335,17 @@ bool speciesMatchesTag({
     likelihoodToday: likelihoodToday,
     heardByMe: heardByMe,
     meanActiveHour: meanActiveHour,
+    starred: starred,
   );
 }
 
 /// Returns whether a species matches a multi-selected set of [tagIds].
 ///
-/// Context tags (`likely`, `heard`, `nocturnal`) **combine with AND** (narrowing
-/// results), while taxonomic group tags (`raptors`, `owls`, `finches`, …)
-/// **combine with OR** (union) and intersect with any selected context tags.
-/// For example: `{raptors, owls, likely}` shows Raptors *or* Owls that are
-/// likely today.
+/// Context tags (`starred`, `likely`, `heard`, `nocturnal`) **combine with AND**
+/// (narrowing results), while taxonomic group tags (`raptors`, `owls`,
+/// `finches`, …) **combine with OR** (union) and intersect with any selected
+/// context tags. For example: `{raptors, owls, likely}` shows Raptors *or* Owls
+/// that are likely today.
 bool speciesMatchesTags({
   required Set<String> tagIds,
   required String sci,
@@ -295,6 +354,7 @@ bool speciesMatchesTags({
   double? likelihoodToday,
   bool heardByMe = false,
   double? meanActiveHour,
+  bool starred = false,
 }) {
   if (tagIds.isEmpty) return true;
   final matched = {
@@ -305,12 +365,18 @@ bool speciesMatchesTags({
       likelihoodToday: likelihoodToday,
       heardByMe: heardByMe,
       meanActiveHour: meanActiveHour,
+      starred: starred,
     ))
       t.id,
   };
   final contextSelected = <String>[];
+  final conservationSelected = <String>[];
   final groupSelected = <String>[];
   for (final id in tagIds) {
+    if (id == 'bocc_red' || id == 'bocc_amber') {
+      conservationSelected.add(id);
+      continue;
+    }
     final tag = birdTagById(id);
     if (tag?.isContext ?? false) {
       contextSelected.add(id);
@@ -320,6 +386,9 @@ bool speciesMatchesTags({
   }
   for (final id in contextSelected) {
     if (!matched.contains(id)) return false;
+  }
+  if (conservationSelected.isNotEmpty && !conservationSelected.any(matched.contains)) {
+    return false;
   }
   if (groupSelected.isNotEmpty && !groupSelected.any(matched.contains)) {
     return false;

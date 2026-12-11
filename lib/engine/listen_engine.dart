@@ -10,7 +10,9 @@ import 'package:record/record.dart';
 import '../settings.dart';
 import '../store/detection_store.dart';
 import '../store/journal_store.dart';
+import '../native/reference_audio.dart';
 import 'place_names.dart';
+import 'silero_vad.dart';
 import 'species_notifier.dart';
 import 'weather.dart';
 import '../store/media.dart';
@@ -52,6 +54,36 @@ const trackMetres = 15;
 /// A detection takes the latest fix if it is no older than this.
 const fixFreshFor = Duration(minutes: 2);
 
+/// Whether [l] is a non-avian human vocalisation / speech class (matching
+/// BirdNET+ / BirdNET-Go sound classes such as `"Human"`, `"Human vocal"`,
+/// `"Human non-vocal"`, `"Human whistle"`, `"Speech"`, `"Conversation"`).
+@visibleForTesting
+bool isHumanVoiceLabel(SpeciesLabel l) {
+  if (l.animal) return false;
+  final c = '${l.common} ${l.sci}'.toLowerCase();
+  return c.contains('human') ||
+      c.contains('speech') ||
+      c.contains('voice') ||
+      c.contains('conversation');
+}
+
+/// True when any human speech/voice class in [scores] reaches [threshold]
+/// (BirdNET-Go-style audio privacy trigger).
+@visibleForTesting
+bool hasHumanVoiceInScores(
+  List<SpeciesLabel> labels,
+  List<double> scores, {
+  double threshold = 0.15,
+}) {
+  final n = math.min(labels.length, scores.length);
+  for (var i = 0; i < n; i++) {
+    if (scores[i] >= threshold && isHumanVoiceLabel(labels[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Listens to the microphone and runs every active model over it.
 class ListenEngine extends ChangeNotifier {
   ListenEngine(this.settings, this.models, this.store, {this.journal, this.notifier});
@@ -90,6 +122,15 @@ class ListenEngine extends ChangeNotifier {
   final List<LoadedModel> _loaded = [];
   final Map<String, ModelReport> reports = {};
   GeoFilter? _geo;
+  SileroVad? _vad;
+  final Set<Future<void>> _pendingClipSaves = {};
+  bool _vadDownloading = false;
+  double vadProb = 0.0;
+  int vadMillis = 0;
+  bool vadSpeech = false;
+  int vadBlockedClips = 0;
+  String? vadError;
+  bool get vadActive => _vad != null;
   Map<String, double>? _geoScores;
   DateTime? _geoFor;
 
@@ -112,6 +153,7 @@ class ListenEngine extends ChangeNotifier {
   // Species to when the plate's model last heard them above the threshold.
   final Map<String, DateTime> _lastHeard = {};
   final Map<String, String> _commonOf = {};
+  DateTime? _lastHumanVoiceAt;
 
   /// Species heard in the last couple of windows by the model the plate
   /// draws: these glow on the plate.
@@ -170,6 +212,12 @@ class ListenEngine extends ChangeNotifier {
           Duration(milliseconds: (settings.hopSeconds * 1000).round()), (_) => _tick());
       running = true;
       _lastHeard.clear();
+      _lastHumanVoiceAt = null;
+      vadProb = 0.0;
+      vadMillis = 0;
+      vadSpeech = false;
+      vadBlockedClips = 0;
+      vadError = null;
       final ses = session = await store.startSession(
         settings: settings.listeningSnapshot,
         models: [for (final m in _loaded) _modelInfo(m)],
@@ -205,6 +253,7 @@ class ListenEngine extends ChangeNotifier {
     final ses = session;
     session = null;
     _lastHeard.clear();
+    _lastHumanVoiceAt = null;
     if (ses != null) await store.endSession(ses, reason: 'manual');
     await _unload();
     notifyListeners();
@@ -253,6 +302,69 @@ class ListenEngine extends ChangeNotifier {
         error = 'Location filter did not load: $e';
       }
     }
+    if (settings.humanVoicePrivacy) {
+      await _ensureVadLoaded();
+    }
+  }
+
+  Future<void> _ensureVadLoaded() async {
+    final vadFile = models.fileFor(sileroVadModel);
+    if (await vadFile.exists()) {
+      try {
+        _vad ??= await SileroVad.load(vadFile);
+      } catch (e) {
+        debugPrint('Silero VAD load failed: $e');
+      }
+      return;
+    }
+    if (_vadDownloading) return;
+    _vadDownloading = true;
+    unawaited(
+      models.downloadFile(sileroVadModel).then((_) async {
+        if (!running && !starting) return;
+        await syncVadState();
+      }).catchError((Object e) {
+        debugPrint('Silero VAD download failed: $e');
+      }).whenComplete(() => _vadDownloading = false),
+    );
+  }
+
+  Future<void> _closeVadSafely() async {
+    final vadToClose = _vad;
+    _vad = null;
+    if (_pendingClipSaves.isNotEmpty) {
+      await Future.wait(List<Future<void>>.of(_pendingClipSaves));
+    }
+    try {
+      await vadToClose?.close();
+    } catch (_) {}
+  }
+
+  /// Loads or unloads Silero VAD live when the Human voice privacy toggle
+  /// changes or after the VAD model finishes downloading.
+  Future<void> syncVadState() async {
+    if (!settings.humanVoicePrivacy) {
+      await _closeVadSafely();
+      vadProb = 0.0;
+      vadMillis = 0;
+      vadSpeech = false;
+      vadError = null;
+      notifyListeners();
+      return;
+    }
+    if (!running && !starting) return;
+    if (_vad != null) return;
+    final vadFile = models.fileFor(sileroVadModel);
+    if (await vadFile.exists()) {
+      try {
+        _vad ??= await SileroVad.load(vadFile);
+        vadError = null;
+      } catch (e) {
+        vadError = e.toString();
+        debugPrint('Silero VAD load failed: $e');
+      }
+      notifyListeners();
+    }
   }
 
   Future<void> _unload() async {
@@ -266,6 +378,11 @@ class ListenEngine extends ChangeNotifier {
       await _geo?.close();
     } catch (_) {}
     _geo = null;
+    await _closeVadSafely();
+    vadProb = 0.0;
+    vadMillis = 0;
+    vadSpeech = false;
+    vadError = null;
     _geoScores = null;
     _open.clear();
   }
@@ -305,6 +422,9 @@ class ListenEngine extends ChangeNotifier {
           report.runs++;
           report.totalMillis += p.millis;
           report.error = null;
+          if (settings.humanVoicePrivacy && hasHumanVoiceInScores(m.labels, p.scores)) {
+            _lastHumanVoiceAt = now;
+          }
           final top = p.top(5, keep: (i) => _keep(m, i));
           report.top = [for (final s in top) (m.labels[s.index].common, s.value)];
           final ranked = [
@@ -316,6 +436,21 @@ class ListenEngine extends ChangeNotifier {
           }
         } catch (e) {
           report.error = e.toString();
+        }
+      }
+      if (running && settings.humanVoicePrivacy && _vad != null) {
+        final vadWindow = _raw.latest(captureRate);
+        if (vadWindow != null) {
+          try {
+            final res = await _vad!.evaluate(vadWindow, sampleRate: captureRate, earlyExit: false);
+            vadProb = res.maxProb;
+            vadMillis = res.millis;
+            vadSpeech = res.hasSpeech;
+            vadError = null;
+            if (res.hasSpeech) _lastHumanVoiceAt = now;
+          } catch (e) {
+            vadError = e.toString();
+          }
         }
       }
     } finally {
@@ -363,12 +498,18 @@ class ListenEngine extends ChangeNotifier {
     }
     final open = _open[key];
     if (open != null &&
-        now.difference(open.at).inMilliseconds < settings.repeatSeconds * 1000) {
+        now.difference(open.endAt ?? open.at).inMilliseconds < settings.repeatSeconds * 1000) {
+      var updated = false;
+      if (now.isAfter(open.endAt ?? open.at)) {
+        open.endAt = now;
+        updated = true;
+      }
       if (score > open.confidence) {
         open.confidence = score;
         open.scores = ranked;
-        await store.save(open);
+        updated = true;
       }
+      if (updated) await store.save(open);
       return;
     }
     final fix = _freshFix(now);
@@ -398,8 +539,19 @@ class ListenEngine extends ChangeNotifier {
       } else if (discovered != null) {
         unawaited(notifier?.notifyNewSpecies(sci: discovered.sci, common: discovered.common));
       }
+      unawaited(ReferenceAudio.forDir(store.root).prefetchForSpecies(d.sci));
     }
-    unawaited(_saveClip(d, m));
+    final skipAudioPrivacy = settings.humanVoicePrivacy &&
+        _lastHumanVoiceAt != null &&
+        now.difference(_lastHumanVoiceAt!) <= const Duration(seconds: 6);
+    if (!skipAudioPrivacy) {
+      late final Future<void> job;
+      job = _saveClip(d, m).whenComplete(() => _pendingClipSaves.remove(job));
+      _pendingClipSaves.add(job);
+      unawaited(job);
+    } else {
+      vadBlockedClips++;
+    }
   }
 
   /// A new species for this session, which already holds [maxSessionSpecies]
@@ -448,7 +600,22 @@ class ListenEngine extends ChangeNotifier {
       final clip = _raw.latest((captureRate * seconds).round()) ??
           _raw.latest(_raw.available);
       if (clip == null) return;
-      final wav = encodeWav(clip, captureRate);
+      if (settings.humanVoicePrivacy) {
+        final vad = _vad;
+        if (vad == null) {
+          vadBlockedClips++;
+          notifyListeners();
+          return;
+        }
+        final hasSpeech = await vad.containsSpeech(clip, sampleRate: captureRate);
+        if (hasSpeech) {
+          vadBlockedClips++;
+          notifyListeners();
+          return;
+        }
+      }
+      final processed = normalizeClipAudio(clip, captureRate);
+      final wav = encodeWav(processed, captureRate);
       final wavFile = store.clipFileOf(d); // audio/<id>.wav while clipExt == 'wav'
       await wavFile.writeAsBytes(wav, flush: true);
       if (settings.clipFormat == 'aac' && PlateShare.supported) {
@@ -464,7 +631,7 @@ class ListenEngine extends ChangeNotifier {
           }
         }
       }
-      final bmp = await compute(_spectrogram, clip);
+      final bmp = await compute(_spectrogram, processed);
       await store.spectrogramFileOf(d).writeAsBytes(bmp, flush: true);
       d.hasClip = true;
       await store.save(d);

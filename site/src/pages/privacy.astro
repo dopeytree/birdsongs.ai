@@ -1,0 +1,158 @@
+---
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy — Birdsongs.ai</title>
+  <meta name="description" content="How Birdsongs.ai handles your audio, location, iCloud sync, and diagnostics." />
+  <meta name="theme-color" content="#EEE5CE" />
+  <link rel="preload" href={`${base}/fonts/IMFeENrm28P.ttf`} as="font" type="font/ttf" crossorigin />
+  <link rel="preload" href={`${base}/fonts/IMFeENsc28P.ttf`} as="font" type="font/ttf" crossorigin />
+  <style is:inline set:html={`
+    @font-face { font-family: 'IM Fell English'; src: url(${base}/fonts/IMFeENrm28P.ttf); font-display: swap; }
+    @font-face { font-family: 'IM Fell English'; font-style: italic; src: url(${base}/fonts/IMFeENit28P.ttf); font-display: swap; }
+    @font-face { font-family: 'IM Fell English SC'; src: url(${base}/fonts/IMFeENsc28P.ttf); font-display: swap; }
+  `}></style>
+</head>
+<body>
+  <main class="policy">
+    <p class="back"><a href={`${base}/`}>‹ Back to Birdsongs.ai</a></p>
+    <p class="kicker">Privacy Policy</p>
+    <h1>Birdsongs.ai</h1>
+    <p class="updated">Last updated: 5 December 2026</p>
+
+    <p class="lede">
+      Birdsongs.ai is built by an independent developer (Ed Stone) to listen for birds locally on your device.
+      There are no user accounts, no advertising SDKs, and no third-party analytics or tracking.
+    </p>
+
+    <h2>1. Microphone &amp; Audio</h2>
+    <p>
+      When you use <em>Listen here &amp; now</em>, bird song recognition runs entirely on your device using downloaded
+      acoustic models. Your microphone audio and recorded clips stay on your device (and, if you enable it, in your
+      personal iCloud Drive). Audio is never uploaded to Birdsongs.ai servers.
+    </p>
+
+    <h2>2. Location</h2>
+    <p>
+      Location access is optional. If allowed, your coordinates are stored locally with each listening session to draw
+      your walk trail on the map, fetch local weather if enabled, and help the on-device species filter exclude birds
+      that do not occur near you. Your coordinates are never sent to the developer.
+    </p>
+
+    <h2>3. iCloud Drive Sync</h2>
+    <p>
+      If you enable iCloud sync, your walks, audio clips, dropped map pins, and preferences are synced directly through
+      Apple’s iCloud Drive container tied to your Apple Account. The developer cannot view or access your iCloud data.
+    </p>
+
+    <h2>4. Third-Party Public Data Sources</h2>
+    <p>
+      To illustrate species, draw maps, and look up local context, the app makes direct requests from your device to
+      public services when you view those features:
+    </p>
+    <ul>
+      <li><strong>Maps &amp; search:</strong> OpenFreeMap / OpenStreetMap tiles, Mapzen Terrain elevation tiles (AWS), Photon geocoding, and OpenStreetMap Nominatim (to reverse-geocode walk and station coordinates into place names).</li>
+      <li><strong>Nature &amp; heritage layers (optional):</strong> Historic England, Natural England, NatureScot, Natural Resources Wales, and Wikipedia.</li>
+      <li><strong>Illustrations, descriptions &amp; reference calls:</strong> Fugleramme, Wikimedia Commons, Wikipedia, iNaturalist, and Xeno-canto / GBIF.</li>
+      <li><strong>Weather (optional):</strong> MET Norway and Open-Meteo, using your rounded area coordinates when weather logging is on.</li>
+      <li><strong>Model downloads:</strong> Acoustic and geographic model files downloaded from Hugging Face and GitHub.</li>
+      <li><strong>Remote stations (optional):</strong> If you add a local BirdNET-Go station or a public BirdWeather station, the app connects directly to the station address you configure.</li>
+    </ul>
+
+    <h2>5. Crash Reports &amp; Anonymised Diagnostics</h2>
+    <p>
+      During Apple TestFlight testing, Apple may collect standard crash logs and tester feedback according to your iOS
+      analytics settings. Inside the app, you can optionally choose <em>Share anonymised diagnostics</em> in Settings → About.
+      That action strips local IP addresses, <code>.local</code> hostnames, GPS coordinates, and user file paths before
+      creating a plain-text summary for you to review and share yourself. Nothing is sent automatically in the background.
+    </p>
+
+    <h2>6. Deleting Your Data</h2>
+    <p>
+      You can delete individual walks from the calendar or remove all local recordings and detections at any time via
+      Settings → Data → <em>Forget everything heard</em>. Deleting the app removes its local storage; iCloud Drive data
+      can be managed or deleted in Apple’s iCloud Settings.
+    </p>
+
+    <h2>7. Contact</h2>
+    <p>
+      If you have any questions about privacy or data handling, please open an issue on
+      <a href="https://github.com/dopeytree/birdsongs.ai/issues" target="_blank" rel="noopener">GitHub</a> or get in touch via
+      <a href="https://www.ed-stone.co.uk" target="_blank" rel="noopener">ed-stone.co.uk</a>.
+    </p>
+  </main>
+</body>
+</html>
+
+<style>
+  :root {
+    --paper: #EEE5CE;
+    --ink: #2A241C;
+    --sepia: #6B5338;
+    --madder: #8C3B2A;
+    --rule: #BCAB86;
+    --fell: 'IM Fell English', 'Iowan Old Style', Georgia, serif;
+    --fell-sc: 'IM Fell English SC', 'IM Fell English', Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--fell);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .policy {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: clamp(28px, 6vh, 64px) clamp(20px, 5vw, 40px) 72px;
+  }
+  .back { margin: 0 0 1.5rem; font-size: 0.95rem; }
+  .back a { color: var(--sepia); text-decoration: none; border-bottom: 1px solid var(--rule); }
+  .back a:hover { color: var(--ink); border-bottom-color: var(--ink); }
+  .kicker {
+    font-family: var(--fell-sc);
+    color: var(--sepia);
+    letter-spacing: 0.08em;
+    margin: 0 0 0.25rem;
+    font-size: 1rem;
+  }
+  h1 {
+    font-family: var(--fell-sc);
+    font-weight: normal;
+    font-size: clamp(2.2rem, 5vw, 3.2rem);
+    line-height: 1.05;
+    margin: 0 0 0.4rem;
+  }
+  .updated {
+    color: var(--sepia);
+    font-style: italic;
+    margin: 0 0 1.5rem;
+    font-size: 0.98rem;
+  }
+  .lede {
+    font-size: 1.18rem;
+    border-top: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    padding: 1rem 0;
+    margin: 0 0 1.8rem;
+  }
+  h2 {
+    font-family: var(--fell-sc);
+    font-weight: normal;
+    font-size: 1.3rem;
+    letter-spacing: 0.04em;
+    margin: 1.8rem 0 0.5rem;
+    color: var(--ink);
+  }
+  p, ul { margin: 0 0 0.9rem; font-size: 1.05rem; }
+  ul { padding-left: 1.35rem; }
+  li { margin-bottom: 0.45rem; }
+  a { color: var(--madder); text-underline-offset: 0.16em; }
+  code { font-size: 0.92em; color: var(--sepia); }
+</style>

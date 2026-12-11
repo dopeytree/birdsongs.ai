@@ -69,14 +69,18 @@ python3 -m unittest discover -s server/codex -p "test_*.py"
    left steps through the four views: *Recent ramblings* → *Map* (in Listen
    here) → *Latest & most heard* → *No pecking order* (uncapped grid with
    deep full-res zoom). Bottom centre draws the live song scribble (or
-   simple waveform) and latest bird ticket; bottom right shares or saves the
-   plate to Photos.
-3. **Collage, filters & BirdCards:** tap a bird to open its card (traits,
-   clickable Bird Tags, 2× cached reference calls, seasonal range map,
-   nearby sightings, and your recorded clips); drag on the collage to bring
-   a bird to the centre (resets after 10 s). Open the 2-line filter/sort/search
-   bar to sort or filter by taxonomy, colour, artist, region, active time,
-   wingspan, weight, rarity, or local `GeoAdvisor` likelihood.
+   simple waveform, tapping opens the HD **Sonograph**) and latest bird
+   ticket; bottom right shares or saves the plate to Photos.
+3. **Collage, filters, Field Notes & BirdCards:** tap a bird to open its
+   card (traits, clickable Bird Tags, 2× cached reference calls, seasonal
+   range map, nearby sightings, and your recorded clips); drag on the collage
+   to bring a bird to the centre (resets after 10 s). Log manual seen/heard
+   sightings via *Log sighting*, view your lifetime species gallery in
+   **Field Notes**, or open the centred filter/sort panel from *Index of
+   Species* (or *No pecking order*) to sort by **Calls**, **Visits**,
+   **Latest**, taxonomy, colour, artist, region, active time, wingspan,
+   weight, rarity, or local `GeoAdvisor` likelihood and filter by UK BoCC5
+   conservation status or species types present in the current session.
 4. **The map:** paper-styled vector tiles from OpenFreeMap, terrarium
    contours, ❤️ marks where birds were heard, custom draggable pins,
    nature-first Photon search, and optional heritage/nature layers (Historic
@@ -85,12 +89,41 @@ python3 -m unittest discover -s server/codex -p "test_*.py"
 5. **Codex:** a zoomable 10,048-species museum gallery with multi-select
    biological filters, plate/data curation, and optional sync with the
    self-hosted Unraid harvester/review stack in `server/codex/`.
+6. **TestFlight & privacy:** see [`docs/testflight.md`](docs/testflight.md)
+   for compile-time `--dart-define` flags (`DEV_TOOLS`, `SHOW_GBIF_BIRD_DATA`),
+   anonymised diagnostics, and [`https://birdsongs.ai/privacy`](https://birdsongs.ai/privacy).
 
 Music, podcasts and other apps keep playing while it listens. Settings >
 *Listening* > *Microphone* picks the phone's own (default: full range, and
 Bluetooth headphones stay in stereo music quality) or a wired/Bluetooth
 headset. On iPhone the app continues listening and logging the walk's GPS
 trail with the screen locked.
+
+## Visits & ecological counting
+
+Raw detection counts are easily skewed by one loud territorial bird singing beside a microphone, by nocturnal bats emitting 10–15+ echolocation pulses per second across sub-second ultrasonic windows (e.g. `BattyBirdNET` alongside `BSG-BAT`), or by four garden microphones hearing the same phrase at once. Alongside raw **Calls**, Birdsongs.ai calculates ecological activity metrics across both local sessions and remote stations (`lib/native/station_filter.dart`):
+
+### How Visits works
+
+- **5-minute bout clustering (`countBouts`):** Timestamps for each species are sorted chronologically and grouped into distinct **Visits** separated by a **5-minute quiet gap** (`>= 5 min` since the previous detection). A blackbird singing for three minutes, or a Common Pipistrelle foraging continuously over a hedge for two minutes (even if triggering 100+ raw hits), each collapse into **1 Visit**; returning ten minutes later counts as a **2nd Visit**.
+- **Same rule for birds and bats:** Both birds and bats use the 5-minute Visit gap for plate sorting and `BirdCard` summaries so daytime birds and nocturnal bats stay directly comparable on the same canvas (rather than using BCT's 1-second *bat pass* gap, which stays available as a separate helper for bat-pass reporting).
+- **Where you see it:** Sorting *Index of Species* by **Visits** switches the index numbers from raw calls to visit counts. Opening any `BirdCard` displays **Heard** (deduplicated calls), **Active minutes**, **Hours heard** (e.g. `6 of 24 h`), and **Visits** together whenever more than one visit occurs (`1 < visits < calls`).
+
+### Active minutes & multi-mic deduplication
+
+- **Cross-source & multi-model deduplication (`StationFilterConfig`):** On multi-mic BirdNET-Go stations, detections of the same species arriving within **12 seconds** on different audio sources (`sourceId`) — or within **3 seconds** across dual models (e.g. dual bat classifiers) — are merged into a single event, keeping the highest-confidence recording clip.
+- **Active minutes (Presence-per-Minute):** Distinct clock minutes (`HH:MM`) in which a species was detected. By default, remote stations size the collage using **Active minutes** (with bats additionally balanced below the top bird) so a bursty bat or multi-mic echo does not shrink every garden bird on the plate.
+
+### Ecological & survey-science backing
+
+- **Passive Acoustic Monitoring (PAM) best practice:** Bioacoustics and camera-trap literature widely treats raw classifier triggers as biased by distance to the sensor, species vocal rate, and overlapping detection windows. Binning into **1-minute presence intervals** (Activity/Presence-per-Minute) and applying **temporal independence gaps** (bouts / independent events, commonly 5–30 minutes in wildlife monitoring) are standard ways to extract a robust **activity index** from continuous acoustic logs.
+- **Citizen-science survey parallels:**
+  - **RSPB Big Garden Birdwatch & BTO Garden BirdWatch:** Count peak simultaneous individuals rather than repeat visits, preventing one regular robin or starling from registering as dozens of birds.
+  - **BTO BirdTrack & eBird:** Normalise by survey effort and presence across discrete visits rather than tallying every note sung.
+  - **Bat Conservation Trust (BCT / NBMP):** Explicitly defines acoustic detections as an *activity index* rather than an individual headcount. Where BCT separates consecutive *bat passes* by `>= 1 s` for ultrasonic transect indices, Birdsongs.ai uses a **5-minute Visit gap** on the plate so a single foraging bat doesn't still show tens or hundreds of "visits" next to garden birds.
+- **Honest limitation:** Acoustic **Visits** measures *independent bouts of vocal/foraging activity* at a sensor, **not** the number of distinct physical individuals (audio alone cannot tell one robin returning five times from five different robins without array localisation).
+
+For the full research notes and comparison across survey protocols, BirdNET, Merlin, Haikubox, BirdWeather, and BirdNET-Go, see [`docs/remote-station-filtering.md`](docs/remote-station-filtering.md).
 
 ## Models
 
