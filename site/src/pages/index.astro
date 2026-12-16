@@ -27,18 +27,42 @@ const shots = {
     // { type: 'image', src: 'shots/ipad-plate.jpg', alt: 'The same plate on iPad, with its index of species' },
     { type: 'image', src: 'shots/ipad-landscape.jpg', alt: 'The plate on iPad, turned sideways', landscape: true },
   ],
-  // The map (Ed, Nov 2026): the fourth dot, the walk film in the sideways iPad.
+  menu: [
+    { type: 'image', src: 'shots/ipad-menu.jpg', alt: 'The plate on iPad with the navigation menu open', landscape: true },
+  ],
+  // The map (Ed, Nov 2026): the walk film in the sideways iPad.
   map: [
     { type: 'video', src: 'media/walk.mp4', poster: 'media/walk-poster.jpg', alt: "A walk on iPad: the map, then a bird's card", landscape: true },
   ],
+  summary: [
+    { type: 'image', src: 'shots/ipad-summary.jpg', alt: 'A walk summary on iPad with species counts, activity chart, and conservation highlights', landscape: true },
+  ],
+  card: [
+    { type: 'image', src: 'shots/ipad-card.jpg', alt: 'A Tawny Owl species card on iPad with illustration, field details, and sonograph', landscape: true },
+  ],
+  sonograph: [
+    { type: 'image', src: 'shots/ipad-sonograph.jpg', alt: 'A full-screen dark sonograph of Tawny Owl calls on iPad', landscape: true },
+  ],
+  'field-notes': [
+    { type: 'image', src: 'shots/ipad-field-notes.jpg', alt: 'Field Notes on iPad showing 135 collected bird illustrations', landscape: true },
+  ],
+  'sonograph-grid': [
+    { type: 'image', src: 'shots/ipad-sonograph-grid.jpg', alt: 'Field Notes sonograph wall on iPad showing playable spectrograms by species', landscape: true },
+  ],
 };
-// The pill is three dots (Ed, Nov 2026): the film, iPhone, iPad. frame: which
-// device is drawn round it.
+// The pill is ten dots: the film, iPhone, iPad, and the rest of the gallery.
+// frame: which device is drawn round it.
 const devices = [
   { id: 'film', label: 'The film', frame: 'ipad film' },   // sized as the sideways iPad, drawn without its frame
   { id: 'iphone', label: 'iPhone' },
   { id: 'ipad', label: 'iPad' },
+  { id: 'menu', label: 'Plate & menu', frame: 'ipad' },
   { id: 'map', label: 'The map', frame: 'ipad' },
+  { id: 'summary', label: 'Walk summary', frame: 'ipad' },
+  { id: 'card', label: 'Species card', frame: 'ipad' },
+  { id: 'sonograph', label: 'Sonograph', frame: 'ipad' },
+  { id: 'field-notes', label: 'Field Notes', frame: 'ipad' },
+  { id: 'sonograph-grid', label: 'Sonograph grid', frame: 'ipad' },
 ];
 const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
 // The footer's credits, shown one at a time (src/scripts/credits.js).
@@ -172,7 +196,7 @@ const credits = [
     <section class="stage" aria-label="The app">
       <div class="devices">
         {devices.map((d, i) => (
-          <figure class={`device ${d.frame ?? d.id}`} data-device={d.id} data-active={i === 0 ? 'true' : 'false'} data-landscape={shots[d.id][0]?.landscape ? 'true' : 'false'} aria-hidden={i === 0 ? 'false' : 'true'}>
+          <figure class={`device ${d.frame ?? d.id}`} data-device={d.id} data-frame={d.frame ?? d.id} data-active={i === 0 ? 'true' : 'false'} data-landscape={shots[d.id][0]?.landscape ? 'true' : 'false'} aria-hidden={i === 0 ? 'false' : 'true'}>
             <button class="frame" title="See it full size" aria-label="See it full size" tabindex={i === 0 ? 0 : -1}>
               {d.id === 'iphone' && <><span class="btn b1"></span><span class="btn b2"></span><span class="btn b3"></span><span class="btn b4"></span></>}
               <span class="screen">
@@ -274,7 +298,7 @@ const credits = [
     function openBox() {
       const { d, s, sideways } = stops[k];
       if (s.tagName !== 'IMG') return;
-      boxDev.className = `device ${d.dataset.device}`;
+      boxDev.className = `device ${d.dataset.frame || d.dataset.device}`;
       boxDev.dataset.landscape = sideways ? 'true' : 'false';
       boxImg.hidden = false;
       boxFilm.hidden = true;
@@ -348,7 +372,7 @@ const credits = [
       if (v.tagName === 'VIDEO') showShot('ipad', true, v.poster, v.getAttribute('aria-label'), v.currentSrc || v.src);
       else openBox();
     }
-    // The dots go round every 3 s (film, iPhone, iPad, map) while the popup
+    // The dots go round every 3 s through the gallery while the popup
     // is shut and until the visitor picks a dot themselves.
     // It starts on load (waiting while the film is open); a dot picked by
     // hand holds it for 10 s (Ed, Nov 2026).
@@ -422,7 +446,7 @@ const credits = [
     // #ipad in the address opens on that. byShape picks between iPhone and iPad
     // when the device turns, unless the film is showing or the pill was used.
     const hashDev = location.hash.slice(1);
-    show(firstOn(['iphone', 'ipad', 'map'].includes(hashDev) ? hashDev : 'film'));
+    show(firstOn(devices.some(d => d.dataset.device === hashDev) ? hashDev : 'film'));
     startCycle();
     upright.addEventListener('change', () => { if (!picked && touch.matches && stops[k].d.dataset.device !== 'film') show(firstOn(byShape())); });
     requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
@@ -1224,7 +1248,7 @@ const credits = [
     .iphone { --h: min(92cqh, calc(100cqw * 2.1)); }   /* a touch smaller, so the pill has room */
     .ipad   { --h: min(100cqh, calc(100cqw * 1.4)); }
     .ipad[data-landscape='true'] { --h: min(100cqh, calc(100cqw / 1.47)); }
-    .pill { margin-top: 1.1rem; }
+    .pill { margin-top: 1.1rem; gap: 11px; }
     .seg { width: 11px; height: 11px; }
     .hint { display: none; }
 
