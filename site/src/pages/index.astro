@@ -16,12 +16,6 @@ const shots = {
   splash: [
     { type: 'image', src: 'shots/iphone-splash.jpg', alt: 'Birdsongs.ai welcome screen with a vintage naturalist illustration, on iPhone' },
   ],
-  // The film (Ed, Nov 2026): playing in the sideways iPad.
-  film: [
-    // v3 is HEVC; browsers that can't play it get v2 (H.264), cropped to suit
-    // (html[data-film], set in the head).
-    { type: 'video', src: 'media/coming-soon.mp4', old: 'media/coming-soon-v2.mp4', alt: 'A short film of Birdsongs.ai', landscape: true },
-  ],
   iphone: [
     { type: 'image', src: 'shots/iphone-plate.jpg', alt: 'A plate of the birds heard on one walk, on iPhone' },
   ],
@@ -52,12 +46,17 @@ const shots = {
   'sonograph-grid': [
     { type: 'image', src: 'shots/ipad-sonograph-grid.jpg', alt: 'Field Notes sonograph wall on iPad showing playable spectrograms by species', landscape: true },
   ],
+  // The film (Ed, Nov 2026): last in the gallery, playing in the sideways iPad.
+  film: [
+    // v3 is HEVC; browsers that can't play it get v2 (H.264), cropped to suit
+    // (html[data-film], set in the head).
+    { type: 'video', src: 'media/coming-soon.mp4', old: 'media/coming-soon-v2.mp4', alt: 'A short film of Birdsongs.ai', landscape: true },
+  ],
 };
-// The pill is eleven dots: the welcome screen, film, iPhone, iPad, and the rest of the gallery.
+// The pill is eleven dots: Welcome first, then the app screens, and The film last.
 // frame: which device is drawn round it.
 const devices = [
   { id: 'splash', label: 'Welcome', frame: 'iphone' },
-  { id: 'film', label: 'The film', frame: 'ipad film' },   // sized as the sideways iPad, drawn without its frame
   { id: 'iphone', label: 'iPhone' },
   { id: 'ipad', label: 'iPad' },
   { id: 'menu', label: 'Plate & menu', frame: 'ipad' },
@@ -67,6 +66,7 @@ const devices = [
   { id: 'sonograph', label: 'Sonograph', frame: 'ipad' },
   { id: 'field-notes', label: 'Field Notes', frame: 'ipad' },
   { id: 'sonograph-grid', label: 'Sonograph grid', frame: 'ipad' },
+  { id: 'film', label: 'The film', frame: 'ipad film' },   // sized as the sideways iPad, drawn without its frame
 ];
 const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
 // The footer's credits, shown one at a time (src/scripts/credits.js).
@@ -91,17 +91,20 @@ const credits = [
 ];
 ---
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" data-bg="black">
 <head>
   <meta charset="utf-8" />
-  <!-- Page mode: ?bg= in the address, else the visitor's own choice, else
-       the device's light or dark setting. -->
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#0E0D0C" />
+  <!-- Page mode: ?bg= in the address, else the visitor's saved choice, else
+       dark (black). -->
   <script is:inline>
     (() => {
       const modes = ['black', 'white'];
-      const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'black' : 'white';
       const pick = [new URLSearchParams(location.search).get('bg'), localStorage.getItem('bg')].find(m => modes.includes(m));
-      document.documentElement.dataset.bg = pick || system;
+      const bg = pick || 'black';
+      document.documentElement.dataset.bg = bg;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg === 'white' ? '#FFFFFF' : '#0E0D0C');
       // The film: v3 (HEVC) where the browser can play it, else v2 (H.264).
       document.documentElement.dataset.film = document.createElement('video').canPlayType('video/mp4; codecs="hvc1.2.4.L150.B0"') ? 'v3' : 'v2';
       // The way in (Ed, Nov 2026): none (straight in, the film playing in the
@@ -116,7 +119,6 @@ const credits = [
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Birdsongs</title>
   <meta name="description" content="Take Birdsongs on a walk. It listens as you go, with private AI on your own device, and illustrates every bird it hears in the manner of the old natural-history books." />
-  <meta name="theme-color" content="#EEE5CE" />
   <meta property="og:title" content="Birdsongs" />
   <meta property="og:description" content="A field journal that listens here &amp; now" />
   <meta property="og:image" content={`${Astro.site ? Astro.site.origin : ""}${base}/shots/iphone-plate.jpg`} />
@@ -124,6 +126,8 @@ const credits = [
   <link rel="preload" href={`${base}/fonts/IMFeENsc28P.ttf`} as="font" type="font/ttf" crossorigin />
   <!-- The typeface, with paths from the build's base (astro.config.mjs). -->
   <style is:inline set:html={`
+    html, html[data-bg='black'] { background-color: #0E0D0C; color-scheme: dark; }
+    html[data-bg='white'] { background-color: #FFFFFF; color-scheme: light; }
     @font-face { font-family: 'IM Fell English'; src: url(${base}/fonts/IMFeENrm28P.ttf); font-display: swap; }
     @font-face { font-family: 'IM Fell English'; font-style: italic; src: url(${base}/fonts/IMFeENit28P.ttf); font-display: swap; }
     @font-face { font-family: 'IM Fell English SC'; src: url(${base}/fonts/IMFeENsc28P.ttf); font-display: swap; }
@@ -405,8 +409,9 @@ const credits = [
       stageFrom = null;
       boxFilm.muted = true;
       boxFilm.loop = true;         // the walk film still loops
-      // Then the next dot, and the dots go round by themselves (Ed, Nov 2026).
+      // Then the next dot (wrapping from last to dot 1), and the dots go round by themselves.
       show((k + 1) % stops.length);
+      holdUntil = 0;
       startCycle();
     });
     document.addEventListener('click', e => {
@@ -446,11 +451,16 @@ const credits = [
     const touch = matchMedia('(pointer: coarse)');
     const upright = matchMedia('(orientation: portrait)');
     const byShape = () => touch.matches ? (upright.matches ? 'ipad' : 'iphone') : 'iphone';
-    // The film is the first dot and opens first (Ed, Nov 2026); #iphone or
-    // #ipad in the address opens on that. byShape picks between iPhone and iPad
-    // when the device turns, unless the film is showing or the pill was used.
+    // On desktop (?gate=none, no #hash), the film opens first in the lightbox
+    // and closes onto dot 1 (Welcome); mobile/tablet opens directly on Welcome.
+    // #iphone, #ipad, etc. in the address opens on that item. byShape picks
+    // between iPhone and iPad when the device turns, unless the film is
+    // showing or the pill was used.
     const hashDev = location.hash.slice(1);
-    show(firstOn(devices.some(d => d.dataset.device === hashDev) ? hashDev : 'splash'));
+    const hasHash = devices.some(d => d.dataset.device === hashDev);
+    const autoFilm = !hasHash && !touch.matches && document.documentElement.dataset.gate === 'none';
+    show(firstOn(hasHash ? hashDev : (autoFilm ? 'film' : 'splash')));
+    if (autoFilm) holdUntil = Date.now() + 10000;
     startCycle();
     upright.addEventListener('change', () => { if (!picked && touch.matches && stops[k].d.dataset.device !== 'film') show(firstOn(byShape())); });
     requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
@@ -486,24 +496,22 @@ const credits = [
     import { startCredits } from '../scripts/credits.js';
     // The credits start once the visitor has entered (see the gate below).
 
-    // Light / dark. A choice matching the device's own setting isn't stored,
-    // so the page goes back to following the device.
+    // Light / dark. Defaults to dark (black); choosing light stores 'white',
+    // and returning to dark clears the override.
     const root = document.documentElement;
-    const dark = matchMedia('(prefers-color-scheme: dark)');
-    const system = () => dark.matches ? 'black' : 'white';
     const modeButton = document.querySelector('.theme');
-    const label = () => modeButton.title = root.dataset.bg === 'black' ? 'Switch to light' : 'Switch to dark';
-    label();
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    const syncTheme = () => {
+      const black = root.dataset.bg === 'black';
+      modeButton.title = black ? 'Switch to light' : 'Switch to dark';
+      themeMeta?.setAttribute('content', black ? '#0E0D0C' : '#FFFFFF');
+    };
+    syncTheme();
     modeButton.addEventListener('click', () => {
       root.dataset.bg = root.dataset.bg === 'black' ? 'white' : 'black';
-      if (root.dataset.bg === system()) localStorage.removeItem('bg');
-      else localStorage.setItem('bg', root.dataset.bg);
-      label();
-    });
-    dark.addEventListener('change', () => {
-      if (localStorage.getItem('bg') || new URLSearchParams(location.search).get('bg')) return;
-      root.dataset.bg = system();
-      label();
+      if (root.dataset.bg === 'black') localStorage.removeItem('bg');
+      else localStorage.setItem('bg', 'white');
+      syncTheme();
     });
 
     // Notifications: each slides away after about 5 s (roughly an iPhone
@@ -733,8 +741,8 @@ const credits = [
     --vignette: rgba(188, 171, 134, .35);
   }
 
-  /* Page modes: black and white; at first the device's own setting. The button at the top right
-     switches them; ?bg=white in the address picks one. (The darker paper,
+  /* Page modes: black and white; dark (black) by default. The button at the bottom right
+     switches them; ?bg=white in the address picks light. (The darker paper,
      #C8B68C, is still the base below if a mode is ever dropped.) Only the
      page changes: in black, ink and paper swap; the app's screens stay as they are. */
   html[data-bg='black'] {
@@ -1063,7 +1071,7 @@ const credits = [
   .maker img { width: 70px; height: auto; }
   .test-notice:hover { transform: rotate(-12deg); }
   .mode:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 50%; }
-  body { transition: background-color .5s ease, color .5s ease; }
+  body.ready { transition: background-color .5s ease, color .5s ease; }
   /* The cardinal's spectrogram, faint along the foot of the page (Ed, Nov
      2026), as on the Tap to Enter veil. Drawn in the ink colour, so it reads
      in both modes: pale on black, dark on white. Fixed behind everything. */
