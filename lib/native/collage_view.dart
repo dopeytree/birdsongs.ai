@@ -1126,22 +1126,24 @@ class _OrganicAnimatedPlateState extends State<OrganicAnimatedPlate> {
     } catch (e) {
       debugPrint('organic animated plate ${animFile.path}: $e');
     } finally {
-      _loading = false;
-      _coordinator.release(this);
       if (codec != null && identical(_codec, codec)) {
         _codec = null;
         codec.dispose();
       }
-      if (mounted && token == _runToken) {
-        final prev = _frame;
-        setState(() {
-          _playing = false;
-          _frame = null;
-        });
-        if (prev != null && !identical(prev, _restFrame)) {
-          prev.dispose();
+      if (token == _runToken) {
+        _loading = false;
+        _coordinator.release(this);
+        if (mounted) {
+          final prev = _frame;
+          setState(() {
+            _playing = false;
+            _frame = null;
+          });
+          if (prev != null && !identical(prev, _restFrame)) {
+            prev.dispose();
+          }
+          _schedulePlay(_schedule.nextPause());
         }
-        _schedulePlay(_schedule.nextPause());
       }
     }
   }

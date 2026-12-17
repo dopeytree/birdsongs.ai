@@ -148,4 +148,22 @@ void main() {
       'http://192.168.1.50:8788/pack/${spec.filename}',
     );
   });
+
+  test('PackManager.extractTarFile preserves exact bytes for entries larger than 64 KiB', () async {
+    final tmp = await Directory.systemTemp.createTemp('pack_tar_large_');
+    addTearDown(() async {
+      if (await tmp.exists()) await tmp.delete(recursive: true);
+    });
+
+    final payload = List<int>.generate(150 * 1024 + 17, (i) => (i * 31 + 7) & 0xff);
+    final tarFile = File('${tmp.path}/large.tar')
+      ..writeAsBytesSync(_buildUstarArchive([
+        (name: 'large.bin', data: payload, typeflag: 0x30),
+      ]));
+    final outDir = Directory('${tmp.path}/out')..createSync();
+    await PackManager.extractTarFile(tarFile, outDir);
+
+    final extracted = File('${outDir.path}/large.bin').readAsBytesSync();
+    expect(extracted, payload);
+  });
 }

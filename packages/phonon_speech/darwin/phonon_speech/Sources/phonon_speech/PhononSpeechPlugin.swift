@@ -98,6 +98,7 @@ private actor SpeechCoordinator {
   private var loadedDir: String?
   private var activeTask: Task<Void, Never>?
   private var activeTracker: UtteranceTracker?
+  private var speakGeneration: UInt64 = 0
   private var engine: AVAudioEngine?
   private var playerNode: AVAudioPlayerNode?
   private let format = AVAudioFormat(
@@ -155,12 +156,16 @@ private actor SpeechCoordinator {
     }
 
     await stop()
+    speakGeneration &+= 1
+    let gen = speakGeneration
 
     if let voice, !voice.isEmpty, instance.voices.contains(voice), instance.voice != voice {
       try await instance.setVoice(voice)
+      guard gen == speakGeneration else { return }
     }
     if let temperature {
       try await instance.setTemperature(temperature)
+      guard gen == speakGeneration else { return }
     }
 
     let node = try ensureAudioEngineRunning()
@@ -200,6 +205,7 @@ private actor SpeechCoordinator {
   }
 
   func stop() async {
+    speakGeneration &+= 1
     activeTracker?.cancelNow()
     activeTracker = nil
     activeTask?.cancel()
@@ -280,10 +286,15 @@ private final class SpeechRecognizerController: NSObject, @unchecked Sendable {
   private var recognitionTask: SFSpeechRecognitionTask?
   private var isStopping = false
   private var tapInstalled = false
+  private var startToken: UInt64 = 0
 
   init(channel: SendableChannel) {
     self.channel = channel
     super.init()
+  }
+
+  deinit {
+    stopListening()
   }
 
   func startListening(
@@ -292,8 +303,19 @@ private final class SpeechRecognizerController: NSObject, @unchecked Sendable {
     completion: @escaping @Sendable (Result<Void, Error>) -> Void
   ) {
     stopListening()
+    lock.lock()
+    startToken &+= 1
+    let token = startToken
+    lock.unlock()
     requestSpeechAndMicPermissions { [weak self] granted, errMessage in
-      guard let self else { return }
+      guard let self else {
+        completion(.failure(NSError(
+          domain: "PhononSpeechSTT",
+          code: 5,
+          userInfo: [NSLocalizedDescriptionKey: "Speech controller was deallocated."]
+        )))
+        return
+      }
       guard granted else {
         completion(.failure(NSError(
           domain: "PhononSpeechSTT",
@@ -303,6 +325,13 @@ private final class SpeechRecognizerController: NSObject, @unchecked Sendable {
         return
       }
       DispatchQueue.main.async {
+        self.lock.lock()
+        let stillCurrent = (self.startToken == token)
+        self.lock.unlock()
+        guard stillCurrent else {
+          completion(.success(()))
+          return
+        }
         do {
           try self.beginSession(localeId: localeId, contextualStrings: contextualStrings)
           completion(.success(()))
@@ -317,6 +346,7 @@ private final class SpeechRecognizerController: NSObject, @unchecked Sendable {
   func stopListening() {
     lock.lock()
     isStopping = true
+    startToken &+= 1
     let engine = audioEngine
     let hadTap = tapInstalled
     let request = recognitionRequest
@@ -365,9 +395,14 @@ private final class SpeechRecognizerController: NSObject, @unchecked Sendable {
     if !contextualStrings.isEmpty {
       request.contextualStrings = contextualStrings
     }
-    if rec.supportsOnDeviceRecognition {
-      request.requiresOnDeviceRecognition = true
+    guard rec.supportsOnDeviceRecognition else {
+      throw NSError(
+        domain: "PhononSpeechSTT",
+        code: 4,
+        userInfo: [NSLocalizedDescriptionKey: "On-device speech recognition is unavailable for this language."]
+      )
     }
+    request.requiresOnDeviceRecognition = true
 
     let engine = AVAudioEngine()
     let inputNode = engine.inputNode

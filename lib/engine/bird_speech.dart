@@ -373,6 +373,11 @@ class BirdSpeech extends ChangeNotifier {
       _noticeHeld = false;
 
       try {
+        ByteData? lauraData;
+        final lauraFile = File('${bundleDir.path}/voices/$voiceName.safetensors');
+        if (!lauraFile.existsSync()) {
+          lauraData = await _loadAsset(lauraAssetPath);
+        }
         if (!isInstalled) {
           _phase = SpeechPhase.downloading;
           _downloadProgress = 0;
@@ -380,7 +385,7 @@ class BirdSpeech extends ChangeNotifier {
           await _ensureBundleInstalled();
         }
 
-        await _ensureLauraVoiceInstalled();
+        await _ensureLauraVoiceInstalled(preloaded: lauraData);
 
         if (prewarm && !_loaded) {
           await _ensureLoaded(showCompiling: true);
@@ -598,7 +603,7 @@ class BirdSpeech extends ChangeNotifier {
         final req = await client.getUrl(Uri.parse(bundleZipUrl));
         req.followRedirects = true;
         req.maxRedirects = 10;
-        final res = await req.close();
+        final res = await req.close().timeout(const Duration(seconds: 30));
         if (res.statusCode != 200) {
           throw HttpException('HTTP ${res.statusCode} downloading Phonon voice model');
         }
@@ -607,7 +612,7 @@ class BirdSpeech extends ChangeNotifier {
         var got = 0;
         var lastReport = 0;
         try {
-          await for (final chunk in res) {
+          await for (final chunk in res.timeout(const Duration(seconds: 30))) {
             sink.add(chunk);
             got += chunk.length;
             if (totalBytes > 0 && got - lastReport > 256 * 1024) {
@@ -646,8 +651,8 @@ class BirdSpeech extends ChangeNotifier {
     });
   }
 
-  Future<void> _ensureLauraVoiceInstalled() async {
-    final data = await _loadAsset(lauraAssetPath);
+  Future<void> _ensureLauraVoiceInstalled({ByteData? preloaded}) async {
+    final data = preloaded ?? await _loadAsset(lauraAssetPath);
     final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     final outFile = File('${bundleDir.path}/voices/$voiceName.safetensors');
     if (outFile.existsSync() && outFile.lengthSync() == bytes.length) {

@@ -354,4 +354,25 @@ void main() {
     expect(find.text("Laura's offline voice is ready to download (96 MB)."), findsNothing);
     await tester.runAsync(() => settings.saved);
   });
+
+  test('BirdSpeech.install fails before bundle download when Laura voice asset is missing', () async {
+    final tmp = await Directory.systemTemp.createTemp('bird_speech_missing_laura_');
+    addTearDown(() => tmp.delete(recursive: true));
+
+    var bundleDownloadCalls = 0;
+    final speech = BirdSpeech(
+      tmp,
+      driver: _FakeSpeechDriver(),
+      loadAsset: (_) => Future<ByteData>.error(StateError('missing asset')),
+      installBundleOverride: (targetDir, onProgress) async {
+        bundleDownloadCalls += 1;
+      },
+    );
+    addTearDown(speech.dispose);
+
+    final ok = await speech.install(prewarm: true, fromNotice: true);
+    expect(ok, isFalse);
+    expect(bundleDownloadCalls, 0);
+    expect(speech.phase, SpeechPhase.error);
+  });
 }

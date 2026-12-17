@@ -488,10 +488,13 @@ class BirdGuide {
     ];
   }
 
+  Iterable<Detection> get _validDetections =>
+      store.all.where((d) => d.reviewStatus != 'wrong');
+
   ({GuideSpeciesRef? species, String? correctedFrom, List<GuideSpeciesRef> suggestions})
       _resolveSpecies(String question, SpeciesTraits? traits, _QueryFocus focus) {
     final tokens = _extractContentTokens(question);
-    final heardScis = {for (final d in store.all) d.sci};
+    final heardScis = {for (final d in _validDetections) d.sci};
     final knownScis = <String>{
       if (traits != null)
         for (final s in traits.listKnownSpecies(limit: 400)) s.sci,
@@ -540,7 +543,7 @@ class BirdGuide {
       for (final known in traits.listKnownSpecies(limit: 2500)) {
         pool.putIfAbsent(known.sci, () => known.common);
       }
-      for (final d in store.all) {
+      for (final d in _validDetections) {
         if (d.common.trim().isNotEmpty) pool.putIfAbsent(d.sci, () => d.common.trim());
       }
       for (final sci in geo.todayScores.keys) {
@@ -595,7 +598,7 @@ class BirdGuide {
     // 3. Fallback check over locally heard species.
     if (tokens.isNotEmpty) {
       final normQuery = tokens.map(_singulariseWord).join(' ');
-      for (final d in store.all.reversed) {
+      for (final d in _validDetections.toList().reversed) {
         final dc = d.common.toLowerCase();
         final ds = d.sci.toLowerCase();
         if (dc == normQuery || ds == normQuery || dc.contains(normQuery)) {
@@ -610,9 +613,14 @@ class BirdGuide {
 
     // 4. Follow-up pronoun or implicit question about the active bird in chat.
     final lower = question.toLowerCase();
-    final isPronounFollowUp = focus != _QueryFocus.personalWalk &&
-        (tokens.isEmpty ||
-            RegExp(r'\b(it|its|they|them|their|one|this bird|that bird)\b').hasMatch(lower));
+    final hasPronoun =
+        RegExp(r'\b(it|its|they|them|their|one|this bird|that bird)\b').hasMatch(lower);
+    final hasAggregateKeyword = RegExp(
+      r'\b(what did i|heard most|most common|my walks|my sessions|life list|last bird|rarest|how many species)\b',
+    ).hasMatch(lower);
+    final isPronounFollowUp =
+        (focus != _QueryFocus.personalWalk && (tokens.isEmpty || hasPronoun)) ||
+            (focus == _QueryFocus.personalWalk && hasPronoun && !hasAggregateKeyword);
     if (isPronounFollowUp && _activeSpecies != null) {
       return (species: _activeSpecies, correctedFrom: null, suggestions: const []);
     }
@@ -633,7 +641,7 @@ class BirdGuide {
     }
 
     addName(_activeSpecies?.common);
-    for (final d in store.all.reversed) {
+    for (final d in _validDetections.toList().reversed) {
       addName(d.common);
       if (out.length >= limit) return out;
     }
@@ -749,7 +757,7 @@ class BirdGuide {
       habitats = results[1] as List<GuideHabitatSpot>;
     }
 
-    final myDetections = [for (final d in store.all) if (d.sci == species.sci) d];
+    final myDetections = [for (final d in _validDetections) if (d.sci == species.sci) d];
     if (myDetections.isNotEmpty) sources.add('Your walks');
     final likelihoodToday = geo.likelihoodToday(species.sci);
     final monthly = geo.monthlyLikelihood(species.sci);
@@ -834,7 +842,7 @@ class BirdGuide {
   }
 
   Future<GuideAnswer> _answerForWalks(String question) async {
-    final dets = store.all;
+    final dets = _validDetections.toList();
     final sources = <String>['Your walks'];
     if (dets.isEmpty) {
       const emptyText =

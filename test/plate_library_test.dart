@@ -207,6 +207,27 @@ void main() {
       ),
       isTrue,
     );
+    expect(
+      PlateLibrary.shouldAttachBundledAnimated(
+        chosenUrl: 'https://example.com/custom/pica-pica.webp',
+        slug: 'pica-pica',
+      ),
+      isFalse,
+    );
+    expect(
+      PlateLibrary.shouldAttachBundledAnimated(
+        chosenUrl: 'asset:assets/plates/animated/strix-aluco.webp',
+        slug: 'pica-pica',
+      ),
+      isFalse,
+    );
+    expect(
+      PlateLibrary.shouldAttachBundledAnimated(
+        chosenUrl: 'asset:assets/plates/animated_still/strix-aluco.webp',
+        slug: 'pica-pica',
+      ),
+      isFalse,
+    );
   });
 
   group('same-genus Fugleramme fallback', () {

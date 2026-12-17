@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart' as sq;
 
 import 'package:birdsong_app/native/species_traits.dart';
 
@@ -155,6 +156,41 @@ void main() {
       expect(formatWeight(246.0), '246 g');
       expect(formatWeight(5500.0), '5.5 kg');
       expect(formatWeight(1200000.0), '1.2 t');
+    });
+
+    test('openBundledDatabase does not leak partial handle and loadBundledDatabaseFromGzip repairs bad cache', () {
+      final gzBytes = File('assets/data/species.db.gz').readAsBytesSync();
+      final tmpDir = Directory.systemTemp.createTempSync('species_traits_recover_');
+      final traits = SpeciesTraits.forTesting(File('${tmpDir.path}/species_traits.json'));
+      var traitsDisposed = false;
+      try {
+        final dbFile = File('${tmpDir.path}/species.db');
+        final shaFile = File('${tmpDir.path}/species.db.sha256');
+        traits.loadBundledDatabaseFromGzip(gzBytes, dbFile, digestFile: shaFile);
+        expect(traits.of('Strix aluco'), isNotNull);
+
+        // Replace cached DB with a partial DB missing species_fts while keeping shaFile unchanged.
+        traits.dispose();
+        traitsDisposed = true;
+        final partial = sq.sqlite3.open(dbFile.path);
+        partial.execute('DROP TABLE IF EXISTS species_fts');
+        partial.close();
+
+        final traits2 = SpeciesTraits.forTesting(File('${tmpDir.path}/species_traits.json'));
+        try {
+          expect(() => traits2.openBundledDatabase(dbFile), throwsA(anything));
+          expect(traits2.of('Strix aluco'), isNull);
+
+          // Even though shaFile still matches, loadBundledDatabaseFromGzip re-extracts and recovers.
+          traits2.loadBundledDatabaseFromGzip(gzBytes, dbFile, digestFile: shaFile);
+          expect(traits2.of('Strix aluco'), isNotNull);
+        } finally {
+          traits2.dispose();
+        }
+      } finally {
+        if (!traitsDisposed) traits.dispose();
+        tmpDir.deleteSync(recursive: true);
+      }
     });
   });
 }

@@ -138,9 +138,9 @@ class PackManager extends ChangeNotifier {
       req.headers.set(HttpHeaders.userAgentHeader, _agent);
       req.followRedirects = true;
       req.maxRedirects = 10;
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) {
-        await res.drain<void>();
+        await res.drain<void>().timeout(const Duration(seconds: 10), onTimeout: () {});
         throw HttpException('HTTP ${res.statusCode} for $url');
       }
 
@@ -151,7 +151,7 @@ class PackManager extends ChangeNotifier {
       var got = 0;
       var lastNotify = 0;
       try {
-        await for (final chunk in res) {
+        await for (final chunk in res.timeout(const Duration(seconds: 30))) {
           sink.add(chunk);
           hasher?.add(chunk);
           got += chunk.length;
@@ -321,7 +321,7 @@ class PackManager extends ChangeNotifier {
 
         final outFile = File('${destDir.path}/$cleanPath');
         await outFile.parent.create(recursive: true);
-        final outSink = outFile.openWrite();
+        final outRaf = await outFile.open(mode: FileMode.write);
         var remaining = size;
         try {
           while (remaining > 0) {
@@ -330,11 +330,11 @@ class PackManager extends ChangeNotifier {
             if (got <= 0) {
               throw FormatException('Truncated tar payload for $cleanPath');
             }
-            outSink.add(Uint8List.sublistView(buf, 0, got));
+            await outRaf.writeFrom(buf, 0, got);
             remaining -= got;
           }
         } finally {
-          await outSink.close();
+          await outRaf.close();
         }
         final pad = (512 - (size % 512)) % 512;
         if (pad > 0) {

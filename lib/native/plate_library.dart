@@ -775,11 +775,15 @@ class PlateLibrary {
     required String? chosenUrl,
     required String slug,
     String? primaryBundledBatAsset,
+    String? bundledAnimatedAsset,
+    String? bundledStillAsset,
   }) {
     if (chosenUrl == null || chosenUrl.isEmpty) return true;
-    if (chosenUrl.endsWith('/$slug.webp')) return true;
-    if (chosenUrl.startsWith('asset:assets/plates/animated/')) return true;
-    if (chosenUrl.startsWith('asset:assets/plates/animated_still/')) return true;
+    final animAsset = bundledAnimatedAsset ?? 'assets/plates/animated/$slug.webp';
+    final stillAsset = bundledStillAsset ?? 'assets/plates/animated_still/$slug.webp';
+    if (chosenUrl == 'asset:$animAsset') return true;
+    if (chosenUrl == 'asset:$stillAsset') return true;
+    if (chosenUrl == '$_art/artwork/classic/birds/$slug.webp') return true;
     if (primaryBundledBatAsset != null && chosenUrl == 'asset:$primaryBundledBatAsset') {
       return true;
     }
@@ -793,6 +797,7 @@ class PlateLibrary {
     ]);
     final entry = _bundledAnimatedEntryFor(sci);
     if (entry == null) return base;
+    final stillEntry = _bundledStillEntryFor(sci);
     final chosen = _choices[sci];
     if (_isActiveChoice(chosen)) {
       await (_bundledBatsLoad ??= _loadBundledBats());
@@ -801,35 +806,42 @@ class PlateLibrary {
         chosenUrl: chosenUrl,
         slug: entry.slug,
         primaryBundledBatAsset: _bundledBatPathsFor(sci).firstOrNull,
+        bundledAnimatedAsset: entry.path,
+        bundledStillAsset: stillEntry?.path,
       )) {
         return base;
       }
     }
     try {
-      final animFile = await _fetch('asset:${entry.path}');
-      final stillEntry = _bundledStillEntryFor(sci);
+      final animUrl = 'asset:${entry.path}';
+      if (curation?.isImageRejected(sci, animUrl) ?? false) {
+        return base;
+      }
+      final animFile = await _fetch(animUrl);
       if (stillEntry != null) {
         final stillUrl = 'asset:${stillEntry.path}';
-        final stillFile = await _fetch(stillUrl);
-        final stillMeta = _bundledStillCredits[stillEntry.slug];
-        return PlateArt(
-          stillFile,
-          PlateCandidate(
-            stillUrl,
-            ready: true,
-            credit: stillMeta?.credit ?? bundledDrpCredit,
-            page: stillMeta?.page,
-          ),
-          await _aspect(stillFile),
-          cut: true,
-          animatedFile: animFile,
-          syncSlug: entry.slug,
-        );
+        if (!(curation?.isImageRejected(sci, stillUrl) ?? false)) {
+          final stillFile = await _fetch(stillUrl);
+          final stillMeta = _bundledStillCredits[stillEntry.slug];
+          return PlateArt(
+            stillFile,
+            PlateCandidate(
+              stillUrl,
+              ready: true,
+              credit: stillMeta?.credit ?? bundledDrpCredit,
+              page: stillMeta?.page,
+            ),
+            await _aspect(stillFile),
+            cut: true,
+            animatedFile: animFile,
+            syncSlug: entry.slug,
+          );
+        }
       }
       if (base != null) return base.withAnimated(animFile, syncSlug: entry.slug);
       return PlateArt(
         animFile,
-        PlateCandidate('asset:${entry.path}', ready: true, credit: bundledAnimatedCredit),
+        PlateCandidate(animUrl, ready: true, credit: bundledAnimatedCredit),
         await _aspect(animFile),
         animatedFile: animFile,
         syncSlug: entry.slug,
@@ -882,21 +894,23 @@ class PlateLibrary {
     final stillEntry = _bundledStillEntryFor(sci);
     if (stillEntry != null) {
       final stillUrl = 'asset:${stillEntry.path}';
-      final stillMeta = _bundledStillCredits[stillEntry.slug];
-      try {
-        final art = await load(
-          PlateCandidate(
-            stillUrl,
-            ready: true,
-            credit: stillMeta?.credit ?? bundledDrpCredit,
-            page: stillMeta?.page,
-          ),
-          style,
-        );
-        _logDiag(sci, 'bundled_still', stillUrl);
-        return art;
-      } catch (e) {
-        debugPrint('bundled still plate $sci ($stillUrl): $e');
+      if (!(curation?.isImageRejected(sci, stillUrl) ?? false)) {
+        final stillMeta = _bundledStillCredits[stillEntry.slug];
+        try {
+          final art = await load(
+            PlateCandidate(
+              stillUrl,
+              ready: true,
+              credit: stillMeta?.credit ?? bundledDrpCredit,
+              page: stillMeta?.page,
+            ),
+            style,
+          );
+          _logDiag(sci, 'bundled_still', stillUrl);
+          return art;
+        } catch (e) {
+          debugPrint('bundled still plate $sci ($stillUrl): $e');
+        }
       }
     }
     // 2. Optional self-hosted Unraid / LAN Codex server (instant local cache).
