@@ -100,6 +100,37 @@ void main() {
       final bmp = spectrogramBmp(Float32List(48000), 48000);
       expect(String.fromCharCodes(bmp.sublist(0, 2)), 'BM');
     });
+
+    test('spectrogramBmp suppresses stationary floor to paper while keeping tonal burst dark', () {
+      // Uniform noise floor across 1s -> should render clean paper (#EFE9D8 -> B=216, G=233, R=239)
+      final quiet = Float32List(48000);
+      for (var i = 0; i < quiet.length; i++) {
+        quiet[i] = ((i % 17) - 8) * 0.0005;
+      }
+      final quietBmp = spectrogramBmp(quiet, 48000, fftSize: 1024, maxHz: 15000, maxWidth: 128, height: 64);
+      var minLumQuiet = 255;
+      for (var i = 54; i + 2 < quietBmp.length; i += 3) {
+        final lum = (quietBmp[i] + quietBmp[i + 1] + quietBmp[i + 2]) ~/ 3;
+        if (lum < minLumQuiet) minLumQuiet = lum;
+      }
+      expect(minLumQuiet, greaterThan(190));
+
+      // Tonal burst in the middle -> produces dark ink pixels on clean paper background
+      final burst = Float32List(48000);
+      for (var i = 16000; i < 28000; i++) {
+        burst[i] = 0.5 * ((i % 16) < 8 ? 1.0 : -1.0);
+      }
+      final burstBmp = spectrogramBmp(burst, 48000, fftSize: 1024, maxHz: 15000, maxWidth: 128, height: 64);
+      var minLumBurst = 255;
+      var maxLumBurst = 0;
+      for (var i = 54; i + 2 < burstBmp.length; i += 3) {
+        final lum = (burstBmp[i] + burstBmp[i + 1] + burstBmp[i + 2]) ~/ 3;
+        if (lum < minLumBurst) minLumBurst = lum;
+        if (lum > maxLumBurst) maxLumBurst = lum;
+      }
+      expect(minLumBurst, lessThan(80));
+      expect(maxLumBurst, greaterThan(210));
+    });
   });
 
   group('sessions', () {

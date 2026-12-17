@@ -170,6 +170,19 @@ class IndexView extends StatelessWidget {
   /// Active heading marker style index into [indexHeadingStyles].
   final int headingStyleIndex;
 
+  /// Horizontal shift of the `"Index of Species"` heading centre relative to the
+  /// row's midpoint when asymmetric side buttons sit beside the heading.
+  static double headingCenterOffset({
+    required bool inlineMode,
+    double? availWidth,
+    int leftButtons = 0,
+    int rightButtons = 0,
+  }) {
+    final compact = inlineMode || (availWidth != null && availWidth < 440);
+    final btnSize = compact ? 32.0 : 34.0;
+    return (leftButtons - rightButtons) * (btnSize + 2.0) / 2.0;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (inline) {

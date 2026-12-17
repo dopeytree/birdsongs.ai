@@ -12,6 +12,9 @@ needs: every file read costs tokens.
 | `cost.md` | Keeping sessions cheap: which model and which agent does what | Before a long or multi-part task |
 | `code-map.md` | Which file holds what, and how big it is | Looking for something |
 | `map.md` | Everything built on the map and how it works | Map work |
+| `plate-animations.md` | Bat & bird animated WebP pipeline, rig schemas, runtime pauses, and QA | Adding or tuning animated plates |
+| `tts-voice.md` | Offline Phonon 31m TTS, Laura voice weights, Core ML setup, onboarding/notice download, and future STT Q&A | Working on spoken bird cards or voice Q&A |
+| `full-plate-animation-guide.md` | Step-by-step recipe for full-bird choreography, blinks, tail whip, halo/foxing cleanup & foliage sway | Recreating full-scene bird animations |
 | `data-sources.md` | Every outside source: endpoint, licence, what was measured, dead ends | Adding or checking data |
 | `remote-station-filtering.md` | Bird/bat survey research, competitor apps, multi-mic & bat filtering plan | Remote station filtering work |
 | `ecological-and-educational-research.md` | Ecology, BNG/BCT policy, charity exports, schools & learning data research | Policy, science, exports or education features |

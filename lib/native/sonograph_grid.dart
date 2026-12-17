@@ -19,11 +19,13 @@ import 'reference_audio.dart';
 
 typedef _ColorStop = (double pos, int r, int g, int b);
 
-/// Five colour styles for spectrogram cards and the full-screen viewer:
-/// our two archive defaults ([dark] ink & [light] paper) plus three classic
-/// multi-stop bioacoustic palettes ([magma], [viridis], [ocean]).
+/// Six colour styles for spectrogram cards and the full-screen viewer:
+/// pure white-on-black ([dark], default matching generated 2K sonographs),
+/// original warm ink-on-paper dark ([warmDark], 2nd), warm paper ([light]),
+/// plus three classic multi-stop bioacoustic palettes ([magma], [viridis], [ocean]).
 enum SonographPalette {
   dark,
+  warmDark,
   light,
   magma,
   viridis,
@@ -31,6 +33,7 @@ enum SonographPalette {
 
   String get label => switch (this) {
         SonographPalette.dark => 'Dark',
+        SonographPalette.warmDark => 'Warm Dark',
         SonographPalette.light => 'Light',
         SonographPalette.magma => 'Magma',
         SonographPalette.viridis => 'Viridis',
@@ -40,7 +43,8 @@ enum SonographPalette {
   bool get isDark => this != SonographPalette.light;
 
   Color get background => switch (this) {
-        SonographPalette.dark => ink,
+        SonographPalette.dark => const Color(0xFF000000),
+        SonographPalette.warmDark => ink,
         SonographPalette.light => const Color(0xFFEFE9D8),
         SonographPalette.magma => const Color(0xFF000004),
         SonographPalette.viridis => const Color(0xFF100920),
@@ -48,7 +52,8 @@ enum SonographPalette {
       };
 
   Color get accentColor => switch (this) {
-        SonographPalette.dark => paper,
+        SonographPalette.dark => const Color(0xFFFFFFFF),
+        SonographPalette.warmDark => paper,
         SonographPalette.light => ink,
         SonographPalette.magma => const Color(0xFFFFA53E),
         SonographPalette.viridis => const Color(0xFF8CE870),
@@ -59,6 +64,10 @@ enum SonographPalette {
 
   List<_ColorStop> get _stops => switch (this) {
         SonographPalette.dark => const [
+            (0.0, 0, 0, 0),
+            (1.0, 255, 255, 255),
+          ],
+        SonographPalette.warmDark => const [
             (0.0, 42, 36, 28),
             (1.0, 239, 233, 216),
           ],
@@ -148,6 +157,11 @@ enum SonographPalette {
       final int a;
       if (transparentZero) {
         if (this == SonographPalette.dark) {
+          r = 255;
+          g = 255;
+          b = 255;
+          a = v;
+        } else if (this == SonographPalette.warmDark) {
           r = 239;
           g = 233;
           b = 216;
@@ -186,7 +200,9 @@ enum SonographPalette {
   List<double>? colorMatrix({required bool isFile}) {
     switch (this) {
       case SonographPalette.dark:
-        return isFile ? SpectrogramBand._warmInvertMatrix : null;
+        return isFile ? SpectrogramBand._paperToPureMatrix : null;
+      case SonographPalette.warmDark:
+        return isFile ? SpectrogramBand._warmInvertMatrix : SpectrogramBand._pureToInkMatrix;
       case SonographPalette.light:
         return isFile ? null : SpectrogramBand._warmInvertMatrix;
       case SonographPalette.magma:
@@ -217,7 +233,10 @@ enum SonographPalette {
 
   ColorFilter? colorFilter({required bool isFile}) {
     if (this == SonographPalette.dark) {
-      return isFile ? SpectrogramBand.warmInvertFilter : null;
+      return isFile ? SpectrogramBand.paperToPureFilter : null;
+    }
+    if (this == SonographPalette.warmDark) {
+      return isFile ? SpectrogramBand.warmInvertFilter : SpectrogramBand.pureToInkFilter;
     }
     if (this == SonographPalette.light) {
       return isFile ? null : SpectrogramBand.warmInvertFilter;
@@ -332,10 +351,11 @@ Uint8List _encodeRgbBmp(Uint8List rgba, int width, int height, SonographPalette 
 }
 
 /// Display mode for the Field Notes / Finds sonograph toggle (`Symbols.graphic_eq`):
-/// `off` (normal bird plates) -> `dark` -> `light` -> `magma` -> `viridis` -> `ocean` -> `off`.
+/// `off` (normal bird plates) -> `dark` -> `warmDark` -> `light` -> `magma` -> `viridis` -> `ocean` -> `off`.
 enum SonographGridMode {
   off,
   dark,
+  warmDark,
   light,
   magma,
   viridis,
@@ -343,7 +363,8 @@ enum SonographGridMode {
 
   SonographGridMode get next => switch (this) {
         SonographGridMode.off => SonographGridMode.dark,
-        SonographGridMode.dark => SonographGridMode.light,
+        SonographGridMode.dark => SonographGridMode.warmDark,
+        SonographGridMode.warmDark => SonographGridMode.light,
         SonographGridMode.light => SonographGridMode.magma,
         SonographGridMode.magma => SonographGridMode.viridis,
         SonographGridMode.viridis => SonographGridMode.ocean,
@@ -353,6 +374,7 @@ enum SonographGridMode {
   SonographPalette? get palette => switch (this) {
         SonographGridMode.off => null,
         SonographGridMode.dark => SonographPalette.dark,
+        SonographGridMode.warmDark => SonographPalette.warmDark,
         SonographGridMode.light => SonographPalette.light,
         SonographGridMode.magma => SonographPalette.magma,
         SonographGridMode.viridis => SonographPalette.viridis,
@@ -362,6 +384,7 @@ enum SonographGridMode {
   String get notificationLabel => switch (this) {
         SonographGridMode.off => 'Sonograph: Off',
         SonographGridMode.dark => 'Sonograph: Dark',
+        SonographGridMode.warmDark => 'Sonograph: Warm Dark',
         SonographGridMode.light => 'Sonograph: Light',
         SonographGridMode.magma => 'Sonograph: Magma',
         SonographGridMode.viridis => 'Sonograph: Viridis',
@@ -372,8 +395,8 @@ enum SonographGridMode {
 /// Toggle pill `Symbols.graphic_eq` matching Finds & Field Notes across all styles:
 /// - `off`: bare `Symbols.graphic_eq` glyph (adaptive over dark artwork when [adaptive] is true)
 /// - `light`: outlined `paper` circle with `ink` icon
-/// - `dark` / `magma` / `viridis` / `ocean`: circle filled with the palette's dark
-///   surface and tinted with its accent colour
+/// - `dark` / `warmDark` / `magma` / `viridis` / `ocean`: circle filled with the
+///   palette's dark surface and tinted with its accent colour
 class SonographModeButton extends StatelessWidget {
   const SonographModeButton({
     super.key,
@@ -428,12 +451,14 @@ class SonographModeButton extends StatelessWidget {
   }
 }
 
-/// Spectrogram band either uninverted (dark ink on warm paper) or warm-inverted
-/// (warm paper traces on dark ink `#2A241C` when [darkBackground] is true).
-/// Uses [BoxFit.contain] with matching paper/ink backing so spectrograms render
+/// Spectrogram band either uninverted (dark ink on warm paper), pure dark
+/// (`#FFFFFF` on `#000000` when [darkBackground] is true or [palette] is
+/// [SonographPalette.dark]), warm-dark (`#EFE9D8` on `#2A241C`), or a
+/// multi-stop bioacoustic palette.
+/// Uses [BoxFit.contain] with matching backing so spectrograms render
 /// crisp and unstretched. When [allowFullscreen] is true, tapping opens
 /// [showFullScreenSpectrogram]. Optional [onToggleInvert] shows a compact
-/// black/white contrast switch in the top-right corner.
+/// style cycle switch in the top-left corner.
 class SpectrogramBand extends StatelessWidget {
   const SpectrogramBand({
     super.key,
@@ -488,6 +513,39 @@ class SpectrogramBand extends StatelessWidget {
   ];
   static const ColorFilter warmInvertFilter = ColorFilter.matrix(_warmInvertMatrix);
 
+  // Maps pure black (0, 0, 0) -> warm paper (239, 233, 216) and pure white
+  // (255, 255, 255) -> dark ink (42, 36, 28) for Light mode on bundled WebPs.
+  static const List<double> _pureToPaperMatrix = <double>[
+    -197 / 255, 0, 0, 0, 239,
+    0, -197 / 255, 0, 0, 233,
+    0, 0, -188 / 255, 0, 216,
+    0, 0, 0, 1, 0,
+  ];
+  static const ColorFilter pureToPaperFilter = ColorFilter.matrix(_pureToPaperMatrix);
+
+  // Maps warm paper (239, 233, 216) -> pure black (0, 0, 0) and dark ink
+  // (42, 36, 28) -> pure white (255, 255, 255) for default Dark mode on BMPs.
+  static const List<double> _paperToPureMatrix = <double>[
+    -255 / 197, 0, 0, 0, 239 * 255 / 197,
+    0, -255 / 197, 0, 0, 233 * 255 / 197,
+    0, 0, -255 / 188, 0, 216 * 255 / 188,
+    0, 0, 0, 1, 0,
+  ];
+  static const ColorFilter paperToPureFilter = ColorFilter.matrix(_paperToPureMatrix);
+
+  // Maps pure black (0, 0, 0) -> dark ink (42, 36, 28) and pure white
+  // (255, 255, 255) -> warm paper (239, 233, 216) for Warm Dark on WebPs/remote.
+  static const List<double> _pureToInkMatrix = <double>[
+    197 / 255, 0, 0, 0, 42,
+    0, 197 / 255, 0, 0, 36,
+    0, 0, 188 / 255, 0, 28,
+    0, 0, 0, 1, 0,
+  ];
+  static const ColorFilter pureToInkFilter = ColorFilter.matrix(_pureToInkMatrix);
+
+  bool get _isLightOnDarkFile => file != null && file!.path.toLowerCase().endsWith('.webp');
+  bool get _isDarkOnLightSource => file != null && !_isLightOnDarkFile;
+
   static final LinkedHashMap<String, Uint8List> _lutBmpCache = LinkedHashMap<String, Uint8List>();
   static const int _maxLutCache = 48;
 
@@ -507,7 +565,7 @@ class SpectrogramBand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (file == null && (url == null || url!.isEmpty)) return const SizedBox.shrink();
-    final isFile = file != null;
+    final isDarkOnLight = _isDarkOnLightSource;
     final effectivePalette = palette ?? (darkBackground ? SonographPalette.dark : SonographPalette.light);
     final Widget imageWidget;
     if (_needsLutRemap) {
@@ -517,10 +575,10 @@ class SpectrogramBand extends StatelessWidget {
         palette: effectivePalette,
         height: height,
         alignment: imageAlignment,
-        fallbackBuilder: () => _buildRawFiltered(isFile: isFile, effectivePalette: effectivePalette),
+        fallbackBuilder: () => _buildRawFiltered(isFile: isDarkOnLight, effectivePalette: effectivePalette),
       );
     } else {
-      imageWidget = _buildRawFiltered(isFile: isFile, effectivePalette: effectivePalette);
+      imageWidget = _buildRawFiltered(isFile: isDarkOnLight, effectivePalette: effectivePalette);
     }
     final surface = effectivePalette.background;
     Widget band = SizedBox(
@@ -630,7 +688,8 @@ class SpectrogramBand extends StatelessWidget {
     required bool isFile,
     required SonographPalette effectivePalette,
   }) {
-    final img = isFile
+    final isLocalFile = file != null;
+    final img = isLocalFile
         ? Image.file(
             file!,
             fit: BoxFit.fitWidth,
@@ -649,7 +708,9 @@ class SpectrogramBand extends StatelessWidget {
             filterQuality: FilterQuality.high,
             errorBuilder: (_, __, ___) => const SizedBox(),
           );
-    final filter = effectivePalette.colorFilter(isFile: isFile);
+    final ColorFilter? filter = (effectivePalette == SonographPalette.light && _isLightOnDarkFile)
+        ? SpectrogramBand.pureToPaperFilter
+        : effectivePalette.colorFilter(isFile: isFile);
     return filter != null ? ColorFiltered(colorFilter: filter, child: img) : img;
   }
 }

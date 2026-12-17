@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../engine/bird_speech.dart';
+import '../engine/model_manager.dart';
+import '../engine/model_updates.dart';
 import '../main.dart' show caps, ink, madder, sepia, serif;
+import '../settings.dart';
 import '../native/native_plate.dart';
 import 'onboarding_screen.dart';
 import 'paper_surface.dart';
@@ -55,6 +59,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _check() {
     if (!mounted || !app.settings.onboarded) return;
     unawaited(app.updates.checkIfDue());
+    unawaited(app.speech.checkSupported());
   }
 
   void _openSettings() => Navigator.of(context)
@@ -92,7 +97,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 right: 0,
                 child: SafeArea(
                   bottom: false,
-                  child: _ModelNotice(app: app),
+                  child: ModelNotice(app: app),
                 ),
               ),
             ],
@@ -103,18 +108,35 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 }
 
-/// A slim paper strip along the top when a newer model build is ready.
-class _ModelNotice extends StatelessWidget {
-  const _ModelNotice({required this.app});
+/// A slim paper strip along the top when a newer model build or offline
+/// voice is ready.
+@visibleForTesting
+class ModelNotice extends StatelessWidget {
+  ModelNotice({super.key, required AppState app})
+      : updates = app.updates,
+        models = app.models,
+        speech = app.speech,
+        settings = app.settings;
 
-  final AppState app;
+  @visibleForTesting
+  const ModelNotice.parts({
+    super.key,
+    required this.updates,
+    required this.models,
+    required this.speech,
+    required this.settings,
+  });
+
+  final ModelUpdates updates;
+  final ModelManager models;
+  final BirdSpeech speech;
+  final Settings settings;
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([app.updates, app.models]),
+      listenable: Listenable.merge([updates, models, speech, settings]),
       builder: (context, _) {
-        final updates = app.updates;
         final failed = updates.failed;
         final busy = updates.busy;
         final offer = updates.notice;
@@ -125,18 +147,55 @@ class _ModelNotice extends StatelessWidget {
           );
         }
         if (busy != null) {
-          final pct = ((app.models.progress[busy.spec.id] ?? 0) * 100).round();
+          final pct = ((models.progress[busy.spec.id] ?? 0) * 100).round();
           return _strip('Downloading ${busy.spec.name}… $pct%', const []);
         }
-        if (offer == null) return const SizedBox.shrink();
-        final mb = (offer.model.bytes / 1e6).round();
-        return _strip(
-          'A newer ${offer.spec.name} is ready (${offer.label}, $mb MB).',
-          [
-            _act('Download', madder, () => unawaited(updates.accept(offer))),
-            _act('Skip', sepia, () => updates.skip(offer)),
-          ],
-        );
+        if (offer != null) {
+          final mb = (offer.model.bytes / 1e6).round();
+          return _strip(
+            'A newer ${offer.spec.name} is ready (${offer.label}, $mb MB).',
+            [
+              _act('Download', madder, () => unawaited(updates.accept(offer))),
+              _act('Skip', sepia, () => updates.skip(offer)),
+            ],
+          );
+        }
+
+        if (speech.noticeError != null) {
+          return _strip(
+            'The voice download failed. It will be offered again.',
+            [_act('Close', sepia, speech.dismissNoticeError)],
+          );
+        }
+        if (speech.isInstalling) {
+          if (speech.phase == SpeechPhase.compiling) {
+            return _strip("Preparing Laura's voice…", const []);
+          }
+          final pct = (speech.downloadProgress * 100).round();
+          return _strip("Downloading Laura's voice… $pct%", const []);
+        }
+        if (speech.isSupportedCached == true &&
+            !speech.isInstalled &&
+            !speech.noticeHeld &&
+            !settings.voiceOfferSkipped) {
+          final mb = (BirdSpeech.bundleZipBytes / 1e6).round();
+          return _strip(
+            "Laura's offline voice is ready to download ($mb MB).",
+            [
+              _act(
+                'Download',
+                ink,
+                () => unawaited(speech.install(prewarm: true, fromNotice: true)),
+              ),
+              _act(
+                'Skip',
+                sepia,
+                () => settings.update((x) => x.voiceOfferSkipped = true),
+              ),
+            ],
+          );
+        }
+        return const SizedBox.shrink();
       },
     );
   }

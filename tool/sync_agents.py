@@ -14,8 +14,8 @@ import os
 import re
 
 TIER = {
-    'haiku': 'mtplx/mtplx-mimo-v26-qwen-9b-optimized-speed',  # free, local (mtplx): finding, checking, notes
-    'sonnet': 'xai/grok-4.7',             # coding, tests, review
+    'haiku': 'google-ai-plan/gemini-4-hydrogen',  # fast small agent: finding, checking, notes
+    'sonnet': 'google-ai-plan/gemini-4-neon',     # larger tasks: coding, tests, review
 }
 READ_ONLY = {'Edit', 'Write'}
 

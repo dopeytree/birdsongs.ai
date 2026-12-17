@@ -11,6 +11,7 @@ import 'package:plate_share/plate_share.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/release_flags.dart';
+import '../engine/bird_speech.dart';
 import '../engine/geo_advisor.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../store/codex_curation.dart';
@@ -19,7 +20,8 @@ import '../store/media.dart' show spectrogramBmp;
 import '../ui/paper_surface.dart' show PaperSurface, hapticTap;
 import 'bird_records.dart' show RangeSeason;
 import 'bird_tags.dart';
-import 'collage_view.dart' show PlateImage, calls;
+import 'bundled_slot1_audio.dart';
+import 'collage_view.dart' show PlateAnimationSync, PlateImage, calls;
 import 'conservation_status.dart';
 import 'index_view.dart' show thousands;
 import 'plate_library.dart';
@@ -270,6 +272,9 @@ class BirdCard extends StatefulWidget {
     this.onIgnoreSpecies,
     this.isRecording,
     this.onOpenDetectionSonograph,
+    this.animatePlate = false,
+    this.speech,
+    this.onAskLaura,
   });
 
   final PlateLibrary lib;
@@ -295,6 +300,9 @@ class BirdCard extends StatefulWidget {
   final VoidCallback? onIgnoreSpecies;
   final bool Function()? isRecording;
   final void Function(CardRecording rec, SonographPalette palette)? onOpenDetectionSonograph;
+  final bool animatePlate;
+  final BirdSpeech? speech;
+  final VoidCallback? onAskLaura;
 
   /// Open the card over [context]. `useSafeArea: false` ensures mobile
   /// [Dialog.fullscreen] runs truly edge-to-edge on iPhone without dark bars.
@@ -333,9 +341,10 @@ class _BirdCardState extends State<BirdCard> {
   final Set<String> _generatingDetSonograms = {};
   String? _choosing;
   bool _rejecting = false;
+  bool _ownsSpeech = false;
 
-  // One player for the card; the id of the recording playing, if any.
-  final AudioPlayer _player = AudioPlayer();
+  // One player for the card, created lazily when playing a recording.
+  AudioPlayer? _player;
   StreamSubscription<void>? _done;
   String? _playing;
   final Set<String> _deletedKeys = {};
@@ -357,9 +366,15 @@ class _BirdCardState extends State<BirdCard> {
       stationName: widget.stationName,
     );
     _reloadRefClips();
+  }
+
+  AudioPlayer _ensurePlayer() {
+    final existing = _player;
+    if (existing != null) return existing;
+    final player = AudioPlayer();
     // Play alongside a session that is recording and whatever music is on,
     // as the recorder does (engine/listen_engine.dart).
-    _player
+    player
         .setAudioContext(AudioContext(
           iOS: AudioContextIOS(category: AVAudioSessionCategory.playAndRecord, options: const {
             AVAudioSessionOptions.mixWithOthers,
@@ -369,17 +384,19 @@ class _BirdCardState extends State<BirdCard> {
           android: AudioContextAndroid(audioFocus: AndroidAudioFocus.none),
         ))
         .catchError((Object _) {});
-    _done = _player.onPlayerComplete.listen((_) {
+    _done = player.onPlayerComplete.listen((_) {
       if (mounted) setState(() => _playing = null);
     });
     // a station's call within a longer recording stops at its end
-    _at = _player.onPositionChanged.listen((p) {
+    _at = player.onPositionChanged.listen((p) {
       final end = _stopAt;
       if (end != null && p.inMilliseconds / 1000 >= end) {
-        _player.stop();
+        player.stop();
         if (mounted) setState(() => _playing = null);
       }
     });
+    _player = player;
+    return player;
   }
 
   void _deleteTempFile(File? f) {
@@ -409,9 +426,10 @@ class _BirdCardState extends State<BirdCard> {
 
   @override
   void dispose() {
+    if (_ownsSpeech) unawaited(widget.speech?.stop());
     _done?.cancel();
     _at?.cancel();
-    _player.dispose();
+    _player?.dispose();
     for (final f in _generatedDetSonograms.values) {
       _deleteTempFile(f);
     }
@@ -432,8 +450,9 @@ class _BirdCardState extends State<BirdCard> {
   }
 
   Future<void> _play(CardRecording r) async {
+    unawaited(widget.speech?.stop());
     final was = _playing;
-    await _player.stop();
+    await _player?.stop();
     if (!mounted) return;
     setState(() => _playing = null);
     if (was == r.key) return; // that was Stop
@@ -445,11 +464,12 @@ class _BirdCardState extends State<BirdCard> {
     final clip = r.clip;
     _stopAt = clip?.$2;
     try {
+      final player = _ensurePlayer();
       final f = r.file, u = r.url;
       if (f != null) {
-        await _player.play(DeviceFileSource(f.path));
+        await player.play(DeviceFileSource(f.path));
       } else if (u != null) {
-        await _player.play(UrlSource(u),
+        await player.play(UrlSource(u),
             position: (clip == null || !clip.$1.isFinite)
                 ? null
                 : Duration(milliseconds: math.max(0, (clip.$1 * 1000).round())));
@@ -468,9 +488,10 @@ class _BirdCardState extends State<BirdCard> {
   }
 
   Future<void> _playRef(ReferenceClip clip) async {
+    unawaited(widget.speech?.stop());
     final key = 'ref:${clip.url}';
     final was = _playing;
-    await _player.stop();
+    await _player?.stop();
     if (!mounted) return;
     setState(() => _playing = null);
     if (was == key) return;
@@ -482,13 +503,99 @@ class _BirdCardState extends State<BirdCard> {
     try {
       final cached = await widget.referenceAudio?.cachedFileFor(clip);
       if (!mounted || !_canPlayAudio()) return;
+      final syncSlug = BundledSlot1Audio.slugFromUrl(clip.url);
+      if (syncSlug != null) {
+        PlateAnimationSync.instance.trigger(syncSlug);
+      }
+      final player = _ensurePlayer();
       if (cached != null) {
-        await _player.play(DeviceFileSource(cached.path));
+        await player.play(DeviceFileSource(cached.path));
       } else {
-        await _player.play(UrlSource(clip.url));
+        await player.play(UrlSource(clip.url));
       }
       if (mounted) setState(() => _playing = key);
     } catch (_) {}
+  }
+
+  Future<void> _speakSection(String key, String text) async {
+    final speech = widget.speech;
+    if (speech == null) return;
+    if (!_canPlayAudio()) return;
+    if (_playing != null) {
+      try {
+        await _player?.stop();
+      } catch (_) {}
+      if (mounted) setState(() => _playing = null);
+    }
+    hapticTap();
+    _ownsSpeech = true;
+    await speech.toggleSpeak(key: key, text: text);
+  }
+
+  Widget _speakable({
+    required String key,
+    required String text,
+    required Widget child,
+    bool expand = false,
+    EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+  }) {
+    final speech = widget.speech;
+    if (speech == null || formatTextForSpeech(text).isEmpty) return child;
+    return ListenableBuilder(
+      listenable: speech,
+      builder: (context, _) {
+        final active = speech.activeKey == key;
+        return Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(4),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(4),
+            hoverColor: ink.withValues(alpha: 0.06),
+            highlightColor: ink.withValues(alpha: 0.10),
+            onTap: () => unawaited(_speakSection(key, text)),
+            child: Padding(
+              padding: padding,
+              child: Row(
+                mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+                crossAxisAlignment: expand ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+                children: [
+                  if (expand) Expanded(child: child) else Flexible(child: child),
+                  if (active) ...[
+                    const SizedBox(width: 6),
+                    const Icon(Symbols.volume_up, size: 15, color: ink),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _speechStatusStrip(double size) {
+    final speech = widget.speech;
+    if (speech == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: speech,
+      builder: (context, _) {
+        final String? msg = switch (speech.phase) {
+          SpeechPhase.downloading =>
+            'Downloading Laura voice model… ${(speech.downloadProgress * 100).round()}%',
+          SpeechPhase.compiling => 'Preparing Neural Engine voice (first run)…',
+          SpeechPhase.error => speech.error ?? 'On-device speech unavailable.',
+          _ => null,
+        };
+        if (msg == null) return const SizedBox.shrink();
+        return Padding(
+          padding: EdgeInsets.only(top: size * 0.45),
+          child: Text(
+            msg,
+            style: TextStyle(fontSize: size * 0.85, fontStyle: FontStyle.italic, color: ink),
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _confirmIgnoreSpecies() async {
@@ -511,11 +618,11 @@ class _BirdCardState extends State<BirdCard> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: sepia)),
+            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: ink)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Ignore', style: TextStyle(fontFamily: serif, color: madder)),
+            child: const Text('Ignore', style: TextStyle(fontFamily: serif, color: ink)),
           ),
         ],
       ),
@@ -548,11 +655,11 @@ class _BirdCardState extends State<BirdCard> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: sepia)),
+            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: ink)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete', style: TextStyle(fontFamily: serif, color: madder)),
+            child: const Text('Delete', style: TextStyle(fontFamily: serif, color: ink)),
           ),
         ],
       ),
@@ -615,7 +722,7 @@ class _BirdCardState extends State<BirdCard> {
       final entry = cur.of(widget.source.sci);
       final pref = entry?.preferredImageUrl;
       if (pref != null && pref.isNotEmpty && _art?.from.url != pref) {
-        final cand = PlateCandidate(pref, ready: false, credit: 'Curated custom illustration.');
+        final cand = PlateCandidate(pref, ready: false, credit: 'Curated Custom Illustration');
         final next = await widget.lib.choose(widget.source.sci, cand, widget.style);
         if (mounted && next != null) {
           setState(() {
@@ -757,11 +864,27 @@ class _BirdCardState extends State<BirdCard> {
         Positioned(
           top: narrow ? topPad : 14,
           right: narrow ? 6 : 16,
-          child: IconButton(
-            tooltip: 'Close',
-            icon: const Icon(Symbols.close),
-            color: ink,
-            onPressed: () => Navigator.of(context).pop(),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (kEnableAskLaura && widget.onAskLaura != null)
+                IconButton(
+                  tooltip: 'Ask Laura about ${widget.source.common}',
+                  icon: const Icon(Symbols.record_voice_over, weight: 400),
+                  iconSize: 20,
+                  color: ink,
+                  onPressed: () {
+                    hapticTap();
+                    widget.onAskLaura!();
+                  },
+                ),
+              IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Symbols.close),
+                color: ink,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
           ),
         ),
       ],
@@ -907,7 +1030,12 @@ class _BirdCardState extends State<BirdCard> {
                                   child: SizedBox(
                                     width: maxW,
                                     height: maxH,
-                                    child: PlateImage(art: art, width: 0),
+                                    child: PlateImage(
+                                      art: art,
+                                      width: 0,
+                                      animate: widget.animatePlate,
+                                      playImmediately: true,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -930,7 +1058,7 @@ class _BirdCardState extends State<BirdCard> {
                         fontFamily: serif,
                         fontStyle: FontStyle.italic,
                         fontSize: 15.5,
-                        color: sepia,
+                        color: ink,
                       ),
                     ),
                     _buildFullImageSonograph(common, art),
@@ -966,7 +1094,7 @@ class _BirdCardState extends State<BirdCard> {
         if (art == null)
           Text(
             'No plate has been found for this species.',
-            style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: text.fontSize! * .85, color: sepia),
+            style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: text.fontSize! * .85, color: ink),
           )
         else
           MouseRegion(
@@ -975,7 +1103,12 @@ class _BirdCardState extends State<BirdCard> {
               onTap: () => _openFullImage(art),
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: screen.height * (narrow ? .42 : .52)),
-                child: PlateImage(art: art, width: math.min(500, screen.width * .9)),
+                child: PlateImage(
+                  art: art,
+                  width: math.min(500, screen.width * .9),
+                  animate: widget.animatePlate,
+                  playImmediately: true,
+                ),
               ),
             ),
           ),
@@ -1150,7 +1283,7 @@ class _BirdCardState extends State<BirdCard> {
                                     .join(' — '),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: size * .84, fontStyle: FontStyle.italic, color: sepia),
+                                style: TextStyle(fontSize: size * .84, fontStyle: FontStyle.italic, color: ink),
                               ),
                           ],
                         ),
@@ -1161,7 +1294,7 @@ class _BirdCardState extends State<BirdCard> {
                           padding: EdgeInsets.zero,
                           iconSize: 15,
                           tooltip: 'Open on ${clip.source}',
-                          icon: const Icon(Symbols.open_in_new, color: sepia),
+                          icon: const Icon(Symbols.open_in_new, color: ink),
                           onPressed: () => _open(clip.pageUrl!),
                         ),
                       if (kDevTools && cur != null) ...[
@@ -1187,10 +1320,10 @@ class _BirdCardState extends State<BirdCard> {
                           padding: EdgeInsets.zero,
                           iconSize: 15,
                           tooltip: 'Wrong recording (hide & replace)',
-                          icon: const Icon(Symbols.thumb_down, color: sepia),
+                          icon: const Icon(Symbols.thumb_down, color: ink),
                           onPressed: () {
                             hapticTap();
-                            if (_playing == 'ref:${clip.url}') _player.stop();
+                            if (_playing == 'ref:${clip.url}') _player?.stop();
                             cur.setAudioVerdict(widget.source.sci, clip.url, CurationVerdict.wrong);
                             setState(() {
                               if (_playing == 'ref:${clip.url}') _playing = null;
@@ -1214,25 +1347,75 @@ class _BirdCardState extends State<BirdCard> {
   Widget _creditFooter() {
     final art = _art;
     if (art == null) return const SizedBox.shrink();
-    final creditText = art.credit.replaceFirst(RegExp(r'^After\s+'), '');
-    final style = TextStyle(fontFamily: serif, fontSize: 11.5, height: 1.35, color: sepia.withValues(alpha: 0.85));
+    final rawText = art.credit.replaceFirst(RegExp(r'^After\s+', caseSensitive: false), '').trim();
+    final creditText = PlateLibrary.titleCaseCredit(rawText);
+    if (creditText.isEmpty) return const SizedBox.shrink();
+    final style = TextStyle(fontFamily: serif, fontSize: 11.5, height: 1.35, color: ink.withValues(alpha: 0.85));
+    final pageUrl = art.from.page;
+
+    final List<InlineSpan> spans;
+    if (creditText.contains('→') && pageUrl != null && pageUrl.isNotEmpty) {
+      final parts = creditText.split('→').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+      if (parts.length >= 2) {
+        final leading = '${parts.sublist(0, parts.length - 1).join(' → ')} → ';
+        final lastCrumb = parts.last;
+        spans = [
+          TextSpan(text: leading),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: _Link(lastCrumb, onTap: () => _open(pageUrl), size: 11.5, italic: false),
+          ),
+        ];
+      } else {
+        spans = [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: _Link(creditText, onTap: () => _open(pageUrl), size: 11.5, italic: false),
+          ),
+        ];
+      }
+    } else if (pageUrl != null && pageUrl.isNotEmpty) {
+      if (creditText.length <= 48 && !creditText.contains('Cut-Out From The Fugleramme')) {
+        spans = [
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: _Link(creditText, onTap: () => _open(pageUrl), size: 11.5, italic: false),
+          ),
+        ];
+      } else {
+        spans = [
+          TextSpan(text: '$creditText '),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.baseline,
+            baseline: TextBaseline.alphabetic,
+            child: _Link('Source', onTap: () => _open(pageUrl), size: 11.5, italic: false),
+          ),
+        ];
+      }
+    } else {
+      spans = [TextSpan(text: creditText)];
+    }
+
     return Padding(
       padding: const EdgeInsets.only(top: 20),
       child: Container(
         padding: const EdgeInsets.only(top: 8),
         decoration: const BoxDecoration(border: Border(top: BorderSide(color: rule))),
-        child: Text.rich(
-          TextSpan(text: creditText, children: [
-            if (art.from.page != null) ...[
-              const TextSpan(text: ' '),
-              WidgetSpan(
-                alignment: PlaceholderAlignment.baseline,
-                baseline: TextBaseline.alphabetic,
-                child: _Link('Source', onTap: () => _open(art.from.page!), size: 11.5, italic: false),
-              ),
-            ],
-          ]),
-          style: style,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1.5),
+              child: Icon(Icons.palette_outlined, size: 14.5, color: ink.withValues(alpha: 0.85)),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text.rich(TextSpan(children: spans), style: style),
+            ),
+          ],
         ),
       ),
     );
@@ -1259,18 +1442,18 @@ class _BirdCardState extends State<BirdCard> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: sepia)),
+            child: const Text('Cancel', style: TextStyle(fontFamily: serif, color: ink)),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete', style: TextStyle(fontFamily: serif, color: madder)),
+            child: const Text('Delete', style: TextStyle(fontFamily: serif, color: ink)),
           ),
         ],
       ),
     );
     if (ok != true || !mounted) return;
     if (_playing == r.key) {
-      await _player.stop();
+      await _player?.stop();
       if (!mounted) return;
       setState(() => _playing = null);
     }
@@ -1604,7 +1787,7 @@ class _BirdCardState extends State<BirdCard> {
               if (d.source == 'manual')
                 Text(
                   _evidenceLabel(d.evidence),
-                  style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: sepia),
+                  style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: ink),
                 )
               else
                 Text(inHundred(d.confidence), style: TextStyle(fontSize: size)),
@@ -1613,7 +1796,7 @@ class _BirdCardState extends State<BirdCard> {
                   child: Text(d.weather!,
                       textAlign: TextAlign.right,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: sepia)),
+                      style: TextStyle(fontSize: size, fontStyle: FontStyle.italic, color: ink)),
                 )
               else if (canInspectSonograph || canDelete || canReview)
                 const Spacer(),
@@ -1704,7 +1887,7 @@ class _BirdCardState extends State<BirdCard> {
               padding: const EdgeInsets.only(top: 2),
               child: Text(
                 d.note!.trim(),
-                style: TextStyle(fontSize: size * .9, fontStyle: FontStyle.italic, color: sepia),
+                style: TextStyle(fontSize: size * .9, fontStyle: FontStyle.italic, color: ink),
               ),
             ),
         ],
@@ -1823,7 +2006,12 @@ class _BirdCardState extends State<BirdCard> {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Flexible(
-                        child: Text(displayCommon, style: TextStyle(fontSize: size * 2 * 16 / 18, height: 1.1)),
+                        child: _speakable(
+                          key: 'name',
+                          text: displayCommon,
+                          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                          child: Text(displayCommon, style: TextStyle(fontSize: size * 2 * 16 / 18, height: 1.1)),
+                        ),
                       ),
                       if (kDevTools && overallVerdict == CurationVerdict.correct) ...[
                         const SizedBox(width: 8),
@@ -1850,9 +2038,14 @@ class _BirdCardState extends State<BirdCard> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Flexible(
-                child: Text(
-                  f.sci,
-                  style: TextStyle(fontStyle: FontStyle.italic, color: sepia, fontSize: size * 1.15 * 16 / 18),
+                child: _speakable(
+                  key: 'sci',
+                  text: f.sci,
+                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                  child: Text(
+                    f.sci,
+                    style: TextStyle(fontStyle: FontStyle.italic, color: ink, fontSize: size * 1.15 * 16 / 18),
+                  ),
                 ),
               ),
               if (widget.onToggleStar != null) ...[
@@ -1881,11 +2074,18 @@ class _BirdCardState extends State<BirdCard> {
             ],
           ),
           tagRow(),
+          _speechStatusStrip(size),
           SizedBox(height: size * .6),
           if (entry?.blurbOverride != null && entry!.blurbOverride!.isNotEmpty)
             Padding(
               padding: EdgeInsets.only(bottom: size),
-              child: Text(entry.blurbOverride!, style: const TextStyle(height: 1.4)),
+              child: _speakable(
+                key: 'blurb',
+                text: entry.blurbOverride!,
+                expand: true,
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                child: Text(entry.blurbOverride!, style: const TextStyle(height: 1.4)),
+              ),
             )
           else
             FutureBuilder<({String text, String url})?>(
@@ -1898,7 +2098,13 @@ class _BirdCardState extends State<BirdCard> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(b.text, style: const TextStyle(height: 1.4)),
+                      _speakable(
+                        key: 'blurb',
+                        text: b.text,
+                        expand: true,
+                        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                        child: Text(b.text, style: const TextStyle(height: 1.4)),
+                      ),
                       if (b.url.isNotEmpty)
                         Align(
                           alignment: Alignment.centerRight,
@@ -1915,9 +2121,15 @@ class _BirdCardState extends State<BirdCard> {
           if (entry?.notes != null && entry!.notes!.isNotEmpty)
             Padding(
               padding: EdgeInsets.only(bottom: size * 0.8),
-              child: Text(
-                'Note: ${entry.notes!}',
-                style: TextStyle(fontSize: size * 0.9, fontStyle: FontStyle.italic, color: sepia, height: 1.35),
+              child: _speakable(
+                key: 'notes',
+                text: 'Note: ${entry.notes!}',
+                expand: true,
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                child: Text(
+                  'Note: ${entry.notes!}',
+                  style: TextStyle(fontSize: size * 0.9, fontStyle: FontStyle.italic, color: ink, height: 1.35),
+                ),
               ),
             ),
         ],
@@ -2120,12 +2332,12 @@ class _BirdCardState extends State<BirdCard> {
                           geo.downloading
                               ? 'Downloading location model… ${((geo.downloadProgress ?? 0) * 100).round()}%'
                               : 'Download the 7 MB location model for local likelihood & seasonal charts.',
-                          style: TextStyle(fontSize: size * .85, fontStyle: FontStyle.italic, color: sepia),
+                          style: TextStyle(fontSize: size * .85, fontStyle: FontStyle.italic, color: ink),
                         ),
                       ),
                       if (!geo.downloading) ...[
                         const SizedBox(width: 8),
-                        _Link('Download', onTap: () => geo.installModel(), size: size * .85, color: madder),
+                        _Link('Download', onTap: () => geo.installModel(), size: size * .85, color: ink),
                       ],
                     ],
                   ),
@@ -2178,62 +2390,109 @@ class _BirdCardState extends State<BirdCard> {
   Widget _particulars(List<_FactItem> rows, TextStyle text) {
     if (rows.isEmpty) return const SizedBox.shrink();
     final size = text.fontSize!;
-    Widget cell(_FactItem item) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (item.icon != null) ...[
-                  Icon(item.icon, size: 14, color: sepia),
-                  const SizedBox(width: 5),
-                ],
-                Flexible(
-                  child: Text(
-                    item.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontStyle: FontStyle.italic, color: sepia, fontSize: size * .86),
+    Widget cell(_FactItem item) {
+      final speech = widget.speech;
+      final detailKey = 'detail:${item.label}';
+      final spoken = formatDetailForSpeech(item.label, item.value);
+
+      Widget buildContent({required bool active}) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (item.icon != null) ...[
+                    Icon(item.icon, size: 14, color: ink),
+                    const SizedBox(width: 5),
+                  ],
+                  Flexible(
+                    child: Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontStyle: FontStyle.italic, color: ink, fontSize: size * .86),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 1.5),
-            if (item.onTap != null)
-              MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    hapticTap();
-                    item.onTap!();
-                  },
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          item.value,
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: size * .96,
-                            height: 1.25,
-                          ),
+                  if (active) ...[
+                    const SizedBox(width: 5),
+                    const Icon(Symbols.volume_up, size: 13, color: ink),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 1.5),
+              if (item.onTap != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: speech != null
+                          ? Text(
+                              item.value,
+                              style: TextStyle(color: ink, fontSize: size * .96, height: 1.25),
+                            )
+                          : MouseRegion(
+                              cursor: SystemMouseCursors.click,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  hapticTap();
+                                  item.onTap!();
+                                },
+                                child: Text(
+                                  item.value,
+                                  style: TextStyle(color: ink, fontSize: size * .96, height: 1.25),
+                                ),
+                              ),
+                            ),
+                    ),
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: 'Search conservation status',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(4),
+                        onTap: () {
+                          hapticTap();
+                          item.onTap!();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(Symbols.open_in_new, size: 12, color: ink.withValues(alpha: 0.7)),
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      Icon(Symbols.open_in_new, size: 12, color: sepia.withValues(alpha: 0.7)),
-                    ],
-                  ),
+                    ),
+                  ],
+                )
+              else
+                Text(
+                  item.value,
+                  style: TextStyle(color: ink, fontSize: size * .96, height: 1.25),
                 ),
-              )
-            else
-              Text(
-                item.value,
-                style: TextStyle(color: ink, fontSize: size * .96, height: 1.25),
+            ],
+          );
+
+      if (speech == null) return buildContent(active: false);
+
+      return ListenableBuilder(
+        listenable: speech,
+        builder: (context, _) {
+          final active = speech.activeKey == detailKey;
+          return Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(4),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(4),
+              hoverColor: ink.withValues(alpha: 0.06),
+              highlightColor: ink.withValues(alpha: 0.10),
+              onTap: () => unawaited(_speakSection(detailKey, spoken)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+                child: buildContent(active: active),
               ),
-          ],
-        );
+            ),
+          );
+        },
+      );
+    }
 
     return Container(
       width: double.infinity,
@@ -2326,7 +2585,7 @@ class _BirdCardState extends State<BirdCard> {
                     title,
                     style: TextStyle(
                       fontSize: text.fontSize! * .92,
-                      color: sepia,
+                      color: ink,
                       fontStyle: FontStyle.italic,
                     ),
                   ),
@@ -2336,7 +2595,7 @@ class _BirdCardState extends State<BirdCard> {
                     '($badge)',
                     style: TextStyle(
                       fontSize: text.fontSize! * .92,
-                      color: sepia,
+                      color: ink,
                       fontStyle: FontStyle.italic,
                     ),
                   ),
@@ -2345,7 +2604,7 @@ class _BirdCardState extends State<BirdCard> {
                 Icon(
                   open ? Symbols.expand_less : Symbols.expand_more,
                   size: 18,
-                  color: sepia,
+                  color: ink,
                 ),
               ],
             ),
@@ -2356,7 +2615,7 @@ class _BirdCardState extends State<BirdCard> {
   Widget _small(String s, TextStyle text) => Padding(
         padding: const EdgeInsets.only(bottom: 6.4),
         child: Text(s,
-            style: TextStyle(fontSize: text.fontSize! * .92, color: sepia, fontStyle: FontStyle.italic)),
+            style: TextStyle(fontSize: text.fontSize! * .92, color: ink, fontStyle: FontStyle.italic)),
       );
 }
 
@@ -2365,7 +2624,7 @@ typedef _FactItem = ({String label, String value, IconData? icon, VoidCallback? 
 /// An underlined word that does something: Close, Play, View the source.
 class _Link extends StatelessWidget {
   const _Link(this.text,
-      {required this.onTap, required this.size, this.color = sepia, this.italic = true, this.underline = true});
+      {required this.onTap, required this.size, this.color = ink, this.italic = true, this.underline = true});
 
   final String text;
   final VoidCallback onTap;
@@ -2472,7 +2731,7 @@ class _BarLabels extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            for (final l in labels) Text(l, style: TextStyle(fontSize: size * .8, color: sepia)),
+            for (final l in labels) Text(l, style: TextStyle(fontSize: size * .8, color: ink)),
           ],
         ),
       );
@@ -2659,7 +2918,7 @@ class _CurationEditorDialogState extends State<_CurationEditorDialog> {
                       ),
                       Text(
                         widget.sci,
-                        style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13, color: sepia),
+                        style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13, color: ink),
                       ),
                     ],
                   ),
@@ -2734,7 +2993,7 @@ class _CurationEditorDialogState extends State<_CurationEditorDialog> {
                     const SizedBox(height: 6),
                     const Text(
                       'Group tags',
-                      style: TextStyle(fontFamily: caps, fontSize: 11, letterSpacing: 0.5, color: sepia),
+                      style: TextStyle(fontFamily: caps, fontSize: 11, letterSpacing: 0.5, color: ink),
                     ),
                     const SizedBox(height: 5),
                     Wrap(
@@ -2846,7 +3105,7 @@ class _CurationEditorDialogState extends State<_CurationEditorDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontFamily: caps, fontSize: 10.5, letterSpacing: 0.5, color: sepia)),
+          Text(label, style: const TextStyle(fontFamily: caps, fontSize: 10.5, letterSpacing: 0.5, color: ink)),
           const SizedBox(height: 3),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -2868,7 +3127,7 @@ class _CurationEditorDialogState extends State<_CurationEditorDialog> {
                   fontFamily: serif,
                   fontStyle: FontStyle.italic,
                   fontSize: 13.5,
-                  color: sepia.withValues(alpha: 0.7),
+                  color: ink.withValues(alpha: 0.55),
                 ),
               ),
             ),

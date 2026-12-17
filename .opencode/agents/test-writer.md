@@ -1,7 +1,7 @@
 ---
 description: Writes or extends tests in test/ for behaviour that already exists or was just added. Use when the brief names the function and the cases to cover.
 mode: all
-model: xai/grok-4.7
+model: google-ai-plan/gemini-4-neon
 permission:
   task: deny
   question: deny

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
@@ -8,6 +9,7 @@ import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_state.dart';
+import '../engine/bird_speech.dart';
 import '../engine/model_catalog.dart';
 import '../main.dart' show caps, ink, madder, paper, paperDeep, rule, sepia, serif;
 import '../settings.dart';
@@ -69,6 +71,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     _url = TextEditingController(text: s.birdnetUrl);
     _station = TextEditingController(text: s.birdweatherStation);
     app.models.addListener(_modelsChanged);
+    app.speech.addListener(_modelsChanged);
+    unawaited(app.speech.checkSupported());
     // Keep the user's current model if they revisit the welcome screens.
     if (_starterIds.contains(s.plateModel) && app.models.isInstalled(_byId(s.plateModel))) {
       _model = s.plateModel;
@@ -90,6 +94,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   void dispose() {
     app.models.removeListener(_modelsChanged);
+    app.speech.removeListener(_modelsChanged);
     _url.dispose();
     _station.dispose();
     super.dispose();
@@ -138,6 +143,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       final same = current != null && current.input == input;
       if (!same) s.putStation(Station.fromInput('', input));
     }
+    if (!app.speech.isInstalled && !app.speech.isInstalling) {
+      unawaited(app.speech.install(prewarm: true));
+    }
     s.update((x) {
       x.mode = AppMode.station;
       x.plateMode = defaultPlateMode;
@@ -148,6 +156,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   void _finishListen() {
+    if (!app.speech.isInstalled && !app.speech.isInstalling) {
+      unawaited(app.speech.install(prewarm: true));
+    }
     // Never lose or hide existing sessions when re-running the welcome screens:
     // if prior detections exist from another model (or 'all' was already set),
     // keep plateModel as 'all' so every recorded walk stays visible.
@@ -609,10 +620,32 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     : () {
                         m.install(_spec);
                         if (!m.isInstalled(geomodel)) m.install(geomodel);
+                        if (!app.speech.isInstalled && !app.speech.isInstalling) {
+                          unawaited(app.speech.install(prewarm: true));
+                        }
                       },
                 icon: const Icon(Symbols.download, size: 18),
                 label: Text('Download ${megabytes(_spec.totalBytes)}'),
               ),
+            if (app.speech.isSupportedCached == true) ...[
+              const SizedBox(height: 10),
+              if (app.speech.phase == SpeechPhase.downloading)
+                Text(
+                  'Also downloading Laura\'s offline voice… '
+                  '${(app.speech.downloadProgress * 100).round()}% of ${megabytes(BirdSpeech.bundleZipBytes)}',
+                  style: const TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13.5, color: sepia),
+                )
+              else if (app.speech.phase == SpeechPhase.compiling)
+                const Text(
+                  'Preparing Laura\'s offline voice on Neural Engine…',
+                  style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13.5, color: sepia),
+                )
+              else if (app.speech.isInstalled)
+                const Text(
+                  'Laura\'s offline voice is ready.',
+                  style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13.5, color: sepia),
+                ),
+            ],
             const SizedBox(height: 12),
             const Text(
               'More models are available under Settings whenever you want to compare them.',

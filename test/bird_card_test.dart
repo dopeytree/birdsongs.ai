@@ -1,7 +1,74 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:birdsong_app/engine/bird_speech.dart';
 import 'package:birdsong_app/native/bird_card.dart';
 import 'package:birdsong_app/native/plate_library.dart';
 import 'package:birdsong_app/store/detection_store.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _TestCardSource implements CardSource {
+  @override
+  String get sci => 'Strix aluco';
+  @override
+  String get common => 'Tawny Owl';
+  @override
+  List<(String, String)> get rows => const [];
+  @override
+  Future<List<(String, String)>> moreRows() async => const [('Family', 'Strigidae')];
+  @override
+  Future<({List<int> hours, String label})?> hours() async => null;
+  @override
+  Future<List<({DateTime day, int count})>?> trend() async => null;
+  @override
+  Future<List<CardRecording>> recordings() async => const [];
+}
+
+class _SpySpeechDriver implements SpeechDriver {
+  final List<String> spokenTexts = [];
+  SpeakDoneCallback? onDone;
+
+  @override
+  Future<bool> isSupported() async => true;
+
+  @override
+  Future<bool> needsCompiling(String modelDir) async => false;
+
+  @override
+  Future<({List<String> voices, String voice})> load({
+    required String modelDir,
+    String? voice,
+    String language = 'en',
+    String computeUnit = 'ane',
+    double temperature = 0.3,
+  }) async =>
+      (voices: ['Laura'], voice: 'Laura');
+
+  @override
+  Future<bool> speak({
+    required String text,
+    required int requestId,
+    String? voice,
+    double? temperature,
+  }) async {
+    spokenTexts.add(text);
+    onDone?.call(requestId: requestId, cancelled: false);
+    return true;
+  }
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> dispose() async {}
+
+  @override
+  void setOnSpeakDone(SpeakDoneCallback? handler) {
+    onDone = handler;
+  }
+}
 
 Detection heard(int id, String sci, DateTime at, double c) =>
     Detection(id: id, model: 'm', sci: sci, common: sci, confidence: c, at: at);
@@ -69,5 +136,81 @@ void main() {
     expect(refreshed.count, 4);
     final nextRecs = await LocalCard(refreshed, clipOf: (_) => null, spectrogramOf: (_) => null).recordings();
     expect(nextRecs.map((r) => r.key).toList(), ['uuid-4', 'uuid-3', 'uuid-2', 'uuid-1']);
+  });
+
+  testWidgets('BirdCard speaks common name, Latin name, description, and Details cells on tap', (tester) async {
+    late Directory tmp;
+    late PlateLibrary lib;
+    late _SpySpeechDriver driver;
+    late BirdSpeech speech;
+
+    await tester.runAsync(() async {
+      tmp = await Directory.systemTemp.createTemp('bird_card_speech_');
+      final platesDir = Directory('${tmp.path}/plates');
+      await platesDir.create(recursive: true);
+      await File('${platesDir.path}/found.json').writeAsString(jsonEncode({'Strix aluco': <Object>[]}));
+      await File('${platesDir.path}/wiki.json').writeAsString(jsonEncode({
+        'Strix aluco': {
+          't': DateTime.now().millisecondsSinceEpoch,
+          'text': 'A stocky owl of broadleaf woods.',
+          'url': 'https://en.wikipedia.org/wiki/Tawny_owl',
+        },
+      }));
+      final bundleDir = Directory('${tmp.path}/${BirdSpeech.bundleDirName}');
+      await bundleDir.create(recursive: true);
+      await File('${bundleDir.path}/bundle.json').writeAsString('{}');
+      await File('${bundleDir.path}/tokenizer.json').writeAsString('{}');
+      await Directory('${bundleDir.path}/voices').create(recursive: true);
+      await File('${bundleDir.path}/voices/Laura.safetensors').writeAsBytes([1, 2, 3, 4]);
+
+      lib = await PlateLibrary.open(dataDir: tmp, cacheDir: tmp);
+      await lib.blurb('Strix aluco');
+      driver = _SpySpeechDriver();
+      speech = BirdSpeech(
+        tmp,
+        driver: driver,
+        loadAsset: (_) async => ByteData.sublistView(Uint8List.fromList([1, 2, 3, 4])),
+      );
+    });
+    addTearDown(() async {
+      speech.dispose();
+      await tester.runAsync(() async {
+        if (await tmp.exists()) await tmp.delete(recursive: true);
+      });
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BirdCard(
+          lib: lib,
+          style: PlateStyle.cutout,
+          source: _TestCardSource(),
+          art: null,
+          speech: speech,
+          onChosen: (_) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    Future<void> tapAndWait(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    await tapAndWait(find.text('Tawny Owl'));
+    await tapAndWait(find.text('Strix aluco'));
+    await tapAndWait(find.text('A stocky owl of broadleaf woods.'));
+    await tapAndWait(find.text('Strigidae'));
+
+    expect(driver.spokenTexts, [
+      'Tawny Owl',
+      'Strix aluco',
+      'A stocky owl of broadleaf woods.',
+      'Family: Strigidae',
+    ]);
   });
 }

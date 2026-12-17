@@ -1,7 +1,7 @@
 ---
 description: Reads a finished diff by eye for the mistakes the analyzer misses here, and for anything removed that shouldn't be. Use before committing a change of more than a few lines.
 mode: all
-model: xai/grok-4.7
+model: google-ai-plan/gemini-4-neon
 permission:
   task: deny
   question: deny

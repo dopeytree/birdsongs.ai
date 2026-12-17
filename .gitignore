@@ -57,3 +57,11 @@ macos/
 .harness/
 # EGM scratch briefs, drafts, and review reports before approval
 .dev/docs/
+
+# Local raw species datasets and compiled debug dumps (never commit)
+data/raw/
+.venv/
+
+# Local voice embedding and TTS lab scratch (never commit)
+assets/tts/laura.safetensors
+tool/tts_lab/

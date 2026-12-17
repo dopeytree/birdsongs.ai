@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 MIC = ("birdsongs.ai listens for birds and identifies them on this device. "
        "Audio never leaves it.")
+SPEECH = ("birdsongs.ai transcribes your voice questions on this device so you can "
+          "ask Laura about birds.")
 LOC = ("birdsongs.ai marks each listening session with where it happened, draws the "
        "way you walked on its map, and leaves out birds that don't live there.")
 LAN = "birdsongs.ai reads detections from your BirdNET-Go station on your home network."
@@ -123,6 +125,7 @@ def ios(enable_icloud=False):
         "NSPhotoLibraryAddUsageDescription": PHOTOS,
         "CFBundleDisplayName": name,
         "NSMicrophoneUsageDescription": MIC,
+        "NSSpeechRecognitionUsageDescription": SPEECH,
         "NSLocalNetworkUsageDescription": LAN,
         "NSLocationWhenInUseUsageDescription": LOC,
         # location: the map's trail carries on with the screen locked, like
@@ -179,6 +182,7 @@ def macos(enable_icloud=False):
     patch_plist(ROOT / "macos/Runner/Info.plist", {
         "CFBundleDisplayName": "birdsongs.ai",
         "NSMicrophoneUsageDescription": MIC,
+        "NSSpeechRecognitionUsageDescription": SPEECH,
         "NSLocationUsageDescription": LOC,
         "NSLocationWhenInUseUsageDescription": LOC,
         "NSPhotoLibraryAddUsageDescription": PHOTOS,
@@ -197,9 +201,11 @@ def macos(enable_icloud=False):
                 drop=("com.apple.security.network.server",))
     patch_plist(ROOT / "macos/Runner/Release.entitlements", {**ent, **ICLOUD_ENTITLEMENTS},
                 drop=("com.apple.security.network.server",))
-    patch_text(ROOT / "macos/Podfile", r"^#?\s*platform :osx, '[\d.]+'", "platform :osx, '14.0'", re.M)
+    patch_text(ROOT / "macos/Podfile", r"^#?\s*platform :osx, '[\d.]+'", "platform :osx, '15.0'", re.M)
     patch_text(ROOT / "macos/Runner.xcodeproj/project.pbxproj",
-               r"MACOSX_DEPLOYMENT_TARGET = [^;]+;", "MACOSX_DEPLOYMENT_TARGET = 14.0;")
+               r"MACOSX_DEPLOYMENT_TARGET = [^;]+;", "MACOSX_DEPLOYMENT_TARGET = 15.0;")
+    patch_text(ROOT / "macos/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage/Package.swift",
+               r'\.macOS\("[\d.]+"\)', '.macOS("15.0")')
 
 
 def android():

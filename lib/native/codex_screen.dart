@@ -825,6 +825,8 @@ class _CodexScreenState extends State<CodexScreen> {
         isStarred: app.settings.isStarred(sp.sci),
         onToggleStar: () => app.settings.toggleStarred(sp.sci),
         isRecording: () => app.engine.running || app.engine.starting,
+        animatePlate: app.settings.nativeAnimatedPlates == 'all',
+        speech: app.speech,
         onOpenDetectionSonograph: (rec, palette) {
           final commonName = app.curation.commonName(sp.sci, sp.common);
           Navigator.of(context).push(PageRouteBuilder<void>(
@@ -1012,6 +1014,7 @@ class _CodexScreenState extends State<CodexScreen> {
                                                       showLabels: _showLabels,
                                                       showLikelihood: _scope == _CodexScope.likely,
                                                       showHeardBadge: !widget.journalOnly,
+                                                      animatePlates: app.settings.nativeAnimatedPlates == 'all',
                                                       initialFitAll: widget.journalOnly,
                                                       topPadding: 8,
                                                       likelihoodOf: app.geo.likelihoodToday,
@@ -1583,6 +1586,7 @@ class _ZoomableCodexCanvas extends StatefulWidget {
     required this.showLabels,
     required this.showLikelihood,
     this.showHeardBadge = true,
+    this.animatePlates = false,
     this.initialFitAll = false,
     this.topPadding = 54.0,
     required this.likelihoodOf,
@@ -1596,6 +1600,7 @@ class _ZoomableCodexCanvas extends StatefulWidget {
   final bool showLabels;
   final bool showLikelihood;
   final bool showHeardBadge;
+  final bool animatePlates;
   final bool initialFitAll;
   final double topPadding;
   final double? Function(String sci) likelihoodOf;
@@ -1879,6 +1884,7 @@ class _ZoomableCodexCanvasState extends State<_ZoomableCodexCanvas> with SingleT
               resolutionScale: resScale,
               showLabel: showLabelNow,
               showHeardBadge: widget.showHeardBadge,
+              animate: widget.animatePlates,
               likelihood: widget.showLikelihood ? widget.likelihoodOf(sp.sci) : null,
               onTap: () => widget.onOpenCard(sp),
             ),
@@ -1968,6 +1974,7 @@ class _CodexTile extends StatelessWidget {
     required this.resolutionScale,
     required this.showLabel,
     required this.showHeardBadge,
+    this.animate = false,
     required this.likelihood,
     required this.onTap,
   });
@@ -1979,6 +1986,7 @@ class _CodexTile extends StatelessWidget {
   final double resolutionScale;
   final bool showLabel;
   final bool showHeardBadge;
+  final bool animate;
   final double? likelihood;
   final VoidCallback onTap;
 
@@ -1997,7 +2005,11 @@ class _CodexTile extends StatelessWidget {
                 alignment: Alignment.center,
                 children: [
                   if (art != null)
-                    PlateImage(art: art!, width: resolutionScale == 0.0 ? 0 : width * resolutionScale)
+                    PlateImage(
+                      art: art!,
+                      width: resolutionScale == 0.0 ? 0 : width * resolutionScale,
+                      animate: animate,
+                    )
                   else
                     Center(
                       child: compact

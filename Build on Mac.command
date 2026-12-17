@@ -14,6 +14,9 @@ LOG="build-log.txt"
     echo "STATUS: no-flutter"
     echo "Install Flutter first:  brew install --cask flutter"
   else
+    if [ -f data/raw/artwork/Dr_Rose_Pipistrelle/artwork/manifest.json ]; then
+      python3 tool/species_data/bundle_app_art.py && echo "STATUS: bundle-art-ok"
+    fi
     ./tool/bootstrap.sh && echo "STATUS: bootstrap-ok"
     flutter analyze --no-fatal-infos --no-fatal-warnings && echo "STATUS: analyze-ok"
     flutter test && echo "STATUS: test-ok"

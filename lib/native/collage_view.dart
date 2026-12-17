@@ -67,6 +67,9 @@ class CollageView extends StatefulWidget {
     this.onDragHold,
     this.resetAfter = const Duration(seconds: 10),
     this.liveGrace = Duration.zero,
+    this.animatedPlates = 'all',
+    this.sizeExponent = defaultCollageExponent,
+    this.detectionTriggers = const <String, int>{},
   });
 
   /// The creatures to draw, most heard first. Only those in [art].
@@ -122,6 +125,17 @@ class CollageView extends StatefulWidget {
   /// every detection tick.
   final Duration liveGrace;
 
+  /// `'all'`, `'center'` (only the largest centred bird animates), or `'off'`.
+  final String animatedPlates;
+
+  /// Power-law exponent controlling how much larger the most-heard (centred)
+  /// bird is compared to surrounding birds.
+  final double sizeExponent;
+
+  /// Monotonic per-species detection counters (for local or remote detections)
+  /// that trigger an immediate animation cycle when incremented.
+  final Map<String, int> detectionTriggers;
+
   @override
   State<CollageView> createState() => _CollageViewState();
 }
@@ -150,6 +164,8 @@ class _CollageViewState extends State<CollageView> {
   String? _shownNewest;
   Timer? _graceTimer;
   bool _pendingCommit = false;
+  final Map<String, int> _liveTriggers = {};
+  Set<String> _seenLive = const {};
 
   static bool _birdsChanged(List<CollageBird> a, List<CollageBird> b, String? newestA, String? newestB) {
     if (newestA != newestB || a.length != b.length) return true;
@@ -185,6 +201,10 @@ class _CollageViewState extends State<CollageView> {
   @override
   void initState() {
     super.initState();
+    for (final sci in widget.live) {
+      _liveTriggers[sci] = 1;
+    }
+    _seenLive = Set<String>.of(widget.live);
     _commitShown();
     WidgetsBinding.instance.addPostFrameCallback((_) => _first = false);
   }
@@ -192,7 +212,13 @@ class _CollageViewState extends State<CollageView> {
   @override
   void didUpdateWidget(CollageView old) {
     super.didUpdateWidget(old);
-    if (old.sizeBy != widget.sizeBy || old.size != widget.size) {
+    for (final sci in widget.live) {
+      if (!_seenLive.contains(sci)) {
+        _liveTriggers[sci] = (_liveTriggers[sci] ?? 0) + 1;
+      }
+    }
+    _seenLive = Set<String>.of(widget.live);
+    if (old.sizeBy != widget.sizeBy || old.size != widget.size || old.sizeExponent != widget.sizeExponent) {
       _resetTimer?.cancel();
       _focusedSci = null;
       _graceTimer?.cancel();
@@ -299,7 +325,9 @@ class _CollageViewState extends State<CollageView> {
         )
     ];
     final useEvenGrid = widget.sizeBy == 'equal' && _focusedSci == null;
-    final places = useEvenGrid ? layoutEvenGrid(items, widget.size) : layoutCollage(items, widget.size);
+    final places = useEvenGrid
+        ? layoutEvenGrid(items, widget.size)
+        : layoutCollage(items, widget.size, exponent: widget.sizeExponent);
     _lastPlaces = places;
     // layoutCollage puts the largest / hero bird first, dead centre;
     // in No pecking order (even grid), no bird is singled out as hero.
@@ -346,6 +374,9 @@ class _CollageViewState extends State<CollageView> {
                   delay: _first ? Duration(milliseconds: 28 * at[p.id]!) : Duration.zero,
                   hovered: _hover == p.id,
                   isCenter: p.id == centerSci,
+                  animate: widget.animatedPlates == 'all' ||
+                      (widget.animatedPlates == 'center' && p.id == centerSci),
+                  playTrigger: (_liveTriggers[p.id] ?? 0) + (widget.detectionTriggers[p.id] ?? 0),
                   showNameTicket: widget.showAllNameTickets,
                   newest: p.id == newest,
                   markBelow: widget.markAt == 'below',
@@ -394,6 +425,8 @@ class _Bird extends StatefulWidget {
     required this.delay,
     required this.hovered,
     required this.isCenter,
+    required this.animate,
+    this.playTrigger = 0,
     required this.showNameTicket,
     required this.newest,
     required this.markBelow,
@@ -413,6 +446,8 @@ class _Bird extends StatefulWidget {
   final Duration delay;
   final bool hovered;
   final bool isCenter;
+  final bool animate;
+  final int playTrigger;
   final bool showNameTicket;
   final bool newest;
   final bool markBelow;
@@ -486,7 +521,12 @@ class _BirdState extends State<_Bird> with TickerProviderStateMixin {
     final z = widget.zoomScale.clamp(1.0, 30.0);
     Widget figure = art == null
         ? _NameOval(b.common, zoomScale: z, layoutWidth: widget.layoutWidth)
-        : PlateImage(art: art, width: widget.decodeWidth);
+        : PlateImage(
+            art: art,
+            width: widget.decodeWidth,
+            animate: widget.animate,
+            playTrigger: widget.playTrigger,
+          );
     if (widget.live && art != null) {
       // filter: drop-shadow(0 0 .8rem rgba(140,59,42,.7)) at the middle of
       // the breath: a blurred madder copy of the figure behind it.
@@ -716,20 +756,477 @@ class _Tip extends StatelessWidget {
       );
 }
 
+/// Per-bird organic pause schedule so each animated plate rests for a varying
+/// duration between plays and never repeats the same interval twice in a row.
+class OrganicPauseSchedule {
+  OrganicPauseSchedule({
+    this.pauseMin = const Duration(milliseconds: 4000),
+    this.pauseMax = const Duration(milliseconds: 14000),
+    this.minDelta = const Duration(milliseconds: 2400),
+    this.backoffMin = const Duration(milliseconds: 1600),
+    this.backoffMax = const Duration(milliseconds: 3800),
+    math.Random? random,
+  }) : _rng = random ?? math.Random();
+
+  /// Deterministic per-bird personality seed from the asset path so birds
+  /// mounted together start with distinct rhythms.
+  factory OrganicPauseSchedule.forKey(String key) {
+    var h = 0x811C9DC5;
+    for (final c in key.codeUnits) {
+      h = ((h ^ c) * 0x01000193) & 0x7FFFFFFF;
+    }
+    final minMs = 4000 + (h % 2501);
+    final maxMs = 12000 + ((h >> 8) % 5501);
+    return OrganicPauseSchedule(
+      pauseMin: Duration(milliseconds: minMs),
+      pauseMax: Duration(milliseconds: maxMs),
+      random: math.Random(h),
+    );
+  }
+
+  final Duration pauseMin;
+  final Duration pauseMax;
+  final Duration minDelta;
+  final Duration backoffMin;
+  final Duration backoffMax;
+  final math.Random _rng;
+  int? _lastPauseMs;
+
+  Duration nextInitialDelay(int slotIndex) {
+    if (slotIndex <= 0) {
+      return Duration(milliseconds: 400 + _rng.nextInt(1001));
+    }
+    final ms = (slotIndex * 3000 + _rng.nextInt(2201)).clamp(400, 14000);
+    return Duration(milliseconds: ms);
+  }
+
+  Duration nextPause() {
+    final lo = pauseMin.inMilliseconds;
+    final hi = math.max(lo, pauseMax.inMilliseconds);
+    final span = hi - lo + 1;
+    final delta = minDelta.inMilliseconds;
+    var pick = lo + _rng.nextInt(span);
+    final prev = _lastPauseMs;
+    if (prev != null && span > 1) {
+      for (var i = 0; i < 12 && (pick - prev).abs() < delta; i++) {
+        pick = lo + _rng.nextInt(span);
+      }
+      if ((pick - prev).abs() < delta) {
+        final up = prev + delta;
+        final down = prev - delta;
+        if (up <= hi && down >= lo) {
+          pick = _rng.nextBool() ? up : down;
+        } else if (up <= hi) {
+          pick = up;
+        } else if (down >= lo) {
+          pick = down;
+        } else {
+          pick = (hi - prev) >= (prev - lo) ? hi : lo;
+        }
+      }
+    }
+    _lastPauseMs = pick;
+    return Duration(milliseconds: pick);
+  }
+
+  Duration nextBackoff() {
+    final lo = backoffMin.inMilliseconds;
+    final hi = math.max(lo, backoffMax.inMilliseconds);
+    return Duration(milliseconds: lo + _rng.nextInt(hi - lo + 1));
+  }
+}
+
+/// Coordinates active [OrganicAnimatedPlate] instances so multiple animated
+/// birds stagger their playback and take turns instead of firing together.
+class PlateAnimationCoordinator {
+  PlateAnimationCoordinator({this.minStartGap = const Duration(milliseconds: 1800)});
+
+  static final PlateAnimationCoordinator instance = PlateAnimationCoordinator();
+
+  final Duration minStartGap;
+  final Set<Object> _registered = {};
+  final Set<Object> _playing = {};
+  DateTime? _lastStartAt;
+
+  @visibleForTesting
+  int get activeCount => _playing.length;
+
+  @visibleForTesting
+  int get registeredCount => _registered.length;
+
+  int register(Object token) {
+    _registered.add(token);
+    return _registered.length - 1;
+  }
+
+  void unregister(Object token) {
+    _registered.remove(token);
+    _playing.remove(token);
+  }
+
+  bool tryAcquire(Object token, {DateTime? now}) {
+    if (_playing.contains(token)) return true;
+    final maxConcurrent = _registered.length >= 8 ? 2 : 1;
+    if (_playing.length >= maxConcurrent) return false;
+    final ts = now ?? DateTime.now();
+    if (_lastStartAt != null && ts.difference(_lastStartAt!) < minStartGap) {
+      return false;
+    }
+    _playing.add(token);
+    _lastStartAt = ts;
+    return true;
+  }
+
+  /// Acquires playback immediately for explicit audio-triggered sync, bypassing
+  /// the turn-taking gap and slot cap.
+  void forceAcquire(Object token, {DateTime? now}) {
+    _playing.add(token);
+    _lastStartAt = now ?? DateTime.now();
+  }
+
+  void release(Object token) {
+    _playing.remove(token);
+  }
+}
+
+/// Broadcasts a one-shot animation restart keyed by species slug (e.g.
+/// `'strix-aluco'`) when a bundled Slot 1 clip starts playing.
+class PlateAnimationSync extends ChangeNotifier {
+  PlateAnimationSync._();
+
+  static final PlateAnimationSync instance = PlateAnimationSync._();
+
+  @visibleForTesting
+  factory PlateAnimationSync.test() => PlateAnimationSync._();
+
+  String? _lastSlug;
+  int _seq = 0;
+
+  String? get lastSlug => _lastSlug;
+  int get seq => _seq;
+
+  void trigger(String slug) {
+    final norm = slug.trim().toLowerCase().replaceAll(RegExp(r'\s+'), '-');
+    if (norm.isEmpty) return;
+    _lastSlug = norm;
+    _seq++;
+    notifyListeners();
+  }
+}
+
+/// Plays an animated WebP [PlateArt.animatedFile] once per cycle with variable
+/// organic pauses and turn-taking across visible birds, resting on the still
+/// plate in between.
+class OrganicAnimatedPlate extends StatefulWidget {
+  const OrganicAnimatedPlate({
+    super.key,
+    required this.art,
+    required this.width,
+    this.schedule,
+    this.coordinator,
+    this.syncSlug,
+    this.syncListenable,
+    this.playImmediately = false,
+    this.playTrigger = 0,
+    this.triggerOnInteraction = true,
+  });
+
+  final PlateArt art;
+  final double width;
+  final OrganicPauseSchedule? schedule;
+  final PlateAnimationCoordinator? coordinator;
+  final String? syncSlug;
+  final PlateAnimationSync? syncListenable;
+  final bool playImmediately;
+  final int playTrigger;
+  final bool triggerOnInteraction;
+
+  @override
+  State<OrganicAnimatedPlate> createState() => _OrganicAnimatedPlateState();
+}
+
+class _OrganicAnimatedPlateState extends State<OrganicAnimatedPlate> {
+  late final OrganicPauseSchedule _schedule =
+      widget.schedule ?? OrganicPauseSchedule.forKey(widget.art.animatedFile!.path);
+  late final PlateAnimationCoordinator _coordinator =
+      widget.coordinator ?? PlateAnimationCoordinator.instance;
+
+  PlateAnimationSync get _syncSource => widget.syncListenable ?? PlateAnimationSync.instance;
+
+  String? get _effectiveSyncSlug {
+    final explicit = widget.syncSlug ?? widget.art.syncSlug;
+    if (explicit != null && explicit.isNotEmpty) return explicit.toLowerCase();
+    final path = widget.art.animatedFile?.path;
+    if (path == null) return null;
+    final base = path.split(RegExp(r'[\\/]')).last;
+    final dot = base.lastIndexOf('.');
+    return (dot > 0 ? base.substring(0, dot) : base).toLowerCase();
+  }
+
+  int _slotIndex = 0;
+  Timer? _timer;
+  Completer<void>? _waiter;
+  ui.Codec? _codec;
+  ui.Image? _frame;
+  ui.Image? _restFrame;
+  bool _playing = false;
+  bool _loading = false;
+  int _runToken = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _slotIndex = _coordinator.register(this);
+    _syncSource.addListener(_onSyncTrigger);
+    if (widget.playImmediately || widget.playTrigger > 0) {
+      unawaited(_tryStartPlay(force: true));
+    } else {
+      _schedulePlay(_schedule.nextInitialDelay(_slotIndex));
+    }
+  }
+
+  @override
+  void didUpdateWidget(OrganicAnimatedPlate oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.syncListenable != widget.syncListenable) {
+      (oldWidget.syncListenable ?? PlateAnimationSync.instance).removeListener(_onSyncTrigger);
+      _syncSource.addListener(_onSyncTrigger);
+    }
+    if (oldWidget.art.animatedFile?.path != widget.art.animatedFile?.path) {
+      _stop(clearRest: true);
+      if (widget.playImmediately || widget.playTrigger > 0) {
+        unawaited(_tryStartPlay(force: true));
+      } else {
+        _schedulePlay(_schedule.nextInitialDelay(_slotIndex));
+      }
+    } else if (((!oldWidget.playImmediately && widget.playImmediately) ||
+            (widget.playTrigger != oldWidget.playTrigger && widget.playTrigger > 0)) &&
+        !_playing &&
+        !_loading) {
+      _timer?.cancel();
+      _timer = null;
+      unawaited(_tryStartPlay(force: true));
+    }
+  }
+
+  @override
+  void dispose() {
+    _syncSource.removeListener(_onSyncTrigger);
+    _stop(clearRest: true);
+    _coordinator.unregister(this);
+    super.dispose();
+  }
+
+  void _onSyncTrigger() {
+    if (!mounted) return;
+    final target = _syncSource.lastSlug;
+    if (target == null || target != _effectiveSyncSlug) return;
+    _stop();
+    unawaited(_tryStartPlay(force: true));
+  }
+
+  void _schedulePlay(Duration delay) {
+    _timer?.cancel();
+    _timer = Timer(delay, _tryStartPlay);
+  }
+
+  Future<void> _waitFor(Duration delay) {
+    _timer?.cancel();
+    final c = Completer<void>();
+    _waiter = c;
+    _timer = Timer(delay, () {
+      if (!c.isCompleted) c.complete();
+    });
+    return c.future;
+  }
+
+  void _triggerInteractionPlay() {
+    if (!mounted || !widget.triggerOnInteraction || _playing || _loading) return;
+    _timer?.cancel();
+    _timer = null;
+    unawaited(_tryStartPlay(force: true));
+  }
+
+  void _stop({bool clearRest = false}) {
+    _runToken++;
+    _timer?.cancel();
+    _timer = null;
+    final w = _waiter;
+    _waiter = null;
+    if (w != null && !w.isCompleted) w.complete();
+    _coordinator.release(this);
+    _playing = false;
+    _loading = false;
+    _codec?.dispose();
+    _codec = null;
+    if (_frame != null && !identical(_frame, _restFrame)) {
+      _frame!.dispose();
+    }
+    _frame = null;
+    if (clearRest) {
+      _restFrame?.dispose();
+      _restFrame = null;
+    }
+  }
+
+  Future<void> _tryStartPlay({bool force = false}) async {
+    if (!mounted) return;
+    final animFile = widget.art.animatedFile;
+    if (animFile == null) return;
+    if (force) {
+      _coordinator.forceAcquire(this);
+    } else if (!_coordinator.tryAcquire(this)) {
+      _schedulePlay(_schedule.nextBackoff());
+      return;
+    }
+
+    _loading = true;
+    final token = ++_runToken;
+    final sameFileAsStill = widget.art.file.path == animFile.path;
+    ui.Codec? codec;
+    try {
+      final bytes = await animFile.readAsBytes();
+      if (!mounted || token != _runToken) return;
+      codec = await ui.instantiateImageCodec(bytes);
+      if (!mounted || token != _runToken) {
+        codec.dispose();
+        codec = null;
+        return;
+      }
+      if (codec.frameCount <= 1) {
+        codec.dispose();
+        codec = null;
+        return;
+      }
+      _codec = codec;
+
+      for (var i = 0; i < codec.frameCount; i++) {
+        final info = await codec.getNextFrame();
+        if (!mounted || token != _runToken) {
+          info.image.dispose();
+          return;
+        }
+        if (i == 0 && sameFileAsStill && _restFrame == null) {
+          _restFrame = info.image;
+        }
+        final prev = _frame;
+        setState(() {
+          _playing = true;
+          _frame = info.image;
+        });
+        if (prev != null && !identical(prev, _restFrame)) {
+          prev.dispose();
+        }
+        final dur = info.duration > Duration.zero
+            ? info.duration
+            : const Duration(milliseconds: 40);
+        await _waitFor(dur);
+        if (!mounted || token != _runToken) return;
+      }
+    } catch (e) {
+      debugPrint('organic animated plate ${animFile.path}: $e');
+    } finally {
+      _loading = false;
+      _coordinator.release(this);
+      if (codec != null && identical(_codec, codec)) {
+        _codec = null;
+        codec.dispose();
+      }
+      if (mounted && token == _runToken) {
+        final prev = _frame;
+        setState(() {
+          _playing = false;
+          _frame = null;
+        });
+        if (prev != null && !identical(prev, _restFrame)) {
+          prev.dispose();
+        }
+        _schedulePlay(_schedule.nextPause());
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final art = widget.art;
+    final tint = art.tint || art.cut || art.from.ready;
+    final activeImage = (_playing && _frame != null) ? _frame : _restFrame;
+    final Widget child;
+    if (activeImage != null) {
+      child = RawImage(
+        image: activeImage,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        color: tint ? paper : null,
+        colorBlendMode: tint ? BlendMode.modulate : null,
+      );
+    } else {
+      child = Image.file(
+        art.file,
+        fit: BoxFit.contain,
+        cacheWidth: (!widget.width.isFinite || widget.width <= 0)
+            ? null
+            : math.max(1, (widget.width * MediaQuery.devicePixelRatioOf(context)).round()),
+        color: tint ? paper : null,
+        colorBlendMode: tint ? BlendMode.modulate : null,
+        gaplessPlayback: true,
+        errorBuilder: (context, _, __) => const SizedBox(),
+      );
+    }
+    if (!widget.triggerOnInteraction) return child;
+    return MouseRegion(
+      opaque: false,
+      onEnter: (_) => _triggerInteractionPlay(),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _triggerInteractionPlay(),
+        child: child,
+      ),
+    );
+  }
+}
+
 /// A plate drawn to fit. Cut-outs (ready-made, or cut on this device) and
 /// tinted plates are multiplied by the paper colour, as the page's paperTint
 /// filter does, so a pale edge melts into the page. [silhouette] draws its shape in one colour
 /// instead (for the glow).
 class PlateImage extends StatelessWidget {
-  const PlateImage({super.key, required this.art, required this.width, this.silhouette});
+  const PlateImage({
+    super.key,
+    required this.art,
+    required this.width,
+    this.silhouette,
+    this.animate = false,
+    this.playImmediately = false,
+    this.playTrigger = 0,
+    this.triggerOnInteraction = true,
+  });
 
   final PlateArt art;
   final double width;
   final Color? silhouette;
+  final bool animate;
+  final bool playImmediately;
+  final int playTrigger;
+  final bool triggerOnInteraction;
 
   @override
   Widget build(BuildContext context) {
     final shape = silhouette;
+    final useAnimated = animate &&
+        shape == null &&
+        art.animatedFile != null &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (useAnimated) {
+      return OrganicAnimatedPlate(
+        key: ValueKey('anim|${art.animatedFile!.path}'),
+        art: art,
+        width: width,
+        playImmediately: playImmediately,
+        playTrigger: playTrigger,
+        triggerOnInteraction: triggerOnInteraction,
+      );
+    }
     final tint = art.tint || art.cut || art.from.ready;
     return Image.file(
       art.file,

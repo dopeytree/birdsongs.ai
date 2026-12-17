@@ -248,6 +248,9 @@ class Settings extends ChangeNotifier {
   /// Manifest paths the user does not want offered again.
   Set<String> modelSkipped = {};
 
+  /// Whether the user skipped the one-time prompt to download Laura's offline voice.
+  bool voiceOfferSkipped = false;
+
   /// A newer build taken in place of a catalogue model, keyed by spec id.
   /// The fields are written by ModelUpdates.accept.
   Map<String, Map<String, dynamic>> modelOverrides = {};
@@ -285,6 +288,12 @@ class Settings extends ChangeNotifier {
   /// 'plain' (PlateStyle in lib/native/plate_library.dart).
   String nativePlateStyle = 'cutout';
 
+  /// The Flutter plate: whether bundled animated plates are used:
+  /// 'all' (on for all available species, default),
+  /// 'center' (only the largest centred bird on the collage animates),
+  /// or 'off' (always show normal still plates).
+  String nativeAnimatedPlates = 'all';
+
   /// The Flutter plate: how the creature heard last is marked: 'centre' (a
   /// dot over it), 'below' (a dot under it, the app's choice for the web
   /// plate in Listen here), 'fade' (the rest faded) or 'none'.
@@ -293,6 +302,11 @@ class Settings extends ChangeNotifier {
   /// The Flutter plate: the collage takes what the heading and index leave
   /// of the screen, as the web plate's "Fit everything on one screen".
   bool nativeFit = true;
+
+  /// The Flutter plate: power-law exponent controlling how much larger the
+  /// centre/most-heard bird is relative to surrounding birds
+  /// (`0.0` = even size, `0.30` = gentle default, `0.45` = classic, `0.60` = bold).
+  double nativeCollageScale = 0.30;
 
   /// The Flutter plate: the index folded away under its heading (the web
   /// plate keeps this as birdplate.bsIndexFolded).
@@ -511,6 +525,7 @@ class Settings extends ChangeNotifier {
     }
     final skipped = j['modelSkipped'];
     if (skipped is List) modelSkipped = skipped.whereType<String>().toSet();
+    voiceOfferSkipped = (j['voiceOfferSkipped'] as bool?) ?? voiceOfferSkipped;
     final overrides = j['modelOverrides'];
     if (overrides is Map) {
       final next = <String, Map<String, dynamic>>{};
@@ -560,10 +575,16 @@ class Settings extends ChangeNotifier {
     nativePlateStyle = const ['cutout', 'tint', 'plain'].contains(j['nativePlateStyle'])
         ? j['nativePlateStyle'] as String
         : nativePlateStyle;
+    nativeAnimatedPlates = const ['all', 'center', 'off'].contains(j['nativeAnimatedPlates'])
+        ? j['nativeAnimatedPlates'] as String
+        : nativeAnimatedPlates;
     nativeMarkAt = const ['centre', 'below', 'fade', 'none'].contains(j['nativeMarkAt'])
         ? j['nativeMarkAt'] as String
         : nativeMarkAt;
     nativeFit = (j['nativeFit'] as bool?) ?? nativeFit;
+    if (j['nativeCollageScale'] is num) {
+      nativeCollageScale = (j['nativeCollageScale'] as num).toDouble().clamp(0.0, 0.60);
+    }
     nativeIndexFolded = (j['nativeIndexFolded'] as bool?) ?? nativeIndexFolded;
     nativeParts = (j['nativeParts'] as bool?) ?? nativeParts;
     nativeLimit = math.max(0, (j['nativeLimit'] as num?)?.toInt() ?? nativeLimit);
@@ -678,6 +699,7 @@ class Settings extends ChangeNotifier {
         'modelCheckAt': modelCheckAt,
         'modelSnoozed': modelSnoozed,
         'modelSkipped': modelSkipped.toList(),
+        'voiceOfferSkipped': voiceOfferSkipped,
         'modelOverrides': modelOverrides,
         'equalSort': equalSort,
         'equalSortAsc': equalSortAsc,
@@ -688,8 +710,10 @@ class Settings extends ChangeNotifier {
         'sonographMode': songScribbleMode,
         'nativeSizeBy': nativeSizeBy,
         'nativePlateStyle': nativePlateStyle,
+        'nativeAnimatedPlates': nativeAnimatedPlates,
         'nativeMarkAt': nativeMarkAt,
         'nativeFit': nativeFit,
+        'nativeCollageScale': nativeCollageScale,
         'nativeIndexFolded': nativeIndexFolded,
         'nativeParts': nativeParts,
         'nativeLimit': nativeLimit,
@@ -751,8 +775,10 @@ class Settings extends ChangeNotifier {
         'nativeShowDate': nativeShowDate,
         'sonographMode': songScribbleMode,
         'nativePlateStyle': nativePlateStyle,
+        'nativeAnimatedPlates': nativeAnimatedPlates,
         'nativeMarkAt': nativeMarkAt,
         'nativeFit': nativeFit,
+        'nativeCollageScale': nativeCollageScale,
         'nativeParts': nativeParts,
         'nativeLimit': nativeLimit,
         'nativeTotals': nativeTotals,
@@ -896,10 +922,16 @@ class Settings extends ChangeNotifier {
       if (const ['cutout', 'tint', 'plain'].contains(remote['nativePlateStyle'])) {
         nativePlateStyle = remote['nativePlateStyle'] as String;
       }
+      if (const ['all', 'center', 'off'].contains(remote['nativeAnimatedPlates'])) {
+        nativeAnimatedPlates = remote['nativeAnimatedPlates'] as String;
+      }
       if (const ['centre', 'below', 'fade', 'none'].contains(remote['nativeMarkAt'])) {
         nativeMarkAt = remote['nativeMarkAt'] as String;
       }
       nativeFit = (remote['nativeFit'] as bool?) ?? nativeFit;
+      if (remote['nativeCollageScale'] is num) {
+        nativeCollageScale = (remote['nativeCollageScale'] as num).toDouble().clamp(0.0, 0.60);
+      }
       nativeParts = (remote['nativeParts'] as bool?) ?? nativeParts;
       nativeLimit = math.max(0, (remote['nativeLimit'] as num?)?.toInt() ?? nativeLimit);
       nativeTotals = (remote['nativeTotals'] as bool?) ?? nativeTotals;

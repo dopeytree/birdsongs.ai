@@ -51,4 +51,20 @@ void main() {
     expect(layoutCollage(const [], box), isEmpty);
     expect(layoutCollage(items, Size.zero), isEmpty);
   });
+
+  test('lower exponent reduces hero-to-peripheral area ratio and 0.0 equalises sizes', () {
+    final weighted = items.where((i) => !i.blank).toList();
+    Map<String, double> areas(double exp) => {
+          for (final p in layoutCollage(weighted, box, exponent: exp))
+            p.id: p.rect.width * p.rect.height,
+        };
+    final classic = areas(0.45);
+    final gentle = areas(0.30);
+    final even = areas(0.0);
+
+    final classicRatio = classic['starling']! / classic['dove']!;
+    final gentleRatio = gentle['starling']! / gentle['dove']!;
+    expect(gentleRatio, lessThan(classicRatio));
+    expect(even['starling']!, closeTo(even['dove']!, 0.01));
+  });
 }

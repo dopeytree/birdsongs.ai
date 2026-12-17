@@ -16,6 +16,7 @@ import 'station_filter.dart';
 
 /// The periods of the plate.
 enum Span {
+  hour('Last hour', 'Hour'),
   today('Today', 'Today'),
   week('Seven days', 'Week'),
   month('Thirty days', 'Month'),
@@ -28,12 +29,13 @@ enum Span {
   /// The word on a phone, where the periods share a corner.
   final String short;
 
-  /// Cycles through the four standard periods (and back to Today from Custom).
+  /// Cycles through the standard periods (and back to Hour from Custom).
   Span get next => switch (this) {
+        Span.hour => Span.today,
         Span.today => Span.week,
         Span.week => Span.month,
         Span.month => Span.all,
-        Span.all || Span.custom => Span.today,
+        Span.all || Span.custom => Span.hour,
       };
 }
 
@@ -341,11 +343,18 @@ Map<String, (int, int)> daySumsOf(Object? j, List<String> dates) {
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');
+String _hm(DateTime t) => '${_two(t.hour)}:${_two(t.minute)}';
 String ymd(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
 DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);
 DateTime _addDays(DateTime d, int days) => DateTime(d.year, d.month, d.day + days);
 int _daysBetween(DateTime a, DateTime b) =>
     DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+
+/// Keeps calls falling in the 1-hour window `(start, end]`.
+List<StationCall> callsInWindow(List<StationCall> calls, DateTime start, DateTime end) => [
+      for (final c in calls)
+        if (c.at.isAfter(start) && !c.at.isAfter(end)) c,
+    ];
 
 /// "Sat 21 Nov", with the year when it isn't this one.
 String dayWords(DateTime d) {
@@ -570,12 +579,32 @@ class StationFeed extends ChangeNotifier {
   Timer? _timer;
 
   /// The period shown, or [day] when one day is.
-  /// A station opens on today.
-  Span span = Span.today;
+  /// A station opens on the last hour.
+  Span span = Span.hour;
   DateTime? day;
+  DateTime? hourEnd;
   DateTime? rangeEnd;
   DateTime? customStart;
   DateTime? customEnd;
+
+  final Map<DateTime, ({List<StationCall> calls, DateTime fetchedAt})> _hourDayCache = {};
+
+  void _putHourDayCache(DateTime day, List<StationCall> calls) {
+    final key = _dayOf(day);
+    _hourDayCache.remove(key);
+    _hourDayCache[key] = (calls: calls, fetchedAt: _now());
+    while (_hourDayCache.length > 8) {
+      _hourDayCache.remove(_hourDayCache.keys.first);
+    }
+  }
+
+  /// The active 1-hour window `(start, end)` when in `Span.hour` (and no single
+  /// [day] is picked); null otherwise.
+  (DateTime, DateTime)? get hourWindow {
+    if (day != null || span != Span.hour) return null;
+    final end = hourEnd ?? _now();
+    return (end.subtract(const Duration(hours: 1)), end);
+  }
 
   /// What the plate shows: the period's species, by the part of the day
   /// chosen ([light]).
@@ -652,6 +681,7 @@ class StationFeed extends ChangeNotifier {
   void setSpan(Span s) {
     span = s;
     day = null;
+    hourEnd = null;
     rangeEnd = null;
     if (s == Span.custom && (customStart == null || customEnd == null)) {
       final today = _dayOf(_now());
@@ -675,6 +705,7 @@ class StationFeed extends ChangeNotifier {
     }
     span = Span.custom;
     day = null;
+    hourEnd = null;
     rangeEnd = null;
     customStart = s;
     customEnd = e;
@@ -687,13 +718,14 @@ class StationFeed extends ChangeNotifier {
     final x = _dayOf(d);
     final clamped = x.isAfter(today) ? today : x;
     day = (clamped == today && span == Span.today) ? null : clamped;
+    hourEnd = null;
     rangeEnd = null;
     _triggerLoad();
   }
 
   /// Step backwards or forwards by the unit of what is currently shown:
-  /// days in Today/single-day mode, weeks in Week mode, calendar months in
-  /// Month mode, or the chosen span length in Custom mode.
+  /// hours in Hour mode, days in Today/single-day mode, weeks in Week mode,
+  /// calendar months in Month mode, or the chosen span length in Custom mode.
   void stepDay(int by) {
     if (by == 0) return;
     final today = _dayOf(_now());
@@ -702,6 +734,21 @@ class StationFeed extends ChangeNotifier {
       return;
     }
     switch (span) {
+      case Span.hour:
+        final now = _now();
+        final base = hourEnd ?? now;
+        final nextEnd = base.add(Duration(hours: by));
+        if (by > 0) {
+          if (hourEnd == null) return;
+          if (!nextEnd.isBefore(now) || now.difference(nextEnd) < const Duration(hours: 1)) {
+            hourEnd = null;
+          } else {
+            hourEnd = nextEnd;
+          }
+        } else {
+          hourEnd = nextEnd;
+        }
+        _triggerLoad();
       case Span.week:
         final end = _addDays(rangeEnd ?? today, by * 7);
         rangeEnd = !end.isBefore(today) ? null : end;
@@ -738,12 +785,17 @@ class StationFeed extends ChangeNotifier {
   }
 
   bool get canStepBack {
+    final hw = hourWindow;
+    if (hw != null) {
+      return since == null || hw.$1.isAfter(since!);
+    }
     if (day == null && span == Span.all) return false;
     final (from, _) = _range;
     return since == null || from.isAfter(_dayOf(since!));
   }
 
   bool get canStepOn {
+    if (hourWindow != null) return hourEnd != null;
     if (day == null && span == Span.all) return false;
     final (_, to) = _range;
     return to.isBefore(_dayOf(_now()));
@@ -758,6 +810,7 @@ class StationFeed extends ChangeNotifier {
       if (d == _addDays(today, -1)) return 'Yesterday';
       return dayWords(d);
     }
+    if (hourWindow != null) return hourEnd == null ? span.label : dates;
     if (span == Span.week && rangeEnd != null) return 'Week to ${dayWords(rangeEnd!)}';
     if (span == Span.month && rangeEnd != null) {
       const months = [
@@ -773,6 +826,20 @@ class StationFeed extends ChangeNotifier {
   /// The dates the plate covers, in words: "Sun 15 Nov – Sat 21 Nov", or
   /// the one day; since records began, from the day they began.
   String get dates {
+    final hw = hourWindow;
+    if (hw != null) {
+      final (start, end) = hw;
+      final today = _dayOf(_now());
+      final startDay = _dayOf(start);
+      final endDay = _dayOf(end);
+      if (startDay == endDay) {
+        if (endDay == today) return '${_hm(start)} – ${_hm(end)}';
+        if (endDay == _addDays(today, -1)) return 'Yesterday, ${_hm(start)} – ${_hm(end)}';
+        return '${dayWords(endDay)}, ${_hm(start)} – ${_hm(end)}';
+      }
+      if (endDay == today) return 'Yesterday ${_hm(start)} – ${_hm(end)}';
+      return '${dayWords(startDay)} ${_hm(start)} – ${dayWords(endDay)} ${_hm(end)}';
+    }
     final (from, to) = _range;
     if (from == to) return dayWords(from);
     // not yet known when they began: nothing more to say
@@ -789,6 +856,10 @@ class StationFeed extends ChangeNotifier {
     final d = day;
     if (d != null) return (d, d);
     return switch (span) {
+      Span.hour => () {
+          final (s, e) = hourWindow!;
+          return (_dayOf(s), _dayOf(e));
+        }(),
       Span.today => (today, today),
       Span.week => () {
           final end = rangeEnd ?? today;
@@ -877,12 +948,30 @@ class StationFeed extends ChangeNotifier {
   Future<(List<StationSpecies>, List<StationCall>?)> _speciesGo() async {
     final (from, to) = _range;
     final today = _dayOf(_now());
+    final hw = hourWindow;
     // One day is counted from the raw detections: BirdNET-Go's daily summary
     // leaves out bat species the detections list has (its own page shows
     // them). A range keeps the summary, which is small enough to ask for whole.
-    final List<StationSpecies> rows;
+    List<StationSpecies> rows;
     List<StationCall>? fetchedCalls;
-    if (from == to) {
+    if (hw != null) {
+      try {
+        final windowCalls = await callsInHourWindow(hw.$1, hw.$2);
+        rows = speciesOfCalls(windowCalls, filter: station.filterConfig);
+        fetchedCalls = windowCalls;
+      } catch (e) {
+        debugPrint('station hour from detections: $e');
+        final endDay = _dayOf(hw.$2);
+        final midHour = hw.$2.subtract(const Duration(minutes: 30)).hour;
+        final daily = birdnetRows(await _get('/api/v2/analytics/species/daily?date=${ymd(endDay)}'), endDay);
+        final inHour = <StationSpecies>[
+          for (final r in daily)
+            if ((r.hourly?[midHour] ?? 0) > 0) r.withCount(r.hourly![midHour]),
+        ]..sort((a, b) => b.count.compareTo(a.count));
+        rows = applyStationWeights(inHour, station.filterConfig);
+        fetchedCalls = null;
+      }
+    } else if (from == to) {
       (rows, fetchedCalls) = await _dayFromDetections(from);
     } else {
       fetchedCalls = null;
@@ -957,9 +1046,11 @@ class StationFeed extends ChangeNotifier {
       if (known > 0) since = today.subtract(Duration(days: known));
     }
     _placeGo();
-    // one day: its weather, as BirdNET-Go logged it (carrying over
+    // one day (or hour): its weather, as BirdNET-Go logged it (carrying over
     // yesterday's latest reading until today updates)
-    if (from == to) {
+    if (hw != null) {
+      weather = await weatherOn(_dayOf(hw.$2));
+    } else if (from == to) {
       weather = await weatherOn(from);
     } else {
       weather = null;
@@ -998,7 +1089,7 @@ class StationFeed extends ChangeNotifier {
   /// one day; else BirdNET-Go's acoustic succession, ten species a time;
   /// else its daily lists, seven days a time, up to two months.
   Future<Map<String, List<int>>?> _hoursGo(List<StationSpecies> rows, DateTime from, DateTime to) async {
-    if (from == to && rows.every((r) => r.hourly != null)) return {};
+    if ((from == to || hourWindow != null) && rows.every((r) => r.hourly != null)) return {};
     final out = <String, List<int>>{};
     try {
       for (var i = 0; i < rows.length; i += 10) {
@@ -1039,6 +1130,7 @@ class StationFeed extends ChangeNotifier {
     }
     try {
       final calls = await _callsGo(d);
+      _putHourDayCache(d, calls);
       return (speciesOfCalls(calls, filter: station.filterConfig), calls);
     } catch (e) {
       debugPrint('station day from detections: $e');
@@ -1058,6 +1150,80 @@ class StationFeed extends ChangeNotifier {
   /// Every call the station heard on [d], oldest first: BirdNET-Go's
   /// detections a thousand at a time, BirdWeather's a hundred.
   Future<List<StationCall>> callsOn(DateTime d) => _bw ? _callsBW(d) : _callsGo(d);
+
+  /// Calls in the 1-hour window `(start, end]`, oldest first.
+  Future<List<StationCall>> callsInHourWindow(DateTime start, DateTime end) async {
+    final startDay = _dayOf(start);
+    final endDay = _dayOf(end);
+    final days = startDay == endDay ? [startDay] : [startDay, endDay];
+    final today = _dayOf(_now());
+    if (_bw) {
+      if (days.every((d) => d.isBefore(today))) {
+        final cachedAll = <StationCall>[];
+        var allResolved = true;
+        for (final d in days) {
+          final cached = _hourDayCache[d];
+          if (cached != null) {
+            cachedAll.addAll(cached.calls);
+            continue;
+          }
+          if (archive != null) {
+            final archived = await archive!.callsOn(d, requireComplete: true);
+            if (archived != null) {
+              _putHourDayCache(d, archived);
+              cachedAll.addAll(archived);
+              continue;
+            }
+          }
+          allResolved = false;
+          break;
+        }
+        if (allResolved) {
+          return callsInWindow(cachedAll, start, end);
+        }
+      }
+      try {
+        final fetched = await _callsBWPeriod(
+          {'from': start.toUtc().toIso8601String(), 'to': end.toUtc().toIso8601String()},
+          endDay,
+        );
+        return callsInWindow(fetched, start, end);
+      } catch (_) {
+        final allCalls = <StationCall>[];
+        for (final d in days) {
+          final cached = _hourDayCache[d];
+          if (cached != null && (d.isBefore(today) || (hourEnd != null && !cached.fetchedAt.isBefore(end)))) {
+            allCalls.addAll(cached.calls);
+            continue;
+          }
+          final calls = await _callsBW(d);
+          _putHourDayCache(d, calls);
+          allCalls.addAll(calls);
+        }
+        return callsInWindow(allCalls, start, end);
+      }
+    }
+    final allCalls = <StationCall>[];
+    for (final d in days) {
+      final cached = _hourDayCache[d];
+      if (cached != null && (d.isBefore(today) || (hourEnd != null && !cached.fetchedAt.isBefore(end)))) {
+        allCalls.addAll(cached.calls);
+        continue;
+      }
+      if (d.isBefore(today) && archive != null) {
+        final archived = await archive!.callsOn(d, requireComplete: true);
+        if (archived != null) {
+          _putHourDayCache(d, archived);
+          allCalls.addAll(archived);
+          continue;
+        }
+      }
+      final calls = await _callsGo(d);
+      _putHourDayCache(d, calls);
+      allCalls.addAll(calls);
+    }
+    return callsInWindow(allCalls, start, end);
+  }
 
   Future<List<StationCall>> _callsGo(DateTime d) async {
     final out = <StationCall>[], date = ymd(d);
@@ -1117,7 +1283,9 @@ class StationFeed extends ChangeNotifier {
     return out;
   }
 
-  Future<List<StationCall>> _callsBW(DateTime d) async {
+  Future<List<StationCall>> _callsBW(DateTime d) => _callsBWPeriod(_bwPeriod((d, d)), d);
+
+  Future<List<StationCall>> _callsBWPeriod(Map<String, String> period, DateTime fallbackDay) async {
     final out = <StationCall>[];
     String? after;
     for (var page = 0; page < 100; page++) {
@@ -1125,11 +1293,11 @@ class StationFeed extends ChangeNotifier {
           r'query($ids:[ID!],$p:InputDuration,$after:String){detections(stationIds:$ids,period:$p,first:100,after:$after)'
           r'{pageInfo{hasNextPage endCursor} nodes{id timestamp confidence species{id commonName scientificName classification}'
           r' soundscape{url startTime endTime}}}}',
-          {'ids': [_bwId], 'p': _bwPeriod((d, d)), 'after': after});
+          {'ids': [_bwId], 'p': period, 'after': after});
       final c = (j['detections'] as Map?) ?? const {};
       for (final n in (c['nodes'] as List?) ?? const []) {
         if (n is! Map) continue;
-        final at = stationTime(n['timestamp'], d);
+        final at = stationTime(n['timestamp'], fallbackDay);
         final sp = (n['species'] as Map?) ?? const {};
         final sci = '${sp['scientificName'] ?? ''}';
         if (at == null || sci.isEmpty) continue;
@@ -1235,6 +1403,11 @@ class StationFeed extends ChangeNotifier {
       }
       _checked = true;
     }
+    final hw = hourWindow;
+    if (hw != null) {
+      final windowCalls = await callsInHourWindow(hw.$1, hw.$2);
+      return (_rememberAndFillBwIds(speciesOfCalls(windowCalls, filter: station.filterConfig)), windowCalls);
+    }
     final (from, to) = _range;
     final today = _dayOf(_now());
     if (from == to && from.isBefore(today) && archive != null) {
@@ -1307,7 +1480,7 @@ class StationFeed extends ChangeNotifier {
       if (_bw) {
         if (s.bwId == null) return null;
         final (from, to) = _range;
-        final short = day != null || span == Span.today || span == Span.week || to.difference(from).inDays <= 6;
+        final short = day != null || span == Span.hour || span == Span.today || span == Span.week || to.difference(from).inDays <= 6;
         final today = _dayOf(_now());
         final r = short ? _range : (_addDays(today, -6), today);
         final d = await _gql(
@@ -1336,15 +1509,17 @@ class StationFeed extends ChangeNotifier {
     }
   }
 
-  String _hoursLabel() => day != null || span == Span.today
-      ? 'Calls by hour, ${day == null ? 'today' : showing}'
-      : span == Span.custom
-          ? 'Calls by hour of the day, ${dayWords(_range.$1)} – ${dayWords(_range.$2)}'
-          : 'Calls by hour of the day, over this period';
+  String _hoursLabel() => hourWindow != null
+      ? 'Calls by hour, $dates'
+      : day != null || span == Span.today
+          ? 'Calls by hour, ${day == null ? 'today' : showing}'
+          : span == Span.custom
+              ? 'Calls by hour of the day, ${dayWords(_range.$1)} – ${dayWords(_range.$2)}'
+              : 'Calls by hour of the day, over this period';
 
   /// Calls each day for the thirty days to the day shown (or today).
   Future<List<({DateTime day, int count})>?> trend(StationSpecies s) async {
-    final end = day ?? _dayOf(_now());
+    final end = day ?? (hourEnd != null ? _dayOf(hourEnd!) : _dayOf(_now()));
     final start = end.subtract(const Duration(days: 29));
     try {
       final got = <String, int>{};

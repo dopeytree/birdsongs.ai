@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:birdsong_app/native/plate_library.dart';
@@ -90,5 +91,268 @@ void main() {
       1.0,
     );
     expect(artistOfPlate(art), PlateLibrary.bundledBatAuthor);
+  });
+
+  test('titleCaseCredit capitalises every word and artistOfPlate parses breadcrumb credits', () {
+    expect(PlateLibrary.titleCaseCredit('the von wright brothers'), 'The Von Wright Brothers');
+    expect(
+      PlateLibrary.titleCaseCredit('dr. rose pipistrelle → fugleramme → the von wright brothers'),
+      'Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers',
+    );
+    final processedOwl = PlateArt(
+      File('dummy.webp'),
+      const PlateCandidate(
+        'asset:assets/plates/animated_still/strix-aluco.webp',
+        ready: true,
+        credit: 'Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers',
+        page: 'https://commons.wikimedia.org/wiki/File:Example.jpg',
+      ),
+      1.0,
+    );
+    expect(artistOfPlate(processedOwl), 'Von Wright Brothers');
+
+    final fugGould = PlateArt(
+      File('dummy.webp'),
+      const PlateCandidate(
+        'https://example.com/pica-pica.webp',
+        ready: true,
+        credit: 'Fugleramme → John Gould',
+      ),
+      1.0,
+    );
+    expect(artistOfPlate(fugGould), 'John Gould');
+  });
+
+  test('bundled animated assets index all manifest birds + 21 bats and matching stills/audio exist', () {
+    const batSlugs = [
+      'barbastella-barbastellus',
+      'eptesicus-nilssonii',
+      'eptesicus-serotinus',
+      'hypsugo-savii',
+      'miniopterus-schreibersii',
+      'myotis-alcathoe',
+      'myotis-crypticus',
+      'myotis-daubentonii',
+      'nyctalus-leisleri',
+      'nyctalus-noctula',
+      'pipistrellus-kuhlii',
+      'pipistrellus-nathusii',
+      'pipistrellus-pipistrellus',
+      'pipistrellus-pygmaeus',
+      'plecotus-auritus',
+      'plecotus-austriacus',
+      'rhinolophus-euryale',
+      'rhinolophus-ferrumequinum',
+      'rhinolophus-hipposideros',
+      'tadarida-teniotis',
+      'vespertilio-murinus',
+    ];
+    final stillManifest = jsonDecode(
+      File('assets/plates/animated_still/manifest.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    final birdMap = (stillManifest['species'] as Map<String, dynamic>);
+    final birdSlugs = birdMap.keys.toList()..sort();
+    expect(birdSlugs, containsAll(['pica-pica', 'athene-noctua', 'strix-aluco', 'bubo-bubo']));
+
+    final slugs = [...birdSlugs, ...batSlugs];
+    final paths = [for (final s in slugs) 'assets/plates/animated/$s.webp'];
+    final indexed = PlateLibrary.indexBundledAnimatedAssets([
+      'assets/app/cardinal.png',
+      'assets/plates/bats/noctule_(nyctalus_noctula).png',
+      ...paths,
+      'assets/plates/animated/ignored.png',
+    ]);
+    expect(indexed, {for (final s in slugs) s: 'assets/plates/animated/$s.webp'});
+    for (final path in indexed.values) {
+      expect(File(path).existsSync(), isTrue, reason: path);
+    }
+    for (final s in birdSlugs) {
+      expect(File('assets/plates/animated_still/$s.webp').existsSync(), isTrue, reason: 'still $s');
+      expect(File('assets/audio/slot1/$s.m4a').existsSync(), isTrue, reason: 'slot1 $s');
+    }
+  });
+
+  test('shouldAttachBundledAnimated permits primary plates and rejects alternates', () {
+    expect(
+      PlateLibrary.shouldAttachBundledAnimated(chosenUrl: null, slug: 'nyctalus-noctula'),
+      isTrue,
+    );
+    expect(
+      PlateLibrary.shouldAttachBundledAnimated(
+        chosenUrl: 'asset:assets/plates/bats/noctule_(nyctalus_noctula).png',
+        slug: 'nyctalus-noctula',
+        primaryBundledBatAsset: 'assets/plates/bats/noctule_(nyctalus_noctula).png',
+      ),
+      isTrue,
+    );
+    expect(
+      PlateLibrary.shouldAttachBundledAnimated(
+        chosenUrl: 'asset:assets/plates/bats/leislers_bat_(nyctalus_leisleri)-2.png',
+        slug: 'nyctalus-leisleri',
+        primaryBundledBatAsset: 'assets/plates/bats/leislers_bat_(nyctalus_leisleri).png',
+      ),
+      isFalse,
+    );
+    expect(
+      PlateLibrary.shouldAttachBundledAnimated(
+        chosenUrl: 'https://upload.wikimedia.org/example/custom_plate.jpg',
+        slug: 'nyctalus-noctula',
+      ),
+      isFalse,
+    );
+    expect(
+      PlateLibrary.shouldAttachBundledAnimated(
+        chosenUrl: 'https://raw.githubusercontent.com/arnegiacomo/fugleramme/main/assets/artwork/classic/birds/pica-pica.webp',
+        slug: 'pica-pica',
+      ),
+      isTrue,
+    );
+  });
+
+  group('same-genus Fugleramme fallback', () {
+    test('resolveGenusCutoutSlugs resolves Horornis vulcanius to horornis-diphone', () {
+      final slugs = ['cettia-cetti', 'horornis-diphone', 'sylvia-communis'];
+      expect(
+        PlateLibrary.resolveGenusCutoutSlugs('Horornis vulcanius', slugs, const {}),
+        ['horornis-diphone'],
+      );
+    });
+
+    test('resolveGenusCutoutSlugs excludes exact species and sorts deterministically with cap', () {
+      final slugs = [
+        'horornis-fortipes',
+        'horornis-diphone',
+        'horornis-canturians',
+        'horornis-annae',
+        'horornis-acanthizoides',
+        'horornis-seebohmi',
+        'horornis-ruficapilla',
+        'horornis-brunnescens',
+      ];
+      expect(
+        PlateLibrary.resolveGenusCutoutSlugs('Horornis diphone', slugs, const {}),
+        [
+          'horornis-acanthizoides',
+          'horornis-annae',
+          'horornis-brunnescens',
+          'horornis-canturians',
+          'horornis-fortipes',
+          'horornis-ruficapilla',
+        ],
+      );
+      expect(
+        PlateLibrary.resolveGenusCutoutSlugs('Horornis diphone', slugs, const {}, maxResults: 2),
+        ['horornis-acanthizoides', 'horornis-annae'],
+      );
+    });
+
+    test('resolveGenusCutoutSlugs bridges renamed V3.0 genera and aliases', () {
+      final slugs = ['sylvia-communis', 'sylvia-curruca', 'emberiza-citrinella'];
+      expect(
+        PlateLibrary.resolveGenusCutoutSlugs('Curruca boehmi', slugs, const {}),
+        ['sylvia-communis', 'sylvia-curruca'],
+      );
+      expect(
+        PlateLibrary.resolveGenusCutoutSlugs(
+          'Schoeniclus pallasi',
+          slugs,
+          const {'Schoeniclus pallasi': 'Emberiza pallasi'},
+        ),
+        ['emberiza-citrinella'],
+      );
+    });
+
+    test('resolveGenusCutoutSlugs returns empty for empty or short genus inputs', () {
+      expect(PlateLibrary.resolveGenusCutoutSlugs('', ['horornis-diphone'], const {}), isEmpty);
+      expect(PlateLibrary.resolveGenusCutoutSlugs('ab cd', ['ab-ef'], const {}), isEmpty);
+    });
+
+    test('artistOfPlate parses Fugleramme (Same Genus) breadcrumb credit', () {
+      final art = PlateArt(
+        File('dummy.webp'),
+        const PlateCandidate(
+          'https://raw.githubusercontent.com/arnegiacomo/fugleramme/main/assets/artwork/classic/birds/horornis-diphone.webp',
+          ready: true,
+          credit: 'Fugleramme (Same Genus) → Philipp Franz Von Siebold',
+        ),
+        1.0,
+      );
+      expect(artistOfPlate(art), 'Philipp Franz Von Siebold');
+    });
+  });
+
+  group('bird family Commons fallback and found.json cache migration', () {
+    test('resolveFamilyNames combines _family, traitsFamily, and family synonyms without duplicates', () {
+      expect(
+        PlateLibrary.resolveFamilyNames('Horornis vulcanius', traitsFamily: 'Scotocercidae'),
+        ['Scotocercidae', 'Cettiidae'],
+      );
+      expect(
+        PlateLibrary.resolveFamilyNames('Pipistrellus pipistrellus'),
+        ['Vespertilionidae'],
+      );
+      expect(
+        PlateLibrary.resolveFamilyNames('Pipistrellus pipistrellus', traitsFamily: 'Vespertilionidae'),
+        ['Vespertilionidae'],
+      );
+      expect(
+        PlateLibrary.resolveFamilyNames('Passerella iliaca', traitsFamily: 'Passerellidae'),
+        ['Passerellidae', 'Emberizidae'],
+      );
+    });
+
+    test('parseFreshFoundEntry invalidates legacy v1 empty entries and preserves non-empty scopes', () {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      expect(
+        PlateLibrary.parseFreshFoundEntry({'t': now, 'v': []}, now),
+        isNull,
+      );
+      expect(
+        PlateLibrary.parseFreshFoundEntry({
+          't': now,
+          'v': [
+            {
+              'url': 'https://example.org/species.jpg',
+              'ready': false,
+              'credit': 'Wikimedia Commons → Horornis Diphone',
+            }
+          ],
+        }, now)?.scope,
+        'species',
+      );
+      expect(
+        PlateLibrary.parseFreshFoundEntry({
+          't': now,
+          'v': [
+            {
+              'url': 'https://example.org/genus.jpg',
+              'ready': false,
+              'credit': 'Wikimedia Commons → Plate A Plate Of The Same Genus.',
+            }
+          ],
+        }, now)?.scope,
+        'genus',
+      );
+      expect(
+        PlateLibrary.parseFreshFoundEntry({
+          't': now,
+          'v': [
+            {
+              'url': 'https://example.org/family.jpg',
+              'ready': false,
+              'credit': 'Wikimedia Commons → Plate A Plate Of The Same Family.',
+            }
+          ],
+        }, now)?.scope,
+        'family',
+      );
+      final v2None = PlateLibrary.parseFreshFoundEntry(
+        {'t': now, 'ver': 2, 'scope': 'none', 'v': []},
+        now,
+      );
+      expect(v2None, isNotNull);
+      expect(v2None!.scope, 'none');
+      expect(v2None.candidates, isEmpty);
+    });
   });
 }

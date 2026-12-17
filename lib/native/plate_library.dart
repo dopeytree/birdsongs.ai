@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../engine/taxonomy_canonicalizer.dart';
 import '../store/codex_curation.dart';
 import 'cutout.dart';
+import 'species_traits.dart';
 
 /// A picture that could stand for a species: where it is, not yet fetched.
 class PlateCandidate {
@@ -52,7 +53,15 @@ enum PlateStyle {
 
 /// A picture of one species, on this device.
 class PlateArt {
-  const PlateArt(this.file, this.from, this.aspect, {this.tint = false, this.cut = false});
+  const PlateArt(
+    this.file,
+    this.from,
+    this.aspect, {
+    this.tint = false,
+    this.cut = false,
+    this.animatedFile,
+    this.syncSlug,
+  });
 
   final File file;
   final PlateCandidate from;
@@ -65,6 +74,23 @@ class PlateArt {
 
   /// [file] is the figure cut out of the plate on this device.
   final bool cut;
+
+  /// Optional bundled animated WebP for this species (the normal still plate
+  /// stays in [file]).
+  final File? animatedFile;
+
+  /// Species slug (e.g. `'strix-aluco'`) matched against [PlateAnimationSync].
+  final String? syncSlug;
+
+  PlateArt withAnimated(File? animated, {String? syncSlug}) => PlateArt(
+        file,
+        from,
+        aspect,
+        tint: tint,
+        cut: cut,
+        animatedFile: animated,
+        syncSlug: syncSlug ?? this.syncSlug,
+      );
 
   String get credit => from.credit;
 }
@@ -82,8 +108,8 @@ class PlateDiagnostic {
   final DateTime at;
   final String sci;
 
-  /// `'chosen'`, `'codex_server'`, `'custom'`, `'fugleramme'`, `'commons_hit'`,
-  /// `'commons_empty'`, `'http_429'`, `'rejected'`, `'error'`
+  /// `'chosen'`, `'codex_server'`, `'custom'`, `'fugleramme'`, `'fugleramme_genus'`,
+  /// `'commons_hit'`, `'commons_empty'`, `'http_429'`, `'rejected'`, `'error'`
   final String outcome;
   final String detail;
 }
@@ -111,21 +137,113 @@ class PlateLibrary {
   static final ValueNotifier<int> choicesChanged = ValueNotifier<int>(0);
 
   static const bundledBatAuthor = 'Dr. Rose Pipistrelle';
-  static const bundledBatCredit = 'Dr. Rose Pipistrelle. Bat cut-out for birdsongs.ai.';
+  static const bundledBatCredit = 'Dr. Rose Pipistrelle';
+  static const bundledDrpCredit = 'Dr. Rose Pipistrelle';
+  static const bundledAnimatedCredit = 'Fugleramme';
+
+  /// Capitalises every word in a credit string (e.g. `The Von Wright Brothers`).
+  static String titleCaseCredit(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return '';
+    return s.replaceAllMapped(
+      RegExp(r"(^|[\s\-/'])(\p{L})", unicode: true),
+      (m) => '${m.group(1)}${m.group(2)!.toUpperCase()}',
+    );
+  }
 
   static const _art = 'https://raw.githubusercontent.com/arnegiacomo/fugleramme/main/assets';
   static const _commons = 'https://commons.wikimedia.org';
   static const _artists = {
-    'gould': 'John Gould',
-    'vonwright': 'The von Wright brothers, Svenska Fåglar',
+    'arnoul': 'Gustave Arnoul',
     'audubon': 'John James Audubon',
+    'baird': 'Spencer Fullerton Baird',
+    'barbiers': 'Pieter Barbiers',
+    'bonaparte': 'Charles Lucien Bonaparte',
+    'bree': 'Charles Robert Bree',
+    'brehm': 'Alfred Brehm',
+    'brodtmann': 'Karl Joseph Brodtmann',
+    'cassin': 'John Cassin',
+    'catesby': 'Mark Catesby',
+    'collins': 'Charles Collins',
+    'curtis': 'John Curtis',
+    'dawson': 'William Leon Dawson',
+    'dekay': 'James Ellsworth De Kay',
+    'descourtilz': 'Jean Théodore Descourtilz',
+    'desmurs': 'Marc Athanase Parfait Œillet Des Murs',
+    'dorbigny': "Charles Henry Dessalines D'Orbigny",
+    'dresser': 'H. E. Dresser',
+    'edwards': 'George Edwards',
+    'elliot': 'Daniel Giraud Elliot',
+    'emory': 'William Hemsley Emory',
+    'finchdavies': 'Claude Gibney Finch-Davies',
+    'frohawk': 'Frederick William Frohawk',
     'fuertes': 'Louis Agassiz Fuertes',
-    'dresser': 'H. E. Dresser, A History of the Birds of Europe',
+    'gordon': 'Seton Gordon',
+    'gosse': 'Philip Henry Gosse',
+    'gould': 'John Gould',
+    'gray': 'George Robert Gray',
+    'greene': 'W. T. Greene',
+    'gronvold': 'Henrik Grönvold',
+    'gwillim': 'Elizabeth Gwillim',
+    'hahn': 'Carl Wilhelm Hahn',
+    'hardwicke': 'Thomas Hardwicke',
+    'hines': 'Theodore Hines',
+    'holmes': 'E. Holmes',
+    'horsfall': 'Robert Bruce Horsfall',
+    'horsfield': 'Thomas Horsfield',
+    'jardine': 'William Jardine',
+    'jerdon': 'Thomas Caverhill Jerdon',
+    'jlridgway': 'John Livzey Ridgway',
     'keulemans': 'J. G. Keulemans',
-    'wilson': 'Alexander Wilson',
+    'knip': 'Pauline Knip',
+    'koehler': 'Fr. Eugen Köhler',
+    'latham': 'John Latham',
+    'lawrence': 'George Newbold Lawrence',
+    'lear': 'Edward Lear',
+    'legge': 'William Vincent Legge',
+    'lesson': 'René Primevère Lesson',
     'levaillant': 'François Levaillant',
+    'lilford': 'Lord Lilford',
+    'madarasz': 'Gyula Madarász',
+    'malherbe': 'Alfred Malherbe',
+    'martinet': 'François-Nicolas Martinet',
+    'mershon': 'W. B. Mershon',
+    'michaux': 'André Michaux',
+    'morris': 'Beverley R. Morris',
+    'naumann': 'Johann Friedrich Naumann',
+    'npm': 'National Portrait Museum',
+    'nuttall': 'Thomas Nuttall',
+    'palmstruch': 'Johan Wilhelm Palmstruch',
+    'prang': 'Louis Prang',
+    'pretre': 'Jean-Gabriel Prêtre',
+    'prevost': 'Florent Prévost',
+    'prr': 'P. R. R. Survey',
+    'reed': 'Chester A. Reed',
+    'reichenbach': 'Ludwig Reichenbach',
+    'ridgway': 'Robert Ridgway',
+    'ruppell': 'Eduard Rüppell',
+    'sagra': 'Ramón De La Sagra',
+    'sclater': 'Philip Lutley Sclater',
+    'sharpe': 'Richard Bowdler Sharpe',
+    'siebold': 'Philipp Franz Von Siebold',
+    'smit': 'Joseph Smit',
+    'smith': 'Andrew Smith',
     'swainson': 'William Swainson',
+    'sydneybirdpainter': 'Sydney Bird Painter',
+    'temminck': 'Coenraad Jacob Temminck',
+    'vieillot': 'Louis Pierre Vieillot',
+    'vonwright': 'The Von Wright Brothers',
+    'werner': 'Jacques Christophe Werner',
+    'whitaker': 'Joseph I. S. Whitaker',
+    'wilson': 'Alexander Wilson',
+    'wolf': 'Joseph Wolf',
   };
+
+  static String? _artistName(String? sourceKey) {
+    final key = (sourceKey ?? '').trim().toLowerCase();
+    if (key.isEmpty) return null;
+    return _artists[key] ?? titleCaseCredit(key);
+  }
 
   final _client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
@@ -138,6 +256,11 @@ class PlateLibrary {
   Timer? _foundSaveTimer;
   Future<void>? _bundledBatsLoad;
   final Map<String, List<String>> _bundledBats = {}; // slug (genus-species) -> asset paths, primary first
+  Future<void>? _bundledAnimatedLoad;
+  final Map<String, String> _bundledAnimated = {}; // slug (genus-species) -> animated WebP asset path
+  Future<void>? _bundledStillLoad;
+  final Map<String, String> _bundledStill = {}; // slug (genus-species) -> matching clean still WebP asset path
+  final Map<String, ({String credit, String? page})> _bundledStillCredits = {}; // slug -> credit & source URL
   Future<void>? _manifestLoad;
   final Map<String, List<String>> _cutouts = {}; // slug -> manifest keys, best first
   final Map<String, String> _cutoutSource = {}; // manifest key -> artist key
@@ -146,6 +269,13 @@ class PlateLibrary {
   Map<String, dynamic> _found = {};
   Map<String, dynamic> _choices = {};
   Map<String, dynamic>? _wiki;
+
+  static const int _foundCacheVersion = 2;
+  static const int _maxGenusCutoutCandidates = 6;
+
+  /// Optional lookup for a species' taxonomic family (e.g. from [SpeciesTraits]).
+  /// Falls back to [SpeciesTraits.active] when null.
+  String? Function(String sci)? familyLookup;
 
   /// Offer plates of skulls, wings and eggs too (Settings), as the page's
   /// "Offer skulls, wings and eggs among the plates". Never chosen first.
@@ -268,6 +398,74 @@ class PlateLibrary {
     return null;
   }
 
+  /// Resolves deterministic same-genus Fugleramme cut-out slugs for [sci] when
+  /// the exact species has no cut-out, excluding any exact-species slugs.
+  @visibleForTesting
+  static List<String> resolveGenusCutoutSlugs(
+    String sci,
+    Iterable<String> availableSlugs,
+    Map<String, dynamic> aliases, {
+    int maxResults = _maxGenusCutoutCandidates,
+  }) {
+    final trimmed = sci.trim();
+    if (trimmed.isEmpty || maxResults <= 0) return const [];
+
+    final canon = TaxonomyCanonicalizer.canonical(trimmed);
+    final fugSyn = TaxonomyCanonicalizer.fuglerammeSlug(trimmed);
+    final v3Syn = v3FugSynonyms[trimmed];
+    final aliased = aliases[trimmed];
+
+    final candidateSlugs = <String>[
+      _slug(trimmed),
+      if (canon != trimmed) _slug(canon),
+      if (fugSyn != null) fugSyn,
+      if (v3Syn != null) v3Syn,
+      if (aliased is String && aliased.trim().isNotEmpty) _slug(aliased),
+    ];
+
+    final exactSlugs = candidateSlugs.toSet();
+    final genera = <String>[];
+    void addGenus(String g) {
+      if (g.length >= 3 && !genera.contains(g)) genera.add(g);
+    }
+
+    for (final s in candidateSlugs) {
+      final dash = s.indexOf('-');
+      if (dash > 0) {
+        addGenus(s.substring(0, dash));
+      } else if (s.isNotEmpty) {
+        addGenus(s);
+      }
+    }
+
+    // Also bridge renamed BirdNET+ V3.0 genera (e.g. Curruca -> Sylvia) even
+    // when the specific epithet is not listed in v3FugSynonyms.
+    final rawGenus = trimmed.split(RegExp(r'\s+')).first.toLowerCase();
+    for (final entry in v3FugSynonyms.entries) {
+      final v3Genus = entry.key.split(RegExp(r'\s+')).first.toLowerCase();
+      if (v3Genus == rawGenus) {
+        final dash = entry.value.indexOf('-');
+        if (dash > 0) addGenus(entry.value.substring(0, dash));
+      }
+    }
+
+    if (genera.isEmpty) return const [];
+
+    final sortedSlugs = availableSlugs.toList()..sort();
+    final out = <String>[];
+    final seen = <String>{};
+    for (final g in genera) {
+      final prefix = '$g-';
+      for (final slug in sortedSlugs) {
+        if (!slug.startsWith(prefix)) continue;
+        if (exactSlugs.contains(slug) || !seen.add(slug)) continue;
+        out.add(slug);
+        if (out.length >= maxResults) return out;
+      }
+    }
+    return out;
+  }
+
   String _codexServerUrl = '';
   DateTime? _codexServerBackoffUntil;
   final List<PlateDiagnostic> _diagnostics = [];
@@ -320,6 +518,34 @@ class PlateLibrary {
   /// Whether [sci] has a bundled transparent bat cut-out under `assets/plates/bats/`.
   bool hasBundledBat(String sci) => _bundledBatPathsFor(sci).isNotEmpty;
 
+  Iterable<String> _slugCandidates(String sci) {
+    final canon = TaxonomyCanonicalizer.canonical(sci);
+    return [
+      _slug(sci),
+      if (canon != sci) _slug(canon),
+      if (TaxonomyCanonicalizer.fuglerammeSlug(sci) case final syn?) syn,
+      if (v3FugSynonyms[sci] case final syn?) syn,
+      if (_alias[sci] case final String aliased) _slug(aliased),
+    ];
+  }
+
+  ({String slug, String path})? _lookupSlugAsset(Map<String, String> index, String sci) {
+    for (final slug in _slugCandidates(sci)) {
+      final path = index[slug];
+      if (path != null && path.isNotEmpty) return (slug: slug, path: path);
+    }
+    return null;
+  }
+
+  ({String slug, String path})? _bundledAnimatedEntryFor(String sci) =>
+      _lookupSlugAsset(_bundledAnimated, sci);
+
+  ({String slug, String path})? _bundledStillEntryFor(String sci) =>
+      _lookupSlugAsset(_bundledStill, sci);
+
+  /// Whether [sci] has a bundled animated WebP under `assets/plates/animated/`.
+  bool hasBundledAnimated(String sci) => _bundledAnimatedEntryFor(sci) != null;
+
   List<String> _cutoutKeysFor(String sci) {
     final direct = _cutouts[_slug(sci)];
     if (direct != null && direct.isNotEmpty) return direct;
@@ -336,6 +562,34 @@ class PlateLibrary {
     return const [];
   }
 
+  List<String> _genusCutoutKeysFor(String sci) {
+    final slugs = resolveGenusCutoutSlugs(sci, _cutouts.keys, _alias);
+    return [
+      for (final slug in slugs)
+        if (_cutouts[slug] case final keys? when keys.isNotEmpty) keys.first,
+    ];
+  }
+
+  List<PlateCandidate> _genusFuglerammeCandidates(String sci) {
+    final keys = _genusCutoutKeysFor(sci);
+    final out = <PlateCandidate>[
+      for (final key in keys)
+        PlateCandidate(
+          '$_art/artwork/classic/$key',
+          ready: true,
+          credit: switch (_artistName(_cutoutSource[key])) {
+            final artist? => 'Fugleramme (Same Genus) → $artist',
+            null => 'Fugleramme (Same Genus)',
+          },
+          page: _cutoutPage[key],
+        ),
+    ];
+    if (curation != null) {
+      out.removeWhere((c) => curation!.isImageRejected(sci, c.url));
+    }
+    return out;
+  }
+
   /// True when [sci] already has a Codex server configured, saved choice,
   /// ready-made Fugleramme cut-out, or cached Commons lookup (so it can stream
   /// on Codex's fast lane without waiting behind Commons category API calls).
@@ -343,6 +597,7 @@ class PlateLibrary {
     if (_codexServerUrl.isNotEmpty) return true;
     if (_choices.containsKey(sci)) return true;
     if (hasCutout(sci)) return true;
+    if (hasBundledAnimated(sci)) return true;
     if ((curation?.of(sci)?.customImageUrls ?? const []).isNotEmpty) return true;
     final key = '${parts ? 'p.' : ''}$sci';
     return _found.containsKey(key);
@@ -364,13 +619,15 @@ class PlateLibrary {
     final customUrls = curation?.of(sci)?.customImageUrls ?? const <String>[];
     final out = <PlateCandidate>[
       for (final u in customUrls)
-        PlateCandidate(u, ready: false, credit: 'Curated custom illustration.'),
+        PlateCandidate(u, ready: false, credit: 'Curated Custom Illustration'),
       for (final key in keys)
         PlateCandidate(
           '$_art/artwork/classic/$key',
           ready: true,
-          credit: '${_artists[_cutoutSource[key]] == null ? '' : '${_artists[_cutoutSource[key]]}. '}'
-              'Cut-out from the Fugleramme project, CC BY-SA 4.0.',
+          credit: switch (_artistName(_cutoutSource[key])) {
+            final artist? => 'Fugleramme → $artist',
+            null => 'Fugleramme',
+          },
           page: _cutoutPage[key],
         ),
     ];
@@ -494,6 +751,96 @@ class PlateLibrary {
   }
 
   Future<PlateArt?> _find(String sci, String common, PlateStyle style) async {
+    PlateArt? base;
+    Object? err;
+    StackTrace? st;
+    try {
+      base = await _findBase(sci, common, style);
+    } catch (e, s) {
+      err = e;
+      st = s;
+    }
+    final withAnim = await _attachAnimated(sci, base);
+    if (withAnim != null) return withAnim;
+    if (err != null && st != null) Error.throwWithStackTrace(err, st);
+    return null;
+  }
+
+  /// Whether a bundled animated WebP for [slug] may animate over a plate whose
+  /// saved user choice points to [chosenUrl]. Returns `true` when there is no
+  /// override or when [chosenUrl] already selects the bundled animated WebP,
+  /// the primary Fugleramme cut-out, or the species' primary bundled bat plate.
+  @visibleForTesting
+  static bool shouldAttachBundledAnimated({
+    required String? chosenUrl,
+    required String slug,
+    String? primaryBundledBatAsset,
+  }) {
+    if (chosenUrl == null || chosenUrl.isEmpty) return true;
+    if (chosenUrl.endsWith('/$slug.webp')) return true;
+    if (chosenUrl.startsWith('asset:assets/plates/animated/')) return true;
+    if (chosenUrl.startsWith('asset:assets/plates/animated_still/')) return true;
+    if (primaryBundledBatAsset != null && chosenUrl == 'asset:$primaryBundledBatAsset') {
+      return true;
+    }
+    return false;
+  }
+
+  Future<PlateArt?> _attachAnimated(String sci, PlateArt? base) async {
+    await Future.wait([
+      _bundledAnimatedLoad ??= _loadBundledAnimated(),
+      _bundledStillLoad ??= _loadBundledStill(),
+    ]);
+    final entry = _bundledAnimatedEntryFor(sci);
+    if (entry == null) return base;
+    final chosen = _choices[sci];
+    if (_isActiveChoice(chosen)) {
+      await (_bundledBatsLoad ??= _loadBundledBats());
+      final chosenUrl = (chosen as Map)['url'] as String?;
+      if (!shouldAttachBundledAnimated(
+        chosenUrl: chosenUrl,
+        slug: entry.slug,
+        primaryBundledBatAsset: _bundledBatPathsFor(sci).firstOrNull,
+      )) {
+        return base;
+      }
+    }
+    try {
+      final animFile = await _fetch('asset:${entry.path}');
+      final stillEntry = _bundledStillEntryFor(sci);
+      if (stillEntry != null) {
+        final stillUrl = 'asset:${stillEntry.path}';
+        final stillFile = await _fetch(stillUrl);
+        final stillMeta = _bundledStillCredits[stillEntry.slug];
+        return PlateArt(
+          stillFile,
+          PlateCandidate(
+            stillUrl,
+            ready: true,
+            credit: stillMeta?.credit ?? bundledDrpCredit,
+            page: stillMeta?.page,
+          ),
+          await _aspect(stillFile),
+          cut: true,
+          animatedFile: animFile,
+          syncSlug: entry.slug,
+        );
+      }
+      if (base != null) return base.withAnimated(animFile, syncSlug: entry.slug);
+      return PlateArt(
+        animFile,
+        PlateCandidate('asset:${entry.path}', ready: true, credit: bundledAnimatedCredit),
+        await _aspect(animFile),
+        animatedFile: animFile,
+        syncSlug: entry.slug,
+      );
+    } catch (e) {
+      debugPrint('animated plate $sci: $e');
+      return base;
+    }
+  }
+
+  Future<PlateArt?> _findBase(String sci, String common, PlateStyle style) async {
     final chosen = _choices[sci];
     if (_isActiveChoice(chosen)) {
       final chosenMap = chosen as Map;
@@ -512,7 +859,7 @@ class PlateLibrary {
     final prefUrl = curation?.of(sci)?.preferredImageUrl;
     if (prefUrl != null && prefUrl.isNotEmpty && !(curation?.isImageRejected(sci, prefUrl) ?? false)) {
       try {
-        final art = await load(PlateCandidate(prefUrl, ready: false, credit: 'Curated plate.'), style);
+        final art = await load(PlateCandidate(prefUrl, ready: false, credit: 'Curated Plate'), style);
         _logDiag(sci, 'preferred', prefUrl);
         return art;
       } catch (e) {
@@ -528,6 +875,28 @@ class PlateLibrary {
         return art;
       } catch (e) {
         debugPrint('bundled bat plate $sci (${cand.url}): $e');
+      }
+    }
+    // 1b. Bundled cleaned Dr. Rose Pipistrelle still plates matching animated birds.
+    await (_bundledStillLoad ??= _loadBundledStill());
+    final stillEntry = _bundledStillEntryFor(sci);
+    if (stillEntry != null) {
+      final stillUrl = 'asset:${stillEntry.path}';
+      final stillMeta = _bundledStillCredits[stillEntry.slug];
+      try {
+        final art = await load(
+          PlateCandidate(
+            stillUrl,
+            ready: true,
+            credit: stillMeta?.credit ?? bundledDrpCredit,
+            page: stillMeta?.page,
+          ),
+          style,
+        );
+        _logDiag(sci, 'bundled_still', stillUrl);
+        return art;
+      } catch (e) {
+        debugPrint('bundled still plate $sci ($stillUrl): $e');
       }
     }
     // 2. Optional self-hosted Unraid / LAN Codex server (instant local cache).
@@ -549,20 +918,52 @@ class PlateLibrary {
         debugPrint('instant plate $sci (${cand.url}): $e');
       }
     }
-    // 3. Fallback: look up Wikimedia Commons plates only when no cut-out exists.
+    // 4. Exact-species Wikimedia Commons lookup before any genus/family fallback.
+    var anyRejectedCandidate = false;
     try {
-      final commons = await _commonsPlates(sci, common);
-      final valid = curation == null
-          ? commons
-          : [for (final c in commons) if (!curation!.isImageRejected(sci, c.url)) c];
-      if (valid.isEmpty) {
-        _logDiag(sci, commons.isEmpty ? 'commons_empty' : 'rejected',
-            commons.isEmpty ? 'No Commons illustration category found' : 'All candidates rejected');
-        return null;
+      final exactCommons = await _commonsSpeciesPlates(sci, common);
+      if (exactCommons.isNotEmpty) {
+        final validExact = curation == null
+            ? exactCommons
+            : [for (final c in exactCommons) if (!curation!.isImageRejected(sci, c.url)) c];
+        if (validExact.isNotEmpty) {
+          final art = await load(validExact.first, style);
+          _logDiag(sci, 'commons_hit', validExact.first.credit);
+          return art;
+        }
+        anyRejectedCandidate = true;
       }
-      final art = await load(valid.first, style);
-      _logDiag(sci, 'commons_hit', valid.first.credit);
-      return art;
+
+      // 5. Same-genus Fugleramme cut-out fallback when exact species has no plate.
+      final genusCutouts = _genusFuglerammeCandidates(sci);
+      for (final cand in genusCutouts) {
+        try {
+          final art = await load(cand, style);
+          _logDiag(sci, 'fugleramme_genus', cand.url);
+          return art;
+        } catch (e) {
+          debugPrint('genus cutout $sci (${cand.url}): $e');
+        }
+      }
+
+      // 6. Broad Wikimedia Commons fallback (genus -> family).
+      final broadCommons = await _commonsBroadPlates(sci, common);
+      final validBroad = curation == null
+          ? broadCommons
+          : [for (final c in broadCommons) if (!curation!.isImageRejected(sci, c.url)) c];
+      if (validBroad.isNotEmpty) {
+        final art = await load(validBroad.first, style);
+        _logDiag(sci, 'commons_hit', validBroad.first.credit);
+        return art;
+      }
+      if (broadCommons.isNotEmpty) anyRejectedCandidate = true;
+
+      _logDiag(
+        sci,
+        anyRejectedCandidate ? 'rejected' : 'commons_empty',
+        anyRejectedCandidate ? 'All candidates rejected' : 'No Commons illustration category found',
+      );
+      return null;
     } on HttpException catch (e) {
       if (e.message.contains('429')) {
         _logDiag(sci, 'http_429', 'Wikimedia Commons rate limit (HTTP 429)');
@@ -606,8 +1007,9 @@ class PlateLibrary {
   }
 
   /// Every plate on offer for a species, best first: user custom URLs, then
-  /// bundled bat cut-outs, then Fugleramme cut-outs, then up to twelve from
-  /// Commons — filtering out any URL flagged as wrong in [curation].
+  /// bundled bat cut-outs, then exact Fugleramme cut-outs, then exact Commons
+  /// plates, then same-genus Fugleramme cut-outs, then Commons genus/family
+  /// plates — filtering out any URL flagged as wrong in [curation].
   Future<List<PlateCandidate>> candidates(String sci, String common) async {
     await Future.wait([
       _bundledBatsLoad ??= _loadBundledBats(),
@@ -617,25 +1019,44 @@ class PlateLibrary {
     final customUrls = curation?.of(sci)?.customImageUrls ?? const <String>[];
     final out = <PlateCandidate>[
       for (final u in customUrls)
-        PlateCandidate(u, ready: false, credit: 'Curated custom illustration.'),
+        PlateCandidate(u, ready: false, credit: 'Curated Custom Illustration'),
       ..._bundledBatCandidates(sci),
       for (final key in keys)
         PlateCandidate(
           '$_art/artwork/classic/$key',
           ready: true,
-          credit: '${_artists[_cutoutSource[key]] == null ? '' : '${_artists[_cutoutSource[key]]}. '}'
-              'Cut-out from the Fugleramme project, CC BY-SA 4.0.',
+          credit: switch (_artistName(_cutoutSource[key])) {
+            final artist? => 'Fugleramme → $artist',
+            null => 'Fugleramme',
+          },
           page: _cutoutPage[key],
         ),
     ];
+    var exactCommonsEmpty = true;
     try {
-      out.addAll(await _commonsPlates(sci, common));
+      final exact = await _commonsSpeciesPlates(sci, common);
+      if (exact.isNotEmpty) {
+        exactCommonsEmpty = false;
+        out.addAll(exact);
+      }
     } catch (e) {
-      debugPrint('commons $sci: $e');
+      debugPrint('commons species $sci: $e');
     }
-    if (curation != null) {
-      out.removeWhere((c) => curation!.isImageRejected(sci, c.url));
+    if (keys.isEmpty) {
+      out.addAll(_genusFuglerammeCandidates(sci));
     }
+    if (exactCommonsEmpty) {
+      try {
+        out.addAll(await _commonsBroadPlates(sci, common));
+      } catch (e) {
+        debugPrint('commons broad $sci: $e');
+      }
+    }
+    final seenUrls = <String>{};
+    out.removeWhere((c) {
+      if (!seenUrls.add(c.url)) return true;
+      return curation != null && curation!.isImageRejected(sci, c.url);
+    });
     return out;
   }
 
@@ -761,8 +1182,9 @@ class PlateLibrary {
     });
     File('${dir.path}/choices.json').writeAsString(encoded).catchError((Object _) => File(''));
     _asked.removeWhere((key, _) => key.endsWith('|$sci'));
-    return _asked['${style.name}|${parts ? 'p' : ''}|$sci'] =
-        load(c, style).then<PlateArt?>((a) => a).catchError((Object e) {
+    return _asked['${style.name}|${parts ? 'p' : ''}|$sci'] = load(c, style)
+        .then<PlateArt?>((a) => _attachAnimated(sci, a))
+        .catchError((Object e) {
       debugPrint('plate $sci: $e');
       return null;
     });
@@ -801,9 +1223,78 @@ class PlateLibrary {
     }
   }
 
-  /// Loads bundled bat plates and the Fugleramme cut-out manifest & alias map once.
+  static Map<String, String> _indexBundledSlugWebpAssets(
+    Iterable<String> assetPaths, {
+    required String prefix,
+  }) {
+    final re = RegExp('^${RegExp.escape(prefix)}([a-z]+-[a-z]+)\\.webp\$', caseSensitive: false);
+    final out = <String, String>{};
+    for (final raw in assetPaths) {
+      final m = re.firstMatch(raw);
+      if (m == null) continue;
+      out[m.group(1)!.toLowerCase()] = raw;
+    }
+    return out;
+  }
+
+  /// Indexes bundled animated WebP plates named `<genus>-<species>.webp`
+  /// under `assets/plates/animated/`.
+  @visibleForTesting
+  static Map<String, String> indexBundledAnimatedAssets(Iterable<String> assetPaths) =>
+      _indexBundledSlugWebpAssets(assetPaths, prefix: 'assets/plates/animated/');
+
+  /// Indexes bundled cleaned still WebP plates named `<genus>-<species>.webp`
+  /// under `assets/plates/animated_still/`.
+  @visibleForTesting
+  static Map<String, String> indexBundledStillAssets(Iterable<String> assetPaths) =>
+      _indexBundledSlugWebpAssets(assetPaths, prefix: 'assets/plates/animated_still/');
+
+  Future<void> _loadBundledAnimated() async {
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      _bundledAnimated
+        ..clear()
+        ..addAll(indexBundledAnimatedAssets(manifest.listAssets()));
+    } catch (e) {
+      debugPrint('bundled animated plates: $e');
+    }
+  }
+
+  Future<void> _loadBundledStill() async {
+    try {
+      final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
+      _bundledStill
+        ..clear()
+        ..addAll(indexBundledStillAssets(manifest.listAssets()));
+    } catch (e) {
+      debugPrint('bundled still plates: $e');
+    }
+    try {
+      final raw = await rootBundle.loadString('assets/plates/animated_still/manifest.json');
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && decoded['species'] is Map) {
+        _bundledStillCredits.clear();
+        for (final entry in (decoded['species'] as Map).entries) {
+          final v = entry.value;
+          if (v is! Map) continue;
+          final creditRaw = (v['credit'] as String?)?.trim() ?? '';
+          final origUrl = (v['original_url'] as String?)?.trim();
+          _bundledStillCredits[entry.key.toString().toLowerCase()] = (
+            credit: creditRaw.isNotEmpty ? titleCaseCredit(creditRaw) : bundledDrpCredit,
+            page: (origUrl != null && origUrl.isNotEmpty) ? origUrl : null,
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('bundled still manifest: $e');
+    }
+  }
+
+  /// Loads bundled bat plates, bundled animated/still plates, and the Fugleramme cut-out manifest & alias map once.
   Future<void> ensureManifest() => Future.wait([
         _bundledBatsLoad ??= _loadBundledBats(),
+        _bundledAnimatedLoad ??= _loadBundledAnimated(),
+        _bundledStillLoad ??= _loadBundledStill(),
         _manifestLoad ??= _loadManifest(),
       ]);
 
@@ -837,39 +1328,116 @@ class PlateLibrary {
     } catch (_) {}
   }
 
-  /// What Commons has for a species, best first. The species' own
-  /// illustrations category, then its genus', then its family's (mammals).
-  Future<List<PlateCandidate>> _commonsPlates(String sci, String common) async {
-    // kept apart when skulls, wings and eggs are offered, as the page does
-    final key = '${parts ? 'p.' : ''}$sci';
-    final had = _found[key];
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (had is Map && had['v'] is List && now - ((had['t'] as num?) ?? 0) < 30 * 86400000) {
-      return [
-        for (final v in had['v'] as List)
-          if (v is Map) PlateCandidate.fromJson(v.cast<String, dynamic>())
-      ];
-    }
-    final genus = sci.split(RegExp(r'\s+')).first;
-    var best = <PlateCandidate>[];
-    final family = _family[genus];
-    for (final (name, kin) in [
-      (sci, ''),
-      (genus, ' A plate of the same genus.'),
-      if (family != null) (family, ' A plate of the same family.'),
-    ]) {
-      for (final cat in ['$name (illustrations)', '$name illustrations']) {
-        best = await _commonsCategory(cat, sci, common, kin);
-        if (best.isNotEmpty) break;
+  /// Parses a cached `found.json` entry if it is fresh (within 30 days) and
+  /// valid for the current cache schema. Legacy v1 empty entries are treated as
+  /// stale so newly added fallbacks (same-genus Fugleramme, bird families) run.
+  @visibleForTesting
+  static ({String scope, List<PlateCandidate> candidates})? parseFreshFoundEntry(
+    Object? raw,
+    int nowMs,
+  ) {
+    if (raw is! Map) return null;
+    final t = (raw['t'] as num?)?.toInt() ?? 0;
+    if (nowMs - t >= 30 * 86400000) return null;
+    final vRaw = raw['v'];
+    if (vRaw is! List) return null;
+    final candidates = <PlateCandidate>[
+      for (final item in vRaw)
+        if (item is Map && item['url'] is String)
+          PlateCandidate.fromJson(item.cast<String, dynamic>()),
+    ];
+    final ver = (raw['ver'] as num?)?.toInt() ?? 1;
+    if (candidates.isEmpty && ver != _foundCacheVersion) return null;
+    final rawScope = raw['scope'];
+    final String scope;
+    if (rawScope is String && rawScope.isNotEmpty) {
+      scope = rawScope;
+    } else if (candidates.isEmpty) {
+      return null;
+    } else {
+      final credit = candidates.first.credit.toLowerCase();
+      if (credit.contains('same family')) {
+        scope = 'family';
+      } else if (credit.contains('same genus')) {
+        scope = 'genus';
+      } else {
+        scope = 'species';
       }
-      if (best.isNotEmpty) break;
     }
+    return (scope: scope, candidates: candidates);
+  }
+
+  ({String scope, List<PlateCandidate> candidates})? _readFreshFound(String key) =>
+      parseFreshFoundEntry(_found[key], DateTime.now().millisecondsSinceEpoch);
+
+  void _writeFound(String key, String scope, List<PlateCandidate> list) {
     _found[key] = {
-      't': now,
-      'v': [for (final c in best) c.toJson()]
+      't': DateTime.now().millisecondsSinceEpoch,
+      'ver': _foundCacheVersion,
+      'scope': scope,
+      'v': [for (final c in list) c.toJson()],
     };
     _scheduleFoundSave();
+  }
+
+  String get _foundPrefix => parts ? 'p.' : '';
+
+  /// Exact-species Commons illustration lookup (`Category:<sci> (illustrations)`
+  /// / `Category:<sci> illustrations`).
+  Future<List<PlateCandidate>> _commonsSpeciesPlates(String sci, String common) async {
+    final key = '$_foundPrefix$sci';
+    final cached = _readFreshFound(key);
+    if (cached != null) {
+      return cached.scope == 'species' ? cached.candidates : const [];
+    }
+    var best = <PlateCandidate>[];
+    for (final cat in ['$sci (illustrations)', '$sci illustrations']) {
+      best = await _commonsCategory(cat, sci, common, '');
+      if (best.isNotEmpty) break;
+    }
+    if (best.isNotEmpty) {
+      _writeFound(key, 'species', best);
+    } else {
+      _writeFound(key, 'species_miss', const []);
+    }
     return best;
+  }
+
+  /// Broad Wikimedia Commons fallback: the species' genus, then its taxonomic
+  /// family (from `_family`, [SpeciesTraits], and taxonomic family synonyms).
+  Future<List<PlateCandidate>> _commonsBroadPlates(String sci, String common) async {
+    final key = '$_foundPrefix$sci';
+    final cached = _readFreshFound(key);
+    if (cached != null) {
+      if (cached.scope == 'genus' || cached.scope == 'family') return cached.candidates;
+      if (cached.scope == 'none') return const [];
+    }
+    final genus = sci.trim().split(RegExp(r'\s+')).first;
+    var best = <PlateCandidate>[];
+    if (genus.isNotEmpty) {
+      for (final cat in ['$genus (illustrations)', '$genus illustrations']) {
+        best = await _commonsCategory(cat, sci, common, ' A plate of the same genus.');
+        if (best.isNotEmpty) {
+          _writeFound(key, 'genus', best);
+          return best;
+        }
+      }
+    }
+    final traitsFam = familyLookup?.call(sci) ?? SpeciesTraits.active?.of(sci)?.family;
+    final families = resolveFamilyNames(sci, traitsFamily: traitsFam);
+    for (final family in families) {
+      for (final cat in ['$family (illustrations)', '$family illustrations']) {
+        best = await _commonsCategory(cat, sci, common, ' A plate of the same family.');
+        if (best.isNotEmpty) {
+          _writeFound(key, 'family', best);
+          return best;
+        }
+      }
+    }
+    if (families.isNotEmpty || familyLookup != null || SpeciesTraits.active != null) {
+      _writeFound(key, 'none', const []);
+    }
+    return const [];
   }
 
   void _scheduleFoundSave() {
@@ -905,11 +1473,12 @@ class PlateLibrary {
       final title = (p['title'] as String).replaceFirst(RegExp(r'^File:'), '');
       final score = scorePlate(title, sci, common, wide: kin.isNotEmpty, parts: parts);
       if (score < 0) continue;
+      final cleanTitle = title.replaceFirst(RegExp(r'\.\w+$'), '').replaceAll('_', ' ');
       scored.add((
         score,
         PlateCandidate(ii['thumburl'] as String,
             ready: false,
-            credit: '${title.replaceFirst(RegExp(r'\.\w+$'), '')}. Wikimedia Commons.$kin',
+            credit: 'Wikimedia Commons → ${titleCaseCredit(cleanTitle)}${titleCaseCredit(kin)}',
             page: ii['descriptionurl'] as String?)
       ));
     }
@@ -999,6 +1568,44 @@ class PlateLibrary {
     return kind.isNotEmpty ? s / 100 : s; // a part is offered, never chosen first
   }
 
+  static const Map<String, List<String>> _familySynonyms = {
+    'Scotocercidae': ['Cettiidae'],
+    'Cettiidae': ['Scotocercidae'],
+    'Passerellidae': ['Emberizidae'],
+    'Psittaculidae': ['Psittacidae'],
+    'Leiothrichidae': ['Timaliidae'],
+    'Pellorneidae': ['Timaliidae'],
+    'Phylloscopidae': ['Sylviidae'],
+    'Acrocephalidae': ['Sylviidae'],
+    'Locustellidae': ['Sylviidae'],
+    'Paradoxornithidae': ['Sylviidae', 'Timaliidae'],
+  };
+
+  /// Resolves deduplicated Commons-searchable taxonomic family names for [sci],
+  /// combining `_family`, [traitsFamily], and taxonomic family synonyms.
+  @visibleForTesting
+  static List<String> resolveFamilyNames(String sci, {String? traitsFamily}) {
+    final genus = sci.trim().split(RegExp(r'\s+')).first;
+    final base = <String>[];
+    void addUnique(String? name) {
+      final t = name?.trim() ?? '';
+      if (t.isNotEmpty && !base.contains(t)) base.add(t);
+    }
+
+    addUnique(_family[genus]);
+    addUnique(traitsFamily);
+
+    final out = <String>[...base];
+    for (final fam in base) {
+      final syns = _familySynonyms[fam];
+      if (syns == null) continue;
+      for (final syn in syns) {
+        if (!out.contains(syn)) out.add(syn);
+      }
+    }
+    return out;
+  }
+
   /// Commons files much of the older work beyond birds by genus or by
   /// family; this is the way back up to them (the page's FAMILY).
   static const _family = {
@@ -1017,18 +1624,23 @@ class PlateLibrary {
   // ---- fetching, once ------------------------------------------------------
 
   /// The picture at [url], from the device if it is here already (deduplicates
-  /// concurrent fetches of the same URL).
+  /// concurrent fetches of the same URL, and refreshes bundled `asset:` files
+  /// whenever their byte length changes across app builds).
   Future<File> _fetch(String url) async {
     final file = File('${dir.path}/${_name(url)}');
-    if (await file.exists() && await file.length() > 0) return file;
+    final isAsset = url.startsWith('asset:');
+    if (!isAsset && await file.exists() && await file.length() > 0) return file;
     return _fetching[url] ??= () async {
       try {
-        if (await file.exists() && await file.length() > 0) return file;
         final Uint8List bytes;
-        if (url.startsWith('asset:')) {
+        if (isAsset) {
           final data = await rootBundle.load(url.substring(6));
+          if (await file.exists() && await file.length() == data.lengthInBytes) {
+            return file;
+          }
           bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
         } else {
+          if (await file.exists() && await file.length() > 0) return file;
           bytes = await _bytes(url);
         }
         final part = File('${file.path}.part');

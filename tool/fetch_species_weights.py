@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Fetch bird and bat body masses (in grams) from open ecological datasets
+"""DEPRECATED: Superseded by `tool/species_data/collect_raw.py` +
+`tool/species_data/build_species_data.py`, which archive raw datasets in
+`data/raw/` and compile SQLite (`assets/data/species.db.gz`), Split JSON,
+and single JSON across all acoustic models, mammals, amphibians, and insects.
+
+Fetch bird and bat body masses (in grams) from open ecological datasets
 and bundle a compact offline lookup table at `assets/data/species_weights.json`.
 
 Sources (merged best-effort, highest priority first):
