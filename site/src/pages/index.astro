@@ -16,12 +16,6 @@ const shots = {
   splash: [
     { type: 'image', src: 'shots/iphone-splash.jpg', alt: 'Birdsongs.ai welcome screen with a vintage naturalist illustration, on iPhone' },
   ],
-  // The film (Ed, Nov 2026): playing in the sideways iPad.
-  film: [
-    // v3 is HEVC; browsers that can't play it get v2 (H.264), cropped to suit
-    // (html[data-film], set in the head).
-    { type: 'video', src: 'media/coming-soon.mp4', old: 'media/coming-soon-v2.mp4', alt: 'A short film of Birdsongs.ai', landscape: true },
-  ],
   iphone: [
     { type: 'image', src: 'shots/iphone-plate.jpg', alt: 'A plate of the birds heard on one walk, on iPhone' },
   ],
@@ -52,12 +46,17 @@ const shots = {
   'sonograph-grid': [
     { type: 'image', src: 'shots/ipad-sonograph-grid.jpg', alt: 'Field Notes sonograph wall on iPad showing playable spectrograms by species', landscape: true },
   ],
+  // The film (Ed, Nov 2026): last in the gallery, playing in the sideways iPad.
+  film: [
+    // v3 is HEVC; browsers that can't play it get v2 (H.264), cropped to suit
+    // (html[data-film], set in the head).
+    { type: 'video', src: 'media/coming-soon.mp4', old: 'media/coming-soon-v2.mp4', alt: 'A short film of Birdsongs.ai', landscape: true },
+  ],
 };
-// The pill is eleven dots: the welcome screen, film, iPhone, iPad, and the rest of the gallery.
+// The pill is eleven dots: Welcome first, then the app screens, and The film last.
 // frame: which device is drawn round it.
 const devices = [
   { id: 'splash', label: 'Welcome', frame: 'iphone' },
-  { id: 'film', label: 'The film', frame: 'ipad film' },   // sized as the sideways iPad, drawn without its frame
   { id: 'iphone', label: 'iPhone' },
   { id: 'ipad', label: 'iPad' },
   { id: 'menu', label: 'Plate & menu', frame: 'ipad' },
@@ -67,6 +66,7 @@ const devices = [
   { id: 'sonograph', label: 'Sonograph', frame: 'ipad' },
   { id: 'field-notes', label: 'Field Notes', frame: 'ipad' },
   { id: 'sonograph-grid', label: 'Sonograph grid', frame: 'ipad' },
+  { id: 'film', label: 'The film', frame: 'ipad film' },   // sized as the sideways iPad, drawn without its frame
 ];
 const roman = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
 // The footer's credits, shown one at a time (src/scripts/credits.js).
@@ -409,8 +409,9 @@ const credits = [
       stageFrom = null;
       boxFilm.muted = true;
       boxFilm.loop = true;         // the walk film still loops
-      // Then the next dot, and the dots go round by themselves (Ed, Nov 2026).
+      // Then the next dot (wrapping from last to dot 1), and the dots go round by themselves.
       show((k + 1) % stops.length);
+      holdUntil = 0;
       startCycle();
     });
     document.addEventListener('click', e => {
@@ -450,11 +451,16 @@ const credits = [
     const touch = matchMedia('(pointer: coarse)');
     const upright = matchMedia('(orientation: portrait)');
     const byShape = () => touch.matches ? (upright.matches ? 'ipad' : 'iphone') : 'iphone';
-    // The film is the first dot and opens first (Ed, Nov 2026); #iphone or
-    // #ipad in the address opens on that. byShape picks between iPhone and iPad
-    // when the device turns, unless the film is showing or the pill was used.
+    // On desktop (?gate=none, no #hash), the film opens first in the lightbox
+    // and closes onto dot 1 (Welcome); mobile/tablet opens directly on Welcome.
+    // #iphone, #ipad, etc. in the address opens on that item. byShape picks
+    // between iPhone and iPad when the device turns, unless the film is
+    // showing or the pill was used.
     const hashDev = location.hash.slice(1);
-    show(firstOn(devices.some(d => d.dataset.device === hashDev) ? hashDev : 'splash'));
+    const hasHash = devices.some(d => d.dataset.device === hashDev);
+    const autoFilm = !hasHash && !touch.matches && document.documentElement.dataset.gate === 'none';
+    show(firstOn(hasHash ? hashDev : (autoFilm ? 'film' : 'splash')));
+    if (autoFilm) holdUntil = Date.now() + 10000;
     startCycle();
     upright.addEventListener('change', () => { if (!picked && touch.matches && stops[k].d.dataset.device !== 'film') show(firstOn(byShape())); });
     requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
