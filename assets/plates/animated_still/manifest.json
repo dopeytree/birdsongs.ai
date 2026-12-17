@@ -1,0 +1,3254 @@
+{
+  "version": 1,
+  "species_count": 406,
+  "species": {
+    "acanthis-flammea": {
+      "slug": "acanthis-flammea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIMealy_Redpole.jpg",
+      "source_plate": "plates/birds/acanthis-flammea.webp"
+    },
+    "accipiter-nisus": {
+      "slug": "accipiter-nisus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeISparrow_Hawk.jpg",
+      "source_plate": "plates/birds/accipiter-nisus.webp"
+    },
+    "acridotheres-cristatellus": {
+      "slug": "acridotheres-cristatellus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → George Edwards",
+      "original_source": "edwards",
+      "original_artist": "George Edwards",
+      "original_url": "https://archive.org/details/naturalhistoryof11743edwa/page/n89",
+      "source_plate": "plates/birds/acridotheres-cristatellus.webp"
+    },
+    "acrocephalus-arundinaceus": {
+      "slug": "acrocephalus-arundinaceus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIReed_Wren.jpg",
+      "source_plate": "plates/birds/acrocephalus-arundinaceus.webp"
+    },
+    "acrocephalus-dumetorum": {
+      "slug": "acrocephalus-dumetorum",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://archive.org/details/historyofbirdsof12dres/page/n745/mode/1up",
+      "source_plate": "plates/birds/acrocephalus-dumetorum.webp"
+    },
+    "acrocephalus-melanopogon": {
+      "slug": "acrocephalus-melanopogon",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIMoustached_Warbler_Aquatic_Warbler.jpg",
+      "source_plate": "plates/birds/acrocephalus-melanopogon.webp"
+    },
+    "acrocephalus-paludicola": {
+      "slug": "acrocephalus-paludicola",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00202.jpg",
+      "source_plate": "plates/birds/acrocephalus-paludicola.webp"
+    },
+    "acrocephalus-palustris": {
+      "slug": "acrocephalus-palustris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIMarsh_Warbler.jpg",
+      "source_plate": "plates/birds/acrocephalus-palustris.webp"
+    },
+    "acrocephalus-schoenobaenus": {
+      "slug": "acrocephalus-schoenobaenus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIISedge_Warbler.jpg",
+      "source_plate": "plates/birds/acrocephalus-schoenobaenus.webp"
+    },
+    "acrocephalus-scirpaceus": {
+      "slug": "acrocephalus-scirpaceus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00204.jpg",
+      "source_plate": "plates/birds/acrocephalus-scirpaceus.webp"
+    },
+    "actitis-hypoleucos": {
+      "slug": "actitis-hypoleucos",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Sandpiper.jpg",
+      "source_plate": "plates/birds/actitis-hypoleucos.webp"
+    },
+    "actitis-macularius": {
+      "slug": "actitis-macularius",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVSpotted_Sandpiper.jpg",
+      "source_plate": "plates/birds/actitis-macularius.webp"
+    },
+    "aegithalos-caudatus": {
+      "slug": "aegithalos-caudatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00249.jpg",
+      "source_plate": "plates/birds/aegithalos-caudatus.webp"
+    },
+    "aegolius-funereus": {
+      "slug": "aegolius-funereus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsIEuropeITengmalms_Owl.jpg",
+      "source_plate": "plates/birds/aegolius-funereus.webp"
+    },
+    "aix-galericulata": {
+      "slug": "aix-galericulata",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Charles Henry Dessalines D'Orbigny",
+      "original_source": "dorbigny",
+      "original_artist": "Charles Henry Dessalines D'Orbigny",
+      "original_url": "https://commons.wikimedia.org/wiki/File%3AAix_galericulata%28Mandarin_duck%29%2C_Pelecanus_%28Pelican%29.jpg",
+      "source_plate": "plates/birds/aix-galericulata.webp"
+    },
+    "aix-sponsa": {
+      "slug": "aix-sponsa",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Mark Catesby",
+      "original_source": "catesby",
+      "original_artist": "Mark Catesby",
+      "original_url": "https://archive.org/details/mobot31753000502945/page/n204",
+      "source_plate": "plates/birds/aix-sponsa.webp"
+    },
+    "alauda-arvensis": {
+      "slug": "alauda-arvensis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00248.jpg",
+      "source_plate": "plates/birds/alauda-arvensis.webp"
+    },
+    "alca-torda": {
+      "slug": "alca-torda",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00042.jpg",
+      "source_plate": "plates/birds/alca-torda.webp"
+    },
+    "alcedo-atthis": {
+      "slug": "alcedo-atthis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIKingfisher.jpg",
+      "source_plate": "plates/birds/alcedo-atthis.webp"
+    },
+    "alectoris-rufa": {
+      "slug": "alectoris-rufa",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVRed-legged_Partridge.jpg",
+      "source_plate": "plates/birds/alectoris-rufa.webp"
+    },
+    "alle-alle": {
+      "slug": "alle-alle",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00040.jpg",
+      "source_plate": "plates/birds/alle-alle.webp"
+    },
+    "alopochen-aegyptiaca": {
+      "slug": "alopochen-aegyptiaca",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVEgyptian_Goose.jpg",
+      "source_plate": "plates/birds/alopochen-aegyptiaca.webp"
+    },
+    "anarhynchus-alexandrinus": {
+      "slug": "anarhynchus-alexandrinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVKentish_Plover.jpg",
+      "source_plate": "plates/birds/anarhynchus-alexandrinus.webp"
+    },
+    "anas-acuta": {
+      "slug": "anas-acuta",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVPintail_Duck.jpg",
+      "source_plate": "plates/birds/anas-acuta.webp"
+    },
+    "anas-crecca": {
+      "slug": "anas-crecca",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVCommon_Teal.jpg",
+      "source_plate": "plates/birds/anas-crecca.webp"
+    },
+    "anas-platyrhynchos": {
+      "slug": "anas-platyrhynchos",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVCommon_Wild_Duck.jpg",
+      "source_plate": "plates/birds/anas-platyrhynchos.webp"
+    },
+    "anas-rubripes": {
+      "slug": "anas-rubripes",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://archive.org/details/birdsofamericafr06audu/page/n322/mode/1up",
+      "source_plate": "plates/birds/anas-rubripes.webp"
+    },
+    "anser-albifrons": {
+      "slug": "anser-albifrons",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVWhite-fronted_Goose.jpg",
+      "source_plate": "plates/birds/anser-albifrons.webp"
+    },
+    "anser-anser": {
+      "slug": "anser-anser",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://digital.lib.ku.edu/ku-gould/9983",
+      "source_plate": "plates/birds/anser-anser.webp"
+    },
+    "anser-brachyrhynchus": {
+      "slug": "anser-brachyrhynchus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Svenska_F%C3%A5glar_(Anser_brachyrhynchus).jpg",
+      "source_plate": "plates/birds/anser-brachyrhynchus.webp"
+    },
+    "anser-caerulescens": {
+      "slug": "anser-caerulescens",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(1837)_(14563947840).jpg",
+      "source_plate": "plates/birds/anser-caerulescens.webp"
+    },
+    "anser-erythropus": {
+      "slug": "anser-erythropus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Svenska_F%C3%A5glar_(Anser_erythropus).jpg",
+      "source_plate": "plates/birds/anser-erythropus.webp"
+    },
+    "anser-fabalis": {
+      "slug": "anser-fabalis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBean_Goose.jpg",
+      "source_plate": "plates/birds/anser-fabalis.webp"
+    },
+    "anser-serrirostris": {
+      "slug": "anser-serrirostris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Johann Friedrich Naumann",
+      "original_source": "naumann",
+      "original_artist": "Johann Friedrich Naumann",
+      "original_url": "https://www.biodiversitylibrary.org/page/33755591",
+      "source_plate": "plates/birds/anser-serrirostris.webp"
+    },
+    "anthus-campestris": {
+      "slug": "anthus-campestris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIITawny_Pipit.jpg",
+      "source_plate": "plates/birds/anthus-campestris.webp"
+    },
+    "anthus-cervinus": {
+      "slug": "anthus-cervinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIRed-throated_Pipit.jpg",
+      "source_plate": "plates/birds/anthus-cervinus.webp"
+    },
+    "anthus-hodgsoni": {
+      "slug": "anthus-hodgsoni",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:BirdsAsiaJohnGoIVGoul_0268.jpg",
+      "source_plate": "plates/birds/anthus-hodgsoni.webp"
+    },
+    "anthus-petrosus": {
+      "slug": "anthus-petrosus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIRock_Pipit.jpg",
+      "source_plate": "plates/birds/anthus-petrosus.webp"
+    },
+    "anthus-pratensis": {
+      "slug": "anthus-pratensis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIMeadow_Pipit.jpg",
+      "source_plate": "plates/birds/anthus-pratensis.webp"
+    },
+    "anthus-richardi": {
+      "slug": "anthus-richardi",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIRichards_Pipit.jpg",
+      "source_plate": "plates/birds/anthus-richardi.webp"
+    },
+    "anthus-rubescens": {
+      "slug": "anthus-rubescens",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://www.audubon.org/art/birds-of-america/brown-lark",
+      "source_plate": "plates/birds/anthus-rubescens.webp"
+    },
+    "anthus-spinoletta": {
+      "slug": "anthus-spinoletta",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00246.jpg",
+      "source_plate": "plates/birds/anthus-spinoletta.webp"
+    },
+    "anthus-trivialis": {
+      "slug": "anthus-trivialis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIITree_Pipit.jpg",
+      "source_plate": "plates/birds/anthus-trivialis.webp"
+    },
+    "apus-apus": {
+      "slug": "apus-apus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00010.jpg",
+      "source_plate": "plates/birds/apus-apus.webp"
+    },
+    "apus-pallidus": {
+      "slug": "apus-pallidus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://www.biodiversitylibrary.org/page/37199008",
+      "source_plate": "plates/birds/apus-pallidus.webp"
+    },
+    "aquila-chrysaetos": {
+      "slug": "aquila-chrysaetos",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIGolden_Eagle.jpg",
+      "source_plate": "plates/birds/aquila-chrysaetos.webp"
+    },
+    "ardea-alba": {
+      "slug": "ardea-alba",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVGreat_Egret.jpg",
+      "source_plate": "plates/birds/ardea-alba.webp"
+    },
+    "ardea-cinerea": {
+      "slug": "ardea-cinerea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Heron.jpg",
+      "source_plate": "plates/birds/ardea-cinerea.webp"
+    },
+    "ardea-ibis": {
+      "slug": "ardea-ibis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://archive.org/details/birdsEuropeIVGoul/page/n153/mode/1up",
+      "source_plate": "plates/birds/ardea-ibis.webp"
+    },
+    "ardea-purpurea": {
+      "slug": "ardea-purpurea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVPurple_Heron.jpg",
+      "source_plate": "plates/birds/ardea-purpurea.webp"
+    },
+    "ardenna-grisea": {
+      "slug": "ardenna-grisea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVCinereous_Shearwater.jpg",
+      "source_plate": "plates/birds/ardenna-grisea.webp"
+    },
+    "ardeola-ralloides": {
+      "slug": "ardeola-ralloides",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVSquacco_Heron.jpg",
+      "source_plate": "plates/birds/ardeola-ralloides.webp"
+    },
+    "arenaria-interpres": {
+      "slug": "arenaria-interpres",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVTurnstone.jpg",
+      "source_plate": "plates/birds/arenaria-interpres.webp"
+    },
+    "asio-flammeus": {
+      "slug": "asio-flammeus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIShort-Eared_Owl.jpg",
+      "source_plate": "plates/birds/asio-flammeus.webp"
+    },
+    "asio-otus": {
+      "slug": "asio-otus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Asio_otus_by_John_Gould.jpg",
+      "source_plate": "plates/birds/asio-otus.webp"
+    },
+    "astur-gentilis": {
+      "slug": "astur-gentilis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIGoshawk.jpg",
+      "source_plate": "plates/birds/astur-gentilis.webp"
+    },
+    "athene-noctua": {
+      "slug": "athene-noctua",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeILittle_Owl.jpg",
+      "source_plate": "plates/birds/athene-noctua.webp"
+    },
+    "aythya-affinis": {
+      "slug": "aythya-affinis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://archive.org/details/birdsofamericafr06audu/page/n416/mode/1up",
+      "source_plate": "plates/birds/aythya-affinis.webp"
+    },
+    "aythya-collaris": {
+      "slug": "aythya-collaris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → James Ellsworth De Kay",
+      "original_source": "dekay",
+      "original_artist": "James Ellsworth De Kay",
+      "original_url": "https://commons.wikimedia.org/wiki/File:255._The_Bastard_Broadbill_(Fuligula_rufitorques)._256._The_Canvass-back_(Fuligula_varisneria)_(NYPL_b14505696-113657).tiff",
+      "source_plate": "plates/birds/aythya-collaris.webp"
+    },
+    "aythya-ferina": {
+      "slug": "aythya-ferina",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVRed-headed_Pochard.jpg",
+      "source_plate": "plates/birds/aythya-ferina.webp"
+    },
+    "aythya-fuligula": {
+      "slug": "aythya-fuligula",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVTufted_Duck.jpg",
+      "source_plate": "plates/birds/aythya-fuligula.webp"
+    },
+    "aythya-marila": {
+      "slug": "aythya-marila",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVScaup_Pochard.jpg",
+      "source_plate": "plates/birds/aythya-marila.webp"
+    },
+    "aythya-nyroca": {
+      "slug": "aythya-nyroca",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVWhite-eyed_Duck.jpg",
+      "source_plate": "plates/birds/aythya-nyroca.webp"
+    },
+    "bombycilla-garrulus": {
+      "slug": "bombycilla-garrulus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(1837)_(14565285848).jpg",
+      "source_plate": "plates/birds/bombycilla-garrulus.webp"
+    },
+    "botaurus-minutus": {
+      "slug": "botaurus-minutus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVLittle_Bittern.jpg",
+      "source_plate": "plates/birds/botaurus-minutus.webp"
+    },
+    "botaurus-stellaris": {
+      "slug": "botaurus-stellaris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Bittern.jpg",
+      "source_plate": "plates/birds/botaurus-stellaris.webp"
+    },
+    "branta-bernicla": {
+      "slug": "branta-bernicla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBrent_Goose.jpg",
+      "source_plate": "plates/birds/branta-bernicla.webp"
+    },
+    "branta-canadensis": {
+      "slug": "branta-canadensis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Beverley R. Morris",
+      "original_source": "morris",
+      "original_artist": "Beverley R. Morris",
+      "original_url": "https://commons.wikimedia.org/wiki/File:British_game_birds_and_wildfowl_(Plate_32)_(8093637854).jpg",
+      "source_plate": "plates/birds/branta-canadensis.webp"
+    },
+    "branta-hutchinsii": {
+      "slug": "branta-hutchinsii",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://commons.wikimedia.org/wiki/File:277_Hutchins's_Barnacle_Goose.jpg",
+      "source_plate": "plates/birds/branta-hutchinsii.webp"
+    },
+    "branta-leucopsis": {
+      "slug": "branta-leucopsis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBernicle_Goose.jpg",
+      "source_plate": "plates/birds/branta-leucopsis.webp"
+    },
+    "branta-ruficollis": {
+      "slug": "branta-ruficollis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Svenska_F%C3%A5glar_(Branta_ruficollis).jpg",
+      "source_plate": "plates/birds/branta-ruficollis.webp"
+    },
+    "bubo-bubo": {
+      "slug": "bubo-bubo",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsIEuropeIEagle_Owl.jpg",
+      "source_plate": "plates/birds/bubo-bubo.webp"
+    },
+    "bubo-scandiacus": {
+      "slug": "bubo-scandiacus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeISnowy_Owl.jpg",
+      "source_plate": "plates/birds/bubo-scandiacus.webp"
+    },
+    "bucephala-albeola": {
+      "slug": "bucephala-albeola",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Beverley R. Morris",
+      "original_source": "morris",
+      "original_artist": "Beverley R. Morris",
+      "original_url": "https://archive.org/details/britishgamebirds00morr/page/n383/mode/1up",
+      "source_plate": "plates/birds/bucephala-albeola.webp"
+    },
+    "bucephala-clangula": {
+      "slug": "bucephala-clangula",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVGoldeneye.jpg",
+      "source_plate": "plates/birds/bucephala-clangula.webp"
+    },
+    "bucephala-islandica": {
+      "slug": "bucephala-islandica",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBarrows_Duck.jpg",
+      "source_plate": "plates/birds/bucephala-islandica.webp"
+    },
+    "burhinus-oedicnemus": {
+      "slug": "burhinus-oedicnemus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVThick-kneed_Bustard.jpg",
+      "source_plate": "plates/birds/burhinus-oedicnemus.webp"
+    },
+    "buteo-buteo": {
+      "slug": "buteo-buteo",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeICommon_Buzzard.jpg",
+      "source_plate": "plates/birds/buteo-buteo.webp"
+    },
+    "buteo-lagopus": {
+      "slug": "buteo-lagopus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIRough-legged_Buzzard.jpg",
+      "source_plate": "plates/birds/buteo-lagopus.webp"
+    },
+    "calandrella-brachydactyla": {
+      "slug": "calandrella-brachydactyla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIShort-toed_Lark.jpg",
+      "source_plate": "plates/birds/calandrella-brachydactyla.webp"
+    },
+    "calcarius-lapponicus": {
+      "slug": "calcarius-lapponicus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIILark-heeled_Bunting.jpg",
+      "source_plate": "plates/birds/calcarius-lapponicus.webp"
+    },
+    "calidris-alba": {
+      "slug": "calidris-alba",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVSanderling.jpg",
+      "source_plate": "plates/birds/calidris-alba.webp"
+    },
+    "calidris-alpina": {
+      "slug": "calidris-alpina",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVSchinzs_Sandpiper.jpg",
+      "source_plate": "plates/birds/calidris-alpina.webp"
+    },
+    "calidris-bairdii": {
+      "slug": "calidris-bairdii",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Louis Agassiz Fuertes",
+      "original_source": "fuertes",
+      "original_artist": "Louis Agassiz Fuertes",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Plate_27-_Red-backed_Sandpiper,_Baird%27s_Sandpiper,_White-rumped_Sandpiper_-_DPLA_-_82bee845ac73cec524bc531aa23fcb32.jpg",
+      "source_plate": "plates/birds/calidris-bairdii.webp"
+    },
+    "calidris-canutus": {
+      "slug": "calidris-canutus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVKnot.jpg",
+      "source_plate": "plates/birds/calidris-canutus.webp"
+    },
+    "calidris-falcinellus": {
+      "slug": "calidris-falcinellus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVBroad-billed_Tringa.jpg",
+      "source_plate": "plates/birds/calidris-falcinellus.webp"
+    },
+    "calidris-ferruginea": {
+      "slug": "calidris-ferruginea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVPygmy_Curlew.jpg",
+      "source_plate": "plates/birds/calidris-ferruginea.webp"
+    },
+    "calidris-maritima": {
+      "slug": "calidris-maritima",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVPurple_Sandpiper.jpg",
+      "source_plate": "plates/birds/calidris-maritima.webp"
+    },
+    "calidris-melanotos": {
+      "slug": "calidris-melanotos",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVPectoral_Sandpiper.jpg",
+      "source_plate": "plates/birds/calidris-melanotos.webp"
+    },
+    "calidris-minuta": {
+      "slug": "calidris-minuta",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVLittle_Sandpiper.jpg",
+      "source_plate": "plates/birds/calidris-minuta.webp"
+    },
+    "calidris-pugnax": {
+      "slug": "calidris-pugnax",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVRuff.jpg",
+      "source_plate": "plates/birds/calidris-pugnax.webp"
+    },
+    "calidris-pusilla": {
+      "slug": "calidris-pusilla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVSemipalmated_Sandpiper.jpg",
+      "source_plate": "plates/birds/calidris-pusilla.webp"
+    },
+    "calidris-subruficollis": {
+      "slug": "calidris-subruficollis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVBuff-breasted_Sandpiper.jpg",
+      "source_plate": "plates/birds/calidris-subruficollis.webp"
+    },
+    "calidris-temminckii": {
+      "slug": "calidris-temminckii",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVTemmincks_Tringa.jpg",
+      "source_plate": "plates/birds/calidris-temminckii.webp"
+    },
+    "calliope-calliope": {
+      "slug": "calliope-calliope",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIGorget_Warbler.jpg",
+      "source_plate": "plates/birds/calliope-calliope.webp"
+    },
+    "calonectris-diomedea": {
+      "slug": "calonectris-diomedea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://archive.org/details/historyofbirdsof18dres/page/n672/mode/1up",
+      "source_plate": "plates/birds/calonectris-diomedea.webp"
+    },
+    "caprimulgus-europaeus": {
+      "slug": "caprimulgus-europaeus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIEuropean_Goatsucker.jpg",
+      "source_plate": "plates/birds/caprimulgus-europaeus.webp"
+    },
+    "cardinalis-cardinalis": {
+      "slug": "cardinalis-cardinalis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://media.audubon.org/boa_illustration/plate-159-cardinal-grosbeak.jpg",
+      "source_plate": "plates/birds/cardinalis-cardinalis.webp"
+    },
+    "carduelis-carduelis": {
+      "slug": "carduelis-carduelis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIGoldfinch.jpg",
+      "source_plate": "plates/birds/carduelis-carduelis.webp"
+    },
+    "carpodacus-erythrinus": {
+      "slug": "carpodacus-erythrinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00019.jpg",
+      "source_plate": "plates/birds/carpodacus-erythrinus.webp"
+    },
+    "catharus-ustulatus": {
+      "slug": "catharus-ustulatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://commons.wikimedia.org/wiki/File:A_history_of_the_birds_of_Europe_(Pl._634)_(7135304473).jpg",
+      "source_plate": "plates/birds/catharus-ustulatus.webp"
+    },
+    "cepphus-grylle": {
+      "slug": "cepphus-grylle",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBlack_Guillemot.jpg",
+      "source_plate": "plates/birds/cepphus-grylle.webp"
+    },
+    "certhia-brachydactyla": {
+      "slug": "certhia-brachydactyla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Johann Friedrich Naumann",
+      "original_source": "naumann",
+      "original_artist": "Johann Friedrich Naumann",
+      "original_url": "https://archive.org/details/Naumann2Naum/page/n384/mode/1up",
+      "source_plate": "plates/birds/certhia-brachydactyla.webp"
+    },
+    "certhia-familiaris": {
+      "slug": "certhia-familiaris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIICommon_Creeper.jpg",
+      "source_plate": "plates/birds/certhia-familiaris.webp"
+    },
+    "cettia-cetti": {
+      "slug": "cettia-cetti",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIISilky_Warbler.jpg",
+      "source_plate": "plates/birds/cettia-cetti.webp"
+    },
+    "charadrius-hiaticula": {
+      "slug": "charadrius-hiaticula",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVRingDottrell.jpg",
+      "source_plate": "plates/birds/charadrius-hiaticula.webp"
+    },
+    "chenonetta-jubata": {
+      "slug": "chenonetta-jubata",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://archive.org/details/birdsAustraliav7Goul/page/n19/mode/1up",
+      "source_plate": "plates/birds/chenonetta-jubata.webp"
+    },
+    "chlidonias-hybrida": {
+      "slug": "chlidonias-hybrida",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVMoustache_Tern.jpg",
+      "source_plate": "plates/birds/chlidonias-hybrida.webp"
+    },
+    "chlidonias-leucopterus": {
+      "slug": "chlidonias-leucopterus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVWhite-winged_Tern.jpg",
+      "source_plate": "plates/birds/chlidonias-leucopterus.webp"
+    },
+    "chlidonias-niger": {
+      "slug": "chlidonias-niger",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBlack_Tern.jpg",
+      "source_plate": "plates/birds/chlidonias-niger.webp"
+    },
+    "chloris-chloris": {
+      "slug": "chloris-chloris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00226.jpg",
+      "source_plate": "plates/birds/chloris-chloris.webp"
+    },
+    "chroicocephalus-genei": {
+      "slug": "chroicocephalus-genei",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Charles Lucien Bonaparte",
+      "original_source": "bonaparte",
+      "original_artist": "Charles Lucien Bonaparte",
+      "original_url": "https://archive.org/details/Iconografiadellt1c1Bona/page/n367",
+      "source_plate": "plates/birds/chroicocephalus-genei.webp"
+    },
+    "chroicocephalus-philadelphia": {
+      "slug": "chroicocephalus-philadelphia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → William Swainson",
+      "original_source": "swainson",
+      "original_artist": "William Swainson",
+      "original_url": "https://archive.org/details/faunaborealiamer02rich_0/page/n595/mode/1up",
+      "source_plate": "plates/birds/chroicocephalus-philadelphia.webp"
+    },
+    "chroicocephalus-ridibundus": {
+      "slug": "chroicocephalus-ridibundus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVLaughing_Gull.jpg",
+      "source_plate": "plates/birds/chroicocephalus-ridibundus.webp"
+    },
+    "ciconia-ciconia": {
+      "slug": "ciconia-ciconia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVWhite_Stork.jpg",
+      "source_plate": "plates/birds/ciconia-ciconia.webp"
+    },
+    "ciconia-nigra": {
+      "slug": "ciconia-nigra",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVBlack_Stork.jpg",
+      "source_plate": "plates/birds/ciconia-nigra.webp"
+    },
+    "cinclus-cinclus": {
+      "slug": "cinclus-cinclus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIDipper.jpg",
+      "source_plate": "plates/birds/cinclus-cinclus.webp"
+    },
+    "circaetus-gallicus": {
+      "slug": "circaetus-gallicus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIShort-toed_Eagle.jpg",
+      "source_plate": "plates/birds/circaetus-gallicus.webp"
+    },
+    "circus-aeruginosus": {
+      "slug": "circus-aeruginosus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIMarsh_Harrier.jpg",
+      "source_plate": "plates/birds/circus-aeruginosus.webp"
+    },
+    "circus-cyaneus": {
+      "slug": "circus-cyaneus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIHen_Harrier.jpg",
+      "source_plate": "plates/birds/circus-cyaneus.webp"
+    },
+    "circus-macrourus": {
+      "slug": "circus-macrourus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIPallid_Harrier.jpg",
+      "source_plate": "plates/birds/circus-macrourus.webp"
+    },
+    "circus-pygargus": {
+      "slug": "circus-pygargus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIAsh-coloured_Harrier.jpg",
+      "source_plate": "plates/birds/circus-pygargus.webp"
+    },
+    "cisticola-juncidis": {
+      "slug": "cisticola-juncidis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIFan-tail_Warbler.jpg",
+      "source_plate": "plates/birds/cisticola-juncidis.webp"
+    },
+    "clanga-clanga": {
+      "slug": "clanga-clanga",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeISpotted_Eagle.jpg",
+      "source_plate": "plates/birds/clanga-clanga.webp"
+    },
+    "clangula-hyemalis": {
+      "slug": "clangula-hyemalis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVLong-tailed_Duck.jpg",
+      "source_plate": "plates/birds/clangula-hyemalis.webp"
+    },
+    "coccothraustes-coccothraustes": {
+      "slug": "coccothraustes-coccothraustes",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00004.jpg",
+      "source_plate": "plates/birds/coccothraustes-coccothraustes.webp"
+    },
+    "coloeus-monedula": {
+      "slug": "coloeus-monedula",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00244.jpg",
+      "source_plate": "plates/birds/coloeus-monedula-2.webp"
+    },
+    "columba-livia": {
+      "slug": "columba-livia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVRock_Dove.jpg",
+      "source_plate": "plates/birds/columba-livia.webp"
+    },
+    "columba-oenas": {
+      "slug": "columba-oenas",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVStock_Dove.jpg",
+      "source_plate": "plates/birds/columba-oenas.webp"
+    },
+    "columba-palumbus": {
+      "slug": "columba-palumbus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVWood_Pigeon.jpg",
+      "source_plate": "plates/birds/columba-palumbus.webp"
+    },
+    "coracias-garrulus": {
+      "slug": "coracias-garrulus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIRoller.jpg",
+      "source_plate": "plates/birds/coracias-garrulus.webp"
+    },
+    "corvus-corax": {
+      "slug": "corvus-corax",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://digital.lib.ku.edu/ku-gould/10527",
+      "source_plate": "plates/birds/corvus-corax.webp"
+    },
+    "corvus-cornix": {
+      "slug": "corvus-cornix",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://www.rawpixel.com/image/8863558/hooded-crow-1828-1838-wilhelm-von-wright",
+      "source_plate": "plates/birds/corvus-cornix.webp"
+    },
+    "corvus-corone": {
+      "slug": "corvus-corone",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIICarrion_Crow.jpg",
+      "source_plate": "plates/birds/corvus-corone.webp"
+    },
+    "corvus-frugilegus": {
+      "slug": "corvus-frugilegus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIRook.jpg",
+      "source_plate": "plates/birds/corvus-frugilegus.webp"
+    },
+    "coturnix-coturnix": {
+      "slug": "coturnix-coturnix",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVQuail.jpg",
+      "source_plate": "plates/birds/coturnix-coturnix.webp"
+    },
+    "crex-crex": {
+      "slug": "crex-crex",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVLand_Rail.jpg",
+      "source_plate": "plates/birds/crex-crex.webp"
+    },
+    "cuculus-canorus": {
+      "slug": "cuculus-canorus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00193.jpg",
+      "source_plate": "plates/birds/cuculus-canorus.webp"
+    },
+    "curruca-communis": {
+      "slug": "curruca-communis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIWhitethroat_Lesser_Whitethroat.jpg",
+      "source_plate": "plates/birds/curruca-communis.webp"
+    },
+    "curruca-curruca": {
+      "slug": "curruca-curruca",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00206.jpg",
+      "source_plate": "plates/birds/curruca-curruca.webp"
+    },
+    "curruca-hortensis": {
+      "slug": "curruca-hortensis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIOrpheus_Warbler.jpg",
+      "source_plate": "plates/birds/curruca-hortensis.webp"
+    },
+    "curruca-iberiae": {
+      "slug": "curruca-iberiae",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIISubalpine_Warbler.jpg",
+      "source_plate": "plates/birds/curruca-iberiae.webp"
+    },
+    "curruca-melanocephala": {
+      "slug": "curruca-melanocephala",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIISardinian_Warbler.jpg",
+      "source_plate": "plates/birds/curruca-melanocephala.webp"
+    },
+    "curruca-nisoria": {
+      "slug": "curruca-nisoria",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIBarred_Warbler.jpg",
+      "source_plate": "plates/birds/curruca-nisoria.webp"
+    },
+    "curruca-undata": {
+      "slug": "curruca-undata",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIDartford_Warbler.jpg",
+      "source_plate": "plates/birds/curruca-undata.webp"
+    },
+    "cyanistes-caeruleus": {
+      "slug": "cyanistes-caeruleus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIBlue_Tit.jpg",
+      "source_plate": "plates/birds/cyanistes-caeruleus.webp"
+    },
+    "cygnus-atratus": {
+      "slug": "cygnus-atratus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://archive.org/details/birdsAustraliav7Goul/page/n31/mode/1up",
+      "source_plate": "plates/birds/cygnus-atratus.webp"
+    },
+    "cygnus-columbianus": {
+      "slug": "cygnus-columbianus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBewicks_Swan.jpg",
+      "source_plate": "plates/birds/cygnus-columbianus.webp"
+    },
+    "cygnus-cygnus": {
+      "slug": "cygnus-cygnus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVWhistling_Swan.jpg",
+      "source_plate": "plates/birds/cygnus-cygnus.webp"
+    },
+    "cygnus-olor": {
+      "slug": "cygnus-olor",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVDomestic_Swan.jpg",
+      "source_plate": "plates/birds/cygnus-olor.webp"
+    },
+    "delichon-urbicum": {
+      "slug": "delichon-urbicum",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIMartin.jpg",
+      "source_plate": "plates/birds/delichon-urbicum.webp"
+    },
+    "dendrocopos-leucotos": {
+      "slug": "dendrocopos-leucotos",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIWhite-rumped_Woodpecker.jpg",
+      "source_plate": "plates/birds/dendrocopos-leucotos.webp"
+    },
+    "dendrocopos-major": {
+      "slug": "dendrocopos-major",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIGreat_Spotted_Woodpecker.jpg",
+      "source_plate": "plates/birds/dendrocopos-major.webp"
+    },
+    "dendrocoptes-medius": {
+      "slug": "dendrocoptes-medius",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00188.jpg",
+      "source_plate": "plates/birds/dendrocoptes-medius.webp"
+    },
+    "dryobates-minor": {
+      "slug": "dryobates-minor",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIILesser_Spotted_Woodpecker.jpg",
+      "source_plate": "plates/birds/dryobates-minor.webp"
+    },
+    "dryocopus-martius": {
+      "slug": "dryocopus-martius",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIGreat_Black_Woodpecker.jpg",
+      "source_plate": "plates/birds/dryocopus-martius.webp"
+    },
+    "egretta-garzetta": {
+      "slug": "egretta-garzetta",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVLittle_Egret.jpg",
+      "source_plate": "plates/birds/egretta-garzetta.webp"
+    },
+    "elanus-caeruleus": {
+      "slug": "elanus-caeruleus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIBlack-winged_Kite.jpg",
+      "source_plate": "plates/birds/elanus-caeruleus.webp"
+    },
+    "emberiza-calandra": {
+      "slug": "emberiza-calandra",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIICommon_Bunting.jpg",
+      "source_plate": "plates/birds/emberiza-calandra.webp"
+    },
+    "emberiza-cirlus": {
+      "slug": "emberiza-cirlus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(1837)_(14565299658).jpg",
+      "source_plate": "plates/birds/emberiza-cirlus.webp"
+    },
+    "emberiza-citrinella": {
+      "slug": "emberiza-citrinella",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIYellow_Bunting.jpg",
+      "source_plate": "plates/birds/emberiza-citrinella.webp"
+    },
+    "emberiza-hortulana": {
+      "slug": "emberiza-hortulana",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Emberiza_hortulana_2.jpg",
+      "source_plate": "plates/birds/emberiza-hortulana.webp"
+    },
+    "emberiza-leucocephalos": {
+      "slug": "emberiza-leucocephalos",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIPine_Bunting.jpg",
+      "source_plate": "plates/birds/emberiza-leucocephalos.webp"
+    },
+    "eremophila-alpestris": {
+      "slug": "eremophila-alpestris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00139.jpg",
+      "source_plate": "plates/birds/eremophila-alpestris.webp"
+    },
+    "erithacus-rubecula": {
+      "slug": "erithacus-rubecula",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://commons.wikimedia.org/wiki/File:A_history_of_the_birds_of_Europe_(Pl._644)_(6989225270).jpg",
+      "source_plate": "plates/birds/erithacus-rubecula.webp"
+    },
+    "eudromias-morinellus": {
+      "slug": "eudromias-morinellus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVDottrell.jpg",
+      "source_plate": "plates/birds/eudromias-morinellus.webp"
+    },
+    "falco-columbarius": {
+      "slug": "falco-columbarius",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIMerlin.jpg",
+      "source_plate": "plates/birds/falco-columbarius.webp"
+    },
+    "falco-peregrinus": {
+      "slug": "falco-peregrinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIPeregrine_Falcon.jpg",
+      "source_plate": "plates/birds/falco-peregrinus.webp"
+    },
+    "falco-rusticolus": {
+      "slug": "falco-rusticolus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIJer_Falcon.jpg",
+      "source_plate": "plates/birds/falco-rusticolus.webp"
+    },
+    "falco-subbuteo": {
+      "slug": "falco-subbuteo",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIHobby.jpg",
+      "source_plate": "plates/birds/falco-subbuteo.webp"
+    },
+    "falco-tinnunculus": {
+      "slug": "falco-tinnunculus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIKestrel.jpg",
+      "source_plate": "plates/birds/falco-tinnunculus.webp"
+    },
+    "falco-vespertinus": {
+      "slug": "falco-vespertinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIRed-footed_Falcon.jpg",
+      "source_plate": "plates/birds/falco-vespertinus.webp"
+    },
+    "ficedula-albicollis": {
+      "slug": "ficedula-albicollis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIWhite-collared_Flycatcher.jpg",
+      "source_plate": "plates/birds/ficedula-albicollis.webp"
+    },
+    "ficedula-hypoleuca": {
+      "slug": "ficedula-hypoleuca",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00214.jpg",
+      "source_plate": "plates/birds/ficedula-hypoleuca.webp"
+    },
+    "ficedula-parva": {
+      "slug": "ficedula-parva",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIRed-breasted_Flycatcher.jpg",
+      "source_plate": "plates/birds/ficedula-parva.webp"
+    },
+    "fratercula-arctica": {
+      "slug": "fratercula-arctica",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(1837)_(14750694965).jpg",
+      "source_plate": "plates/birds/fratercula-arctica.webp"
+    },
+    "fringilla-coelebs": {
+      "slug": "fringilla-coelebs",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIChaffinch.jpg",
+      "source_plate": "plates/birds/fringilla-coelebs.webp"
+    },
+    "fringilla-montifringilla": {
+      "slug": "fringilla-montifringilla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIBramble_Finch.jpg",
+      "source_plate": "plates/birds/fringilla-montifringilla.webp"
+    },
+    "fulica-atra": {
+      "slug": "fulica-atra",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCoot.jpg",
+      "source_plate": "plates/birds/fulica-atra.webp"
+    },
+    "fulmarus-glacialis": {
+      "slug": "fulmarus-glacialis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVFulmar_Petrel.jpg",
+      "source_plate": "plates/birds/fulmarus-glacialis.webp"
+    },
+    "galerida-cristata": {
+      "slug": "galerida-cristata",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → J. G. Keulemans",
+      "original_source": "keulemans",
+      "original_artist": "J. G. Keulemans",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Keulemans_Onze_vogels_2_35.jpg",
+      "source_plate": "plates/birds/galerida-cristata.webp"
+    },
+    "gallinago-gallinago": {
+      "slug": "gallinago-gallinago",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVSabines_Snipe_Common_Snipe.jpg",
+      "source_plate": "plates/birds/gallinago-gallinago.webp"
+    },
+    "gallinago-media": {
+      "slug": "gallinago-media",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVGreat_Snipe.jpg",
+      "source_plate": "plates/birds/gallinago-media.webp"
+    },
+    "gallinula-chloropus": {
+      "slug": "gallinula-chloropus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Gallinule.jpg",
+      "source_plate": "plates/birds/gallinula-chloropus.webp"
+    },
+    "garrulus-glandarius": {
+      "slug": "garrulus-glandarius",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(1837)_(14751675612).jpg",
+      "source_plate": "plates/birds/garrulus-glandarius.webp"
+    },
+    "gavia-adamsii": {
+      "slug": "gavia-adamsii",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Joseph Smit",
+      "original_source": "smit",
+      "original_artist": "Joseph Smit",
+      "original_url": "https://archive.org/details/ibis661894188994brit/page/n704",
+      "source_plate": "plates/birds/gavia-adamsii.webp"
+    },
+    "gavia-arctica": {
+      "slug": "gavia-arctica",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBlack-throated_Diver.jpg",
+      "source_plate": "plates/birds/gavia-arctica.webp"
+    },
+    "gavia-immer": {
+      "slug": "gavia-immer",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVNorthern_Diver.jpg",
+      "source_plate": "plates/birds/gavia-immer.webp"
+    },
+    "gavia-stellata": {
+      "slug": "gavia-stellata",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVRed-throated_Diver.jpg",
+      "source_plate": "plates/birds/gavia-stellata.webp"
+    },
+    "gelochelidon-nilotica": {
+      "slug": "gelochelidon-nilotica",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeV_Gull-billed_Tern.jpg",
+      "source_plate": "plates/birds/gelochelidon-nilotica.webp"
+    },
+    "geokichla-sibirica": {
+      "slug": "geokichla-sibirica",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIISiberianThrush.jpg",
+      "source_plate": "plates/birds/geokichla-sibirica.webp"
+    },
+    "glareola-pratincola": {
+      "slug": "glareola-pratincola",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCollared_Pratincole.jpg",
+      "source_plate": "plates/birds/glareola-pratincola.webp"
+    },
+    "glaucidium-passerinum": {
+      "slug": "glaucidium-passerinum",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsIEuropeISparrow_Owl.jpg",
+      "source_plate": "plates/birds/glaucidium-passerinum.webp"
+    },
+    "granativora-melanocephala": {
+      "slug": "granativora-melanocephala",
+      "credit": "Dr. Rose Pipistrelle",
+      "original_source": null,
+      "original_artist": null,
+      "original_url": null,
+      "source_plate": "plates/birds/granativora-melanocephala.webp"
+    },
+    "grus-grus": {
+      "slug": "grus-grus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Crane.jpg",
+      "source_plate": "plates/birds/grus-grus.webp"
+    },
+    "gulosus-aristotelis": {
+      "slug": "gulosus-aristotelis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBlack_Cormorant.jpg",
+      "source_plate": "plates/birds/gulosus-aristotelis.webp"
+    },
+    "haematopus-ostralegus": {
+      "slug": "haematopus-ostralegus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVOyster_Catcher.jpg",
+      "source_plate": "plates/birds/haematopus-ostralegus.webp"
+    },
+    "haemorhous-mexicanus": {
+      "slug": "haemorhous-mexicanus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://media.audubon.org/boa_illustration/plate-424-lazuli-finch.jpg",
+      "source_plate": "plates/birds/haemorhous-mexicanus.webp"
+    },
+    "haliaeetus-albicilla": {
+      "slug": "haliaeetus-albicilla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(9401288474).jpg",
+      "source_plate": "plates/birds/haliaeetus-albicilla.webp"
+    },
+    "helopsaltes-certhiola": {
+      "slug": "helopsaltes-certhiola",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIICreeping_Locustelle.jpg",
+      "source_plate": "plates/birds/helopsaltes-certhiola.webp"
+    },
+    "hieraaetus-pennatus": {
+      "slug": "hieraaetus-pennatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIBooted_Eagle.jpg",
+      "source_plate": "plates/birds/hieraaetus-pennatus.webp"
+    },
+    "himantopus-himantopus": {
+      "slug": "himantopus-himantopus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVLong-legged_Plover.jpg",
+      "source_plate": "plates/birds/himantopus-himantopus.webp"
+    },
+    "hippolais-icterina": {
+      "slug": "hippolais-icterina",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00205.jpg",
+      "source_plate": "plates/birds/hippolais-icterina.webp"
+    },
+    "hippolais-polyglotta": {
+      "slug": "hippolais-polyglotta",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Marc Athanase Parfait Œillet Des Murs",
+      "original_source": "desmurs",
+      "original_artist": "Marc Athanase Parfait Œillet Des Murs",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Hippolais_polyglotta_%26_Hippolais_icterina_1849.jpg",
+      "source_plate": "plates/birds/hippolais-polyglotta.webp"
+    },
+    "hirundo-rustica": {
+      "slug": "hirundo-rustica",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIChimney_Swallow.jpg",
+      "source_plate": "plates/birds/hirundo-rustica.webp"
+    },
+    "histrionicus-histrionicus": {
+      "slug": "histrionicus-histrionicus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVHarlequin_Duck.jpg",
+      "source_plate": "plates/birds/histrionicus-histrionicus.webp"
+    },
+    "hydrobates-pelagicus": {
+      "slug": "hydrobates-pelagicus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVFork-tailed_Storm_Petrel_Common_Storm_Petrel.jpg",
+      "source_plate": "plates/birds/hydrobates-pelagicus.webp"
+    },
+    "hydrocoloeus-minutus": {
+      "slug": "hydrocoloeus-minutus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVLittle_Gull.jpg",
+      "source_plate": "plates/birds/hydrocoloeus-minutus.webp"
+    },
+    "hydroprogne-caspia": {
+      "slug": "hydroprogne-caspia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVCaspian_Tern.jpg",
+      "source_plate": "plates/birds/hydroprogne-caspia.webp"
+    },
+    "ichthyaetus-melanocephalus": {
+      "slug": "ichthyaetus-melanocephalus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBlack-headed_Gull.jpg",
+      "source_plate": "plates/birds/ichthyaetus-melanocephalus.webp"
+    },
+    "iduna-pallida": {
+      "slug": "iduna-pallida",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Charles Robert Bree",
+      "original_source": "bree",
+      "original_artist": "Charles Robert Bree",
+      "original_url": "https://commons.wikimedia.org/wiki/File:A_history_of_the_birds_of_Europe_(Plate_47)_(8157837690).jpg",
+      "source_plate": "plates/birds/iduna-pallida.webp"
+    },
+    "jynx-torquilla": {
+      "slug": "jynx-torquilla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIWryneck.jpg",
+      "source_plate": "plates/birds/jynx-torquilla.webp"
+    },
+    "lagopus-lagopus": {
+      "slug": "lagopus-lagopus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVWillow_Ptarmigan.jpg",
+      "source_plate": "plates/birds/lagopus-lagopus.webp"
+    },
+    "lagopus-muta": {
+      "slug": "lagopus-muta",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVRock_Ptarmigan.jpg",
+      "source_plate": "plates/birds/lagopus-muta.webp"
+    },
+    "lanius-borealis": {
+      "slug": "lanius-borealis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Louis Agassiz Fuertes",
+      "original_source": "fuertes",
+      "original_artist": "Louis Agassiz Fuertes",
+      "original_url": "https://archive.org/details/birdsofnewyork02eat/page/n738/mode/1up",
+      "source_plate": "plates/birds/lanius-borealis.webp"
+    },
+    "lanius-collurio": {
+      "slug": "lanius-collurio",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIRed-backed_Shrike.jpg",
+      "source_plate": "plates/birds/lanius-collurio.webp"
+    },
+    "lanius-excubitor": {
+      "slug": "lanius-excubitor",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIGreatShrike.jpg",
+      "source_plate": "plates/birds/lanius-excubitor.webp"
+    },
+    "lanius-minor": {
+      "slug": "lanius-minor",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIILesser_Grey_Shrike.jpg",
+      "source_plate": "plates/birds/lanius-minor.webp"
+    },
+    "lanius-senator": {
+      "slug": "lanius-senator",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIWoodchat.jpg",
+      "source_plate": "plates/birds/lanius-senator.webp"
+    },
+    "larus-argentatus": {
+      "slug": "larus-argentatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVHerring_Gull.jpg",
+      "source_plate": "plates/birds/larus-argentatus.webp"
+    },
+    "larus-canus": {
+      "slug": "larus-canus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://digital.lib.ku.edu/ku-gould/9624",
+      "source_plate": "plates/birds/larus-canus.webp"
+    },
+    "larus-delawarensis": {
+      "slug": "larus-delawarensis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Common_American_Gull.-_Ring-billed_Gull._1._Adult._2._Young_(NYPL_b13559627-108710).tiff",
+      "source_plate": "plates/birds/larus-delawarensis.webp"
+    },
+    "larus-fuscus": {
+      "slug": "larus-fuscus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVLesser_Black-backed_Gull.jpg",
+      "source_plate": "plates/birds/larus-fuscus.webp"
+    },
+    "larus-glaucoides": {
+      "slug": "larus-glaucoides",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVIceland_Gull.jpg",
+      "source_plate": "plates/birds/larus-glaucoides.webp"
+    },
+    "larus-hyperboreus": {
+      "slug": "larus-hyperboreus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVGlaucous_Gull.jpg",
+      "source_plate": "plates/birds/larus-hyperboreus.webp"
+    },
+    "larus-marinus": {
+      "slug": "larus-marinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVGreat_Black-backed_Gull.jpg",
+      "source_plate": "plates/birds/larus-marinus.webp"
+    },
+    "larus-michahellis": {
+      "slug": "larus-michahellis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://archive.org/details/historyofbirdsof18dres/page/n531/mode/1up",
+      "source_plate": "plates/birds/larus-michahellis.webp"
+    },
+    "larus-smithsonianus": {
+      "slug": "larus-smithsonianus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://archive.org/details/birdsofamericafr07audu/page/n225/mode/1up",
+      "source_plate": "plates/birds/larus-smithsonianus.webp"
+    },
+    "leucophaeus-pipixcan": {
+      "slug": "leucophaeus-pipixcan",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Spencer Fullerton Baird",
+      "original_source": "baird",
+      "original_artist": "Spencer Fullerton Baird",
+      "original_url": "https://archive.org/details/birdsofnorthamer1860bair/page/n394/mode/1up",
+      "source_plate": "plates/birds/leucophaeus-pipixcan.webp"
+    },
+    "limnodromus-scolopaceus": {
+      "slug": "limnodromus-scolopaceus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → George Newbold Lawrence",
+      "original_source": "lawrence",
+      "original_artist": "George Newbold Lawrence",
+      "original_url": "https://archive.org/details/annalsoflyceumof51852lyce/page/n594/mode/1up",
+      "source_plate": "plates/birds/limnodromus-scolopaceus.webp"
+    },
+    "limosa-lapponica": {
+      "slug": "limosa-lapponica",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVBar-tailed_Godwit.jpg",
+      "source_plate": "plates/birds/limosa-lapponica.webp"
+    },
+    "limosa-limosa": {
+      "slug": "limosa-limosa",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVBlack-tailed_Godwit.jpg",
+      "source_plate": "plates/birds/limosa-limosa.webp"
+    },
+    "linaria-cannabina": {
+      "slug": "linaria-cannabina",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00092.jpg",
+      "source_plate": "plates/birds/linaria-cannabina.webp"
+    },
+    "linaria-flavirostris": {
+      "slug": "linaria-flavirostris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIITwite.jpg",
+      "source_plate": "plates/birds/linaria-flavirostris.webp"
+    },
+    "locustella-fluviatilis": {
+      "slug": "locustella-fluviatilis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIReed_Locustelle.jpg",
+      "source_plate": "plates/birds/locustella-fluviatilis.webp"
+    },
+    "locustella-luscinioides": {
+      "slug": "locustella-luscinioides",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIWillow_Locustelle.jpg",
+      "source_plate": "plates/birds/locustella-luscinioides.webp"
+    },
+    "locustella-naevia": {
+      "slug": "locustella-naevia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIBrake_Locustelle.jpg",
+      "source_plate": "plates/birds/locustella-naevia.webp"
+    },
+    "lophodytes-cucullatus": {
+      "slug": "lophodytes-cucullatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVHooded_Merganser.jpg",
+      "source_plate": "plates/birds/lophodytes-cucullatus.webp"
+    },
+    "lophophanes-cristatus": {
+      "slug": "lophophanes-cristatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://www.rawpixel.com/image/8863578/crested-tit-1829-wilhelm-von-wright",
+      "source_plate": "plates/birds/lophophanes-cristatus.webp"
+    },
+    "loxia-curvirostra": {
+      "slug": "loxia-curvirostra",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00143.jpg",
+      "source_plate": "plates/birds/loxia-curvirostra.webp"
+    },
+    "loxia-leucoptera": {
+      "slug": "loxia-leucoptera",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00089.jpg",
+      "source_plate": "plates/birds/loxia-leucoptera.webp"
+    },
+    "loxia-pytyopsittacus": {
+      "slug": "loxia-pytyopsittacus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00240.jpg",
+      "source_plate": "plates/birds/loxia-pytyopsittacus.webp"
+    },
+    "lullula-arborea": {
+      "slug": "lullula-arborea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIWood_Lark.jpg",
+      "source_plate": "plates/birds/lullula-arborea.webp"
+    },
+    "luscinia-luscinia": {
+      "slug": "luscinia-luscinia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIThrush_Nightingale.jpg",
+      "source_plate": "plates/birds/luscinia-luscinia.webp"
+    },
+    "luscinia-megarhynchos": {
+      "slug": "luscinia-megarhynchos",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIINightingale.jpg",
+      "source_plate": "plates/birds/luscinia-megarhynchos.webp"
+    },
+    "luscinia-svecica": {
+      "slug": "luscinia-svecica",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIBlue-throated_Warbler.jpg",
+      "source_plate": "plates/birds/luscinia-svecica.webp"
+    },
+    "lymnocryptes-minimus": {
+      "slug": "lymnocryptes-minimus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVJack_Snipe.jpg",
+      "source_plate": "plates/birds/lymnocryptes-minimus.webp"
+    },
+    "lyrurus-tetrix": {
+      "slug": "lyrurus-tetrix",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVBlack_Grouse.jpg",
+      "source_plate": "plates/birds/lyrurus-tetrix.webp"
+    },
+    "mareca-americana": {
+      "slug": "mareca-americana",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://archive.org/details/birdsofamericafr06audu/page/n343/mode/1up",
+      "source_plate": "plates/birds/mareca-americana.webp"
+    },
+    "mareca-penelope": {
+      "slug": "mareca-penelope",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVWidgeon.jpg",
+      "source_plate": "plates/birds/mareca-penelope.webp"
+    },
+    "mareca-strepera": {
+      "slug": "mareca-strepera",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://digital.lib.ku.edu/ku-gould/9907",
+      "source_plate": "plates/birds/mareca-strepera.webp"
+    },
+    "melanitta-deglandi": {
+      "slug": "melanitta-deglandi",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://archive.org/details/birdsofameri718391871audu/page/n62/mode/1up",
+      "source_plate": "plates/birds/melanitta-deglandi.webp"
+    },
+    "melanitta-fusca": {
+      "slug": "melanitta-fusca",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVVelvet_Scoter.jpg",
+      "source_plate": "plates/birds/melanitta-fusca.webp"
+    },
+    "melanitta-nigra": {
+      "slug": "melanitta-nigra",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBlack_Scoter.jpg",
+      "source_plate": "plates/birds/melanitta-nigra.webp"
+    },
+    "melanitta-perspicillata": {
+      "slug": "melanitta-perspicillata",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVSurf_Scoter.jpg",
+      "source_plate": "plates/birds/melanitta-perspicillata.webp"
+    },
+    "mergellus-albellus": {
+      "slug": "mergellus-albellus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVSmew.jpg",
+      "source_plate": "plates/birds/mergellus-albellus.webp"
+    },
+    "mergus-merganser": {
+      "slug": "mergus-merganser",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVGoosander.jpg",
+      "source_plate": "plates/birds/mergus-merganser.webp"
+    },
+    "mergus-serrator": {
+      "slug": "mergus-serrator",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVRed-breasted_Merganser.jpg",
+      "source_plate": "plates/birds/mergus-serrator.webp"
+    },
+    "merops-apiaster": {
+      "slug": "merops-apiaster",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIBee_Eater.jpg",
+      "source_plate": "plates/birds/merops-apiaster.webp"
+    },
+    "milvus-migrans": {
+      "slug": "milvus-migrans",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIBlack_Kite.jpg",
+      "source_plate": "plates/birds/milvus-migrans.webp"
+    },
+    "milvus-milvus": {
+      "slug": "milvus-milvus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIKite.jpg",
+      "source_plate": "plates/birds/milvus-milvus.webp"
+    },
+    "monticola-solitarius": {
+      "slug": "monticola-solitarius",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIBlue_Thrush.jpg",
+      "source_plate": "plates/birds/monticola-solitarius.webp"
+    },
+    "morus-bassanus": {
+      "slug": "morus-bassanus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVSolan_Gannet.jpg",
+      "source_plate": "plates/birds/morus-bassanus.webp"
+    },
+    "motacilla-alba": {
+      "slug": "motacilla-alba",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIWhite-winged_Wagtail.jpg",
+      "source_plate": "plates/birds/motacilla-alba.webp"
+    },
+    "motacilla-cinerea": {
+      "slug": "motacilla-cinerea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://digital.lib.ku.edu/ku-gould/10837",
+      "source_plate": "plates/birds/motacilla-cinerea.webp"
+    },
+    "motacilla-citreola": {
+      "slug": "motacilla-citreola",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIYellow-headed_Wagtail.jpg",
+      "source_plate": "plates/birds/motacilla-citreola.webp"
+    },
+    "motacilla-flava": {
+      "slug": "motacilla-flava",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIYellow_Wagtail.jpg",
+      "source_plate": "plates/birds/motacilla-flava.webp"
+    },
+    "muscicapa-striata": {
+      "slug": "muscicapa-striata",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIISpotted_Flycatcher.jpg",
+      "source_plate": "plates/birds/muscicapa-striata.webp"
+    },
+    "myiopsitta-monachus": {
+      "slug": "myiopsitta-monachus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → W. T. Greene",
+      "original_source": "greene",
+      "original_artist": "W. T. Greene",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Parrots_in_captivity_(Vol._3._PL._07)_Quaker_Grey_Breasted_or_Monte_Video_Parrakeet_(8527254257).jpg",
+      "source_plate": "plates/birds/myiopsitta-monachus.webp"
+    },
+    "nannus-troglodytes": {
+      "slug": "nannus-troglodytes",
+      "credit": "Dr. Rose Pipistrelle",
+      "original_source": null,
+      "original_artist": null,
+      "original_url": null,
+      "source_plate": "plates/birds/nannus-troglodytes.webp"
+    },
+    "netta-rufina": {
+      "slug": "netta-rufina",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVRed-crested_Duck.jpg",
+      "source_plate": "plates/birds/netta-rufina.webp"
+    },
+    "nucifraga-caryocatactes": {
+      "slug": "nucifraga-caryocatactes",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIINutcracker.jpg",
+      "source_plate": "plates/birds/nucifraga-caryocatactes.webp"
+    },
+    "numenius-arquata": {
+      "slug": "numenius-arquata",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Curlew.jpg",
+      "source_plate": "plates/birds/numenius-arquata.webp"
+    },
+    "numenius-phaeopus": {
+      "slug": "numenius-phaeopus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVWhimbrel.jpg",
+      "source_plate": "plates/birds/numenius-phaeopus.webp"
+    },
+    "nycticorax-nycticorax": {
+      "slug": "nycticorax-nycticorax",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Night_Heron.jpg",
+      "source_plate": "plates/birds/nycticorax-nycticorax.webp"
+    },
+    "nymphicus-hollandicus": {
+      "slug": "nymphicus-hollandicus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://digital.lib.ku.edu/ku-gould/17830",
+      "source_plate": "plates/birds/nymphicus-hollandicus.webp"
+    },
+    "oenanthe-isabellina": {
+      "slug": "oenanthe-isabellina",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://archive.org/details/historyofbirdsof12dres/page/n257/mode/1up",
+      "source_plate": "plates/birds/oenanthe-isabellina.webp"
+    },
+    "oenanthe-oenanthe": {
+      "slug": "oenanthe-oenanthe",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIWheatear.jpg",
+      "source_plate": "plates/birds/oenanthe-oenanthe.webp"
+    },
+    "oenanthe-pleschanka": {
+      "slug": "oenanthe-pleschanka",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIPied_Wheatear.jpg",
+      "source_plate": "plates/birds/oenanthe-pleschanka.webp"
+    },
+    "oriolus-oriolus": {
+      "slug": "oriolus-oriolus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIGolden_Oriole.jpg",
+      "source_plate": "plates/birds/oriolus-oriolus.webp"
+    },
+    "otus-scops": {
+      "slug": "otus-scops",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsIEuropeIScops_Eared_Owl.jpg",
+      "source_plate": "plates/birds/otus-scops.webp"
+    },
+    "oxyura-jamaicensis": {
+      "slug": "oxyura-jamaicensis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → James Ellsworth De Kay",
+      "original_source": "dekay",
+      "original_artist": "James Ellsworth De Kay",
+      "original_url": "https://digitalcollections.nypl.org/items/510d47d9-76d6-a3d9-e040-e00a18064a99",
+      "source_plate": "plates/birds/oxyura-jamaicensis.webp"
+    },
+    "pagophila-eburnea": {
+      "slug": "pagophila-eburnea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00315.jpg",
+      "source_plate": "plates/birds/pagophila-eburnea.webp"
+    },
+    "pandion-haliaetus": {
+      "slug": "pandion-haliaetus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIOsprey.jpg",
+      "source_plate": "plates/birds/pandion-haliaetus.webp"
+    },
+    "panurus-biarmicus": {
+      "slug": "panurus-biarmicus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Panurus_biarmicus_(Dresser).jpg",
+      "source_plate": "plates/birds/panurus-biarmicus.webp"
+    },
+    "parus-major": {
+      "slug": "parus-major",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(1837)_(14771793513).jpg",
+      "source_plate": "plates/birds/parus-major.webp"
+    },
+    "passer-domesticus": {
+      "slug": "passer-domesticus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00220.jpg",
+      "source_plate": "plates/birds/passer-domesticus.webp"
+    },
+    "passer-montanus": {
+      "slug": "passer-montanus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00070.jpg",
+      "source_plate": "plates/birds/passer-montanus.webp"
+    },
+    "pastor-roseus": {
+      "slug": "pastor-roseus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIRose-coloured_Pastor.jpg",
+      "source_plate": "plates/birds/pastor-roseus.webp"
+    },
+    "pavo-cristatus": {
+      "slug": "pavo-cristatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Pieter Barbiers",
+      "original_source": "barbiers",
+      "original_artist": "Pieter Barbiers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Blauwe_pauw,_RP-T-1905-249.jpg",
+      "source_plate": "plates/birds/pavo-cristatus.webp"
+    },
+    "perdix-perdix": {
+      "slug": "perdix-perdix",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Partridge.jpg",
+      "source_plate": "plates/birds/perdix-perdix.webp"
+    },
+    "periparus-ater": {
+      "slug": "periparus-ater",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00087.jpg",
+      "source_plate": "plates/birds/periparus-ater.webp"
+    },
+    "pernis-apivorus": {
+      "slug": "pernis-apivorus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIHoney_Buzzard.jpg",
+      "source_plate": "plates/birds/pernis-apivorus.webp"
+    },
+    "phalacrocorax-carbo": {
+      "slug": "phalacrocorax-carbo",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVCommon_Cormorant.jpg",
+      "source_plate": "plates/birds/phalacrocorax-carbo.webp"
+    },
+    "phalaropus-fulicarius": {
+      "slug": "phalaropus-fulicarius",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVGrey_Phalarope.jpg",
+      "source_plate": "plates/birds/phalaropus-fulicarius.webp"
+    },
+    "phalaropus-lobatus": {
+      "slug": "phalaropus-lobatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVRed-necked_Phalarope.jpg",
+      "source_plate": "plates/birds/phalaropus-lobatus.webp"
+    },
+    "phasianus-colchicus": {
+      "slug": "phasianus-colchicus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Pheasant.jpg",
+      "source_plate": "plates/birds/phasianus-colchicus.webp"
+    },
+    "phoenicopterus-roseus": {
+      "slug": "phoenicopterus-roseus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCommon_Flamingo.jpg",
+      "source_plate": "plates/birds/phoenicopterus-roseus.webp"
+    },
+    "phoenicurus-ochruros": {
+      "slug": "phoenicurus-ochruros",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://digital.lib.ku.edu/ku-gould/11041",
+      "source_plate": "plates/birds/phoenicurus-ochruros.webp"
+    },
+    "phoenicurus-phoenicurus": {
+      "slug": "phoenicurus-phoenicurus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIRedstart.jpg",
+      "source_plate": "plates/birds/phoenicurus-phoenicurus.webp"
+    },
+    "phylloscopus-bonelli": {
+      "slug": "phylloscopus-bonelli",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → Charles Robert Bree",
+      "original_source": "bree",
+      "original_artist": "Charles Robert Bree",
+      "original_url": "https://commons.wikimedia.org/wiki/File:A_history_of_the_birds_of_Europe,_not_observed_in_the_British_Isles_(1859)_(14750829562).jpg",
+      "source_plate": "plates/birds/phylloscopus-bonelli.webp"
+    },
+    "phylloscopus-collybita": {
+      "slug": "phylloscopus-collybita",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://www.rawpixel.com/image/8864154/image-public-domain-bird-animal",
+      "source_plate": "plates/birds/phylloscopus-collybita.webp"
+    },
+    "phylloscopus-humei": {
+      "slug": "phylloscopus-humei",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → J. G. Keulemans",
+      "original_source": "keulemans",
+      "original_artist": "J. G. Keulemans",
+      "original_url": "https://commons.wikimedia.org/wiki/File:PhylloscopusKeulemans.jpg",
+      "source_plate": "plates/birds/phylloscopus-humei.webp"
+    },
+    "phylloscopus-inornatus": {
+      "slug": "phylloscopus-inornatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Phylloscopus_inornatus._Dresser.jpg",
+      "source_plate": "plates/birds/phylloscopus-inornatus.webp"
+    },
+    "phylloscopus-proregulus": {
+      "slug": "phylloscopus-proregulus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Dalmatian_regulus_gould.jpg",
+      "source_plate": "plates/birds/phylloscopus-proregulus.webp"
+    },
+    "phylloscopus-sibilatrix": {
+      "slug": "phylloscopus-sibilatrix",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00210.jpg",
+      "source_plate": "plates/birds/phylloscopus-sibilatrix.webp"
+    },
+    "phylloscopus-trochiloides": {
+      "slug": "phylloscopus-trochiloides",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://archive.org/details/historyofbirdsof19dres/page/n151/mode/1up",
+      "source_plate": "plates/birds/phylloscopus-trochiloides.webp"
+    },
+    "phylloscopus-trochilus": {
+      "slug": "phylloscopus-trochilus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://digital.lib.ku.edu/ku-gould/10897",
+      "source_plate": "plates/birds/phylloscopus-trochilus.webp"
+    },
+    "pica-pica": {
+      "slug": "pica-pica",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(1837)_(14751991055).jpg",
+      "source_plate": "plates/birds/pica-pica.webp"
+    },
+    "picoides-tridactylus": {
+      "slug": "picoides-tridactylus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIThree-toed_Woodpecker.jpg",
+      "source_plate": "plates/birds/picoides-tridactylus.webp"
+    },
+    "picus-canus": {
+      "slug": "picus-canus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIGrey-headed_Green_Woodpecker.jpg",
+      "source_plate": "plates/birds/picus-canus.webp"
+    },
+    "picus-viridis": {
+      "slug": "picus-viridis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIGreen_Woodpecker.jpg",
+      "source_plate": "plates/birds/picus-viridis.webp"
+    },
+    "pinicola-enucleator": {
+      "slug": "pinicola-enucleator",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIISiberian_Grosbeak.jpg",
+      "source_plate": "plates/birds/pinicola-enucleator.webp"
+    },
+    "platalea-leucorodia": {
+      "slug": "platalea-leucorodia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVSpoonbill.jpg",
+      "source_plate": "plates/birds/platalea-leucorodia.webp"
+    },
+    "plectrophenax-nivalis": {
+      "slug": "plectrophenax-nivalis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Plectrophenax_nivalis_2.jpg",
+      "source_plate": "plates/birds/plectrophenax-nivalis.webp"
+    },
+    "plegadis-falcinellus": {
+      "slug": "plegadis-falcinellus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVGlossy_Ibis.jpg",
+      "source_plate": "plates/birds/plegadis-falcinellus.webp"
+    },
+    "pluvialis-apricaria": {
+      "slug": "pluvialis-apricaria",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVGolden_Plover.jpg",
+      "source_plate": "plates/birds/pluvialis-apricaria.webp"
+    },
+    "pluvialis-squatarola": {
+      "slug": "pluvialis-squatarola",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVGrey_Plover.jpg",
+      "source_plate": "plates/birds/pluvialis-squatarola.webp"
+    },
+    "podiceps-auritus": {
+      "slug": "podiceps-auritus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVHorned_Grebe.jpg",
+      "source_plate": "plates/birds/podiceps-auritus.webp"
+    },
+    "podiceps-cristatus": {
+      "slug": "podiceps-cristatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVGreat_Crested_Grebe.jpg",
+      "source_plate": "plates/birds/podiceps-cristatus.webp"
+    },
+    "podiceps-grisegena": {
+      "slug": "podiceps-grisegena",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVRed-necked_Grebe.jpg",
+      "source_plate": "plates/birds/podiceps-grisegena.webp"
+    },
+    "podiceps-nigricollis": {
+      "slug": "podiceps-nigricollis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVEared_Grebe.jpg",
+      "source_plate": "plates/birds/podiceps-nigricollis.webp"
+    },
+    "poecile-montanus": {
+      "slug": "poecile-montanus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00217.jpg",
+      "source_plate": "plates/birds/poecile-montanus.webp"
+    },
+    "poecile-palustris": {
+      "slug": "poecile-palustris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://www.rawpixel.com/image/8865063/marsh-tit-1829-wilhelm-von-wright",
+      "source_plate": "plates/birds/poecile-palustris.webp"
+    },
+    "polysticta-stelleri": {
+      "slug": "polysticta-stelleri",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(1837)_(14563982960).jpg",
+      "source_plate": "plates/birds/polysticta-stelleri.webp"
+    },
+    "porphyrio-porphyrio": {
+      "slug": "porphyrio-porphyrio",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVHyacinthine_Porphyrio.jpg",
+      "source_plate": "plates/birds/porphyrio-porphyrio.webp"
+    },
+    "porzana-porzana": {
+      "slug": "porzana-porzana",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVSpotted_Crake.jpg",
+      "source_plate": "plates/birds/porzana-porzana.webp"
+    },
+    "prunella-modularis": {
+      "slug": "prunella-modularis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIHedge_Accentor.jpg",
+      "source_plate": "plates/birds/prunella-modularis.webp"
+    },
+    "prunella-montanella": {
+      "slug": "prunella-montanella",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIMountain_Accentor.jpg",
+      "source_plate": "plates/birds/prunella-montanella.webp"
+    },
+    "psittacula-krameri": {
+      "slug": "psittacula-krameri",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → J. G. Keulemans",
+      "original_source": "keulemans",
+      "original_artist": "J. G. Keulemans",
+      "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/38/Keulemans_Onze_vogels_3_09.jpg",
+      "source_plate": "plates/birds/psittacula-krameri.webp"
+    },
+    "puffinus-puffinus": {
+      "slug": "puffinus-puffinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVManks_Shearwater.jpg",
+      "source_plate": "plates/birds/puffinus-puffinus.webp"
+    },
+    "pycnonotus-barbatus": {
+      "slug": "pycnonotus-barbatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → J. G. Keulemans",
+      "original_source": "keulemans",
+      "original_artist": "J. G. Keulemans",
+      "original_url": "https://commons.wikimedia.org/wiki/File:PycnonotusKeulemans.jpg",
+      "source_plate": "plates/birds/pycnonotus-barbatus.webp"
+    },
+    "pyrrhocorax-pyrrhocorax": {
+      "slug": "pyrrhocorax-pyrrhocorax",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIChough.jpg",
+      "source_plate": "plates/birds/pyrrhocorax-pyrrhocorax.webp"
+    },
+    "pyrrhula-pyrrhula": {
+      "slug": "pyrrhula-pyrrhula",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIBullfinch.jpg",
+      "source_plate": "plates/birds/pyrrhula-pyrrhula.webp"
+    },
+    "rallus-aquaticus": {
+      "slug": "rallus-aquaticus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVWater_Rail.jpg",
+      "source_plate": "plates/birds/rallus-aquaticus.webp"
+    },
+    "recurvirostra-avosetta": {
+      "slug": "recurvirostra-avosetta",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVAvocet.jpg",
+      "source_plate": "plates/birds/recurvirostra-avosetta.webp"
+    },
+    "regulus-ignicapilla": {
+      "slug": "regulus-ignicapilla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIFire-crested_Wren_Golden-crested_Wren.jpg",
+      "source_plate": "plates/birds/regulus-ignicapilla.webp"
+    },
+    "regulus-regulus": {
+      "slug": "regulus-regulus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00088.jpg",
+      "source_plate": "plates/birds/regulus-regulus.webp"
+    },
+    "remiz-pendulinus": {
+      "slug": "remiz-pendulinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://archive.org/details/historyofbirdsof13dres/page/n215/mode/1up",
+      "source_plate": "plates/birds/remiz-pendulinus.webp"
+    },
+    "riparia-riparia": {
+      "slug": "riparia-riparia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIISand_Martin.jpg",
+      "source_plate": "plates/birds/riparia-riparia.webp"
+    },
+    "rissa-tridactyla": {
+      "slug": "rissa-tridactyla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVKittiwake_Gull.jpg",
+      "source_plate": "plates/birds/rissa-tridactyla.webp"
+    },
+    "saxicola-rubetra": {
+      "slug": "saxicola-rubetra",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIWhinchat.jpg",
+      "source_plate": "plates/birds/saxicola-rubetra.webp"
+    },
+    "saxicola-rubicola": {
+      "slug": "saxicola-rubicola",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIStonechat.jpg",
+      "source_plate": "plates/birds/saxicola-rubicola.webp"
+    },
+    "schoeniclus-aureolus": {
+      "slug": "schoeniclus-aureolus",
+      "credit": "Dr. Rose Pipistrelle",
+      "original_source": null,
+      "original_artist": null,
+      "original_url": null,
+      "source_plate": "plates/birds/schoeniclus-aureolus.webp"
+    },
+    "schoeniclus-pusillus": {
+      "slug": "schoeniclus-pusillus",
+      "credit": "Dr. Rose Pipistrelle",
+      "original_source": null,
+      "original_artist": null,
+      "original_url": null,
+      "source_plate": "plates/birds/schoeniclus-pusillus.webp"
+    },
+    "schoeniclus-rusticus": {
+      "slug": "schoeniclus-rusticus",
+      "credit": "Dr. Rose Pipistrelle",
+      "original_source": null,
+      "original_artist": null,
+      "original_url": null,
+      "source_plate": "plates/birds/schoeniclus-rusticus.webp"
+    },
+    "schoeniclus-schoeniclus": {
+      "slug": "schoeniclus-schoeniclus",
+      "credit": "Dr. Rose Pipistrelle",
+      "original_source": null,
+      "original_artist": null,
+      "original_url": null,
+      "source_plate": "plates/birds/schoeniclus-schoeniclus.webp"
+    },
+    "scolopax-rusticola": {
+      "slug": "scolopax-rusticola",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVWoodcock.jpg",
+      "source_plate": "plates/birds/scolopax-rusticola.webp"
+    },
+    "serinus-serinus": {
+      "slug": "serinus-serinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIISerin_Finch.jpg",
+      "source_plate": "plates/birds/serinus-serinus.webp"
+    },
+    "sitta-europaea": {
+      "slug": "sitta-europaea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIAsiatic_Nuthatch.jpg",
+      "source_plate": "plates/birds/sitta-europaea.webp"
+    },
+    "somateria-mollissima": {
+      "slug": "somateria-mollissima",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVEider_Duck.jpg",
+      "source_plate": "plates/birds/somateria-mollissima.webp"
+    },
+    "somateria-spectabilis": {
+      "slug": "somateria-spectabilis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVKing_Duck.jpg",
+      "source_plate": "plates/birds/somateria-spectabilis.webp"
+    },
+    "spatula-clypeata": {
+      "slug": "spatula-clypeata",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVShoveller_Duck.jpg",
+      "source_plate": "plates/birds/spatula-clypeata.webp"
+    },
+    "spatula-discors": {
+      "slug": "spatula-discors",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John James Audubon",
+      "original_source": "audubon",
+      "original_artist": "John James Audubon",
+      "original_url": "https://commons.wikimedia.org/wiki/File:313_Blue-Winged_Teal.jpg",
+      "source_plate": "plates/birds/spatula-discors.webp"
+    },
+    "spatula-querquedula": {
+      "slug": "spatula-querquedula",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVGargany_Teal.jpg",
+      "source_plate": "plates/birds/spatula-querquedula.webp"
+    },
+    "spinus-spinus": {
+      "slug": "spinus-spinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIISiskin.jpg",
+      "source_plate": "plates/birds/spinus-spinus.webp"
+    },
+    "stercorarius-longicaudus": {
+      "slug": "stercorarius-longicaudus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00043.jpg",
+      "source_plate": "plates/birds/stercorarius-longicaudus.webp"
+    },
+    "stercorarius-parasiticus": {
+      "slug": "stercorarius-parasiticus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVRichardsons_Lestris.jpg",
+      "source_plate": "plates/birds/stercorarius-parasiticus.webp"
+    },
+    "stercorarius-pomarinus": {
+      "slug": "stercorarius-pomarinus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVPomarine_Gull.jpg",
+      "source_plate": "plates/birds/stercorarius-pomarinus.webp"
+    },
+    "stercorarius-skua": {
+      "slug": "stercorarius-skua",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVSkua_Gull.jpg",
+      "source_plate": "plates/birds/stercorarius-skua.webp"
+    },
+    "sterna-dougallii": {
+      "slug": "sterna-dougallii",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVRoseate_Tern.jpg",
+      "source_plate": "plates/birds/sterna-dougallii.webp"
+    },
+    "sterna-hirundo": {
+      "slug": "sterna-hirundo",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVCommon_Tern.jpg",
+      "source_plate": "plates/birds/sterna-hirundo.webp"
+    },
+    "sterna-paradisaea": {
+      "slug": "sterna-paradisaea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVArctic_Tern.jpg",
+      "source_plate": "plates/birds/sterna-paradisaea.webp"
+    },
+    "sternula-albifrons": {
+      "slug": "sternula-albifrons",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVLittle_Tern.jpg",
+      "source_plate": "plates/birds/sternula-albifrons.webp"
+    },
+    "streptopelia-decaocto": {
+      "slug": "streptopelia-decaocto",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → J. G. Keulemans",
+      "original_source": "keulemans",
+      "original_artist": "J. G. Keulemans",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Onze_vogels_in_huis_en_tuin_(12238985825).jpg",
+      "source_plate": "plates/birds/streptopelia-decaocto.webp"
+    },
+    "streptopelia-orientalis": {
+      "slug": "streptopelia-orientalis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00339.jpg",
+      "source_plate": "plates/birds/streptopelia-orientalis.webp"
+    },
+    "streptopelia-turtur": {
+      "slug": "streptopelia-turtur",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVTurtle_Dove.jpg",
+      "source_plate": "plates/birds/streptopelia-turtur.webp"
+    },
+    "strix-aluco": {
+      "slug": "strix-aluco",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00183.jpg",
+      "source_plate": "plates/birds/strix-aluco-2.webp"
+    },
+    "sturnus-unicolor": {
+      "slug": "sturnus-unicolor",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:BirdsAsiaJohnGoVGoul_0176.jpg",
+      "source_plate": "plates/birds/sturnus-unicolor.webp"
+    },
+    "sturnus-vulgaris": {
+      "slug": "sturnus-vulgaris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIStarling.jpg",
+      "source_plate": "plates/birds/sturnus-vulgaris.webp"
+    },
+    "sylvia-atricapilla": {
+      "slug": "sylvia-atricapilla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://digital.lib.ku.edu/ku-gould/10945",
+      "source_plate": "plates/birds/sylvia-atricapilla.webp"
+    },
+    "sylvia-borin": {
+      "slug": "sylvia-borin",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00208.jpg",
+      "source_plate": "plates/birds/sylvia-borin.webp"
+    },
+    "tachybaptus-ruficollis": {
+      "slug": "tachybaptus-ruficollis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVLittle_Grebe.jpg",
+      "source_plate": "plates/birds/tachybaptus-ruficollis.webp"
+    },
+    "tachymarptis-melba": {
+      "slug": "tachymarptis-melba",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIWhite-bellied_Swift.jpg",
+      "source_plate": "plates/birds/tachymarptis-melba.webp"
+    },
+    "tadorna-ferruginea": {
+      "slug": "tadorna-ferruginea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVRuddy_Sheldrake.jpg",
+      "source_plate": "plates/birds/tadorna-ferruginea.webp"
+    },
+    "tadorna-tadorna": {
+      "slug": "tadorna-tadorna",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVCommon_Sheldrake.jpg",
+      "source_plate": "plates/birds/tadorna-tadorna.webp"
+    },
+    "tarsiger-cyanurus": {
+      "slug": "tarsiger-cyanurus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://archive.org/details/historyofbirdsof12dres/page/n479/mode/1up",
+      "source_plate": "plates/birds/tarsiger-cyanurus.webp"
+    },
+    "tetrao-urogallus": {
+      "slug": "tetrao-urogallus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVCapercailzie.jpg",
+      "source_plate": "plates/birds/tetrao-urogallus.webp"
+    },
+    "tetrastes-bonasia": {
+      "slug": "tetrastes-bonasia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Gelinotte.jpg",
+      "source_plate": "plates/birds/tetrastes-bonasia.webp"
+    },
+    "tetrax-tetrax": {
+      "slug": "tetrax-tetrax",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVLittle_Bustard.jpg",
+      "source_plate": "plates/birds/tetrax-tetrax.webp"
+    },
+    "thalasseus-sandvicensis": {
+      "slug": "thalasseus-sandvicensis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVSandwich_Tern.jpg",
+      "source_plate": "plates/birds/thalasseus-sandvicensis.webp"
+    },
+    "thinornis-dubius": {
+      "slug": "thinornis-dubius",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVLittle_Ring-Dottrell.jpg",
+      "source_plate": "plates/birds/thinornis-dubius.webp"
+    },
+    "tichodroma-muraria": {
+      "slug": "tichodroma-muraria",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Tichodroma_muraria._Dresser.png",
+      "source_plate": "plates/birds/tichodroma-muraria.webp"
+    },
+    "tringa-erythropus": {
+      "slug": "tringa-erythropus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVSpotted_Redshank.jpg",
+      "source_plate": "plates/birds/tringa-erythropus.webp"
+    },
+    "tringa-flavipes": {
+      "slug": "tringa-flavipes",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → H. E. Dresser",
+      "original_source": "dresser",
+      "original_artist": "H. E. Dresser",
+      "original_url": "https://archive.org/details/historyofbirdsof19dres/page/n573/mode/1up",
+      "source_plate": "plates/birds/tringa-flavipes.webp"
+    },
+    "tringa-glareola": {
+      "slug": "tringa-glareola",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00086.jpg",
+      "source_plate": "plates/birds/tringa-glareola.webp"
+    },
+    "tringa-nebularia": {
+      "slug": "tringa-nebularia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVGreenshank.jpg",
+      "source_plate": "plates/birds/tringa-nebularia.webp"
+    },
+    "tringa-ochropus": {
+      "slug": "tringa-ochropus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVGreen_Sandpiper_Wood_Sandpiper.jpg",
+      "source_plate": "plates/birds/tringa-ochropus.webp"
+    },
+    "tringa-stagnatilis": {
+      "slug": "tringa-stagnatilis",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVMarshSandpiper.jpg",
+      "source_plate": "plates/birds/tringa-stagnatilis.webp"
+    },
+    "tringa-totanus": {
+      "slug": "tringa-totanus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVRedshank.jpg",
+      "source_plate": "plates/birds/tringa-totanus.webp"
+    },
+    "turdus-iliacus": {
+      "slug": "turdus-iliacus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIISongthrushRedwing.jpg",
+      "source_plate": "plates/birds/turdus-iliacus.webp"
+    },
+    "turdus-merula": {
+      "slug": "turdus-merula",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIBlackbird.jpg",
+      "source_plate": "plates/birds/turdus-merula.webp"
+    },
+    "turdus-philomelos": {
+      "slug": "turdus-philomelos",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00201.jpg",
+      "source_plate": "plates/birds/turdus-philomelos.webp"
+    },
+    "turdus-pilaris": {
+      "slug": "turdus-pilaris",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → The Von Wright Brothers",
+      "original_source": "vonwright",
+      "original_artist": "The Von Wright Brothers",
+      "original_url": "https://commons.wikimedia.org/wiki/File:Bird_illustration_from_Svenska_F%C3%A5glar_(Swedish_Birds)_by_the_von_Wright_brothers_from_rawpixel%27s_original_edition_of_the_publication_00008.jpg",
+      "source_plate": "plates/birds/turdus-pilaris.webp"
+    },
+    "turdus-torquatus": {
+      "slug": "turdus-torquatus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIRing_Ouzel.jpg",
+      "source_plate": "plates/birds/turdus-torquatus.webp"
+    },
+    "turdus-viscivorus": {
+      "slug": "turdus-viscivorus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIMissel_Thrush.jpg",
+      "source_plate": "plates/birds/turdus-viscivorus.webp"
+    },
+    "tyto-alba": {
+      "slug": "tyto-alba",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIBarn_Owl.jpg",
+      "source_plate": "plates/birds/tyto-alba.webp"
+    },
+    "upupa-epops": {
+      "slug": "upupa-epops",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIIHoopoe.jpg",
+      "source_plate": "plates/birds/upupa-epops.webp"
+    },
+    "uria-aalge": {
+      "slug": "uria-aalge",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:The_birds_of_Europe_(1837)_(14770552803).jpg",
+      "source_plate": "plates/birds/uria-aalge.webp"
+    },
+    "uria-lomvia": {
+      "slug": "uria-lomvia",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVBrunnichs_Guillemot.jpg",
+      "source_plate": "plates/birds/uria-lomvia.webp"
+    },
+    "vanellus-vanellus": {
+      "slug": "vanellus-vanellus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVLapwing.jpg",
+      "source_plate": "plates/birds/vanellus-vanellus.webp"
+    },
+    "xema-sabini": {
+      "slug": "xema-sabini",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeVSabines_Gull.jpg",
+      "source_plate": "plates/birds/xema-sabini.webp"
+    },
+    "xenus-cinereus": {
+      "slug": "xenus-cinereus",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVTerek_Godwit.jpg",
+      "source_plate": "plates/birds/xenus-cinereus.webp"
+    },
+    "zapornia-parva": {
+      "slug": "zapornia-parva",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVLittle_Crake.jpg",
+      "source_plate": "plates/birds/zapornia-parva.webp"
+    },
+    "zapornia-pusilla": {
+      "slug": "zapornia-pusilla",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIVBaillons_Crake.jpg",
+      "source_plate": "plates/birds/zapornia-pusilla.webp"
+    },
+    "zoothera-aurea": {
+      "slug": "zoothera-aurea",
+      "credit": "Dr. Rose Pipistrelle → Fugleramme → John Gould",
+      "original_source": "gould",
+      "original_artist": "John Gould",
+      "original_url": "https://commons.wikimedia.org/wiki/File:GouldBirdsEuropeIIWhitesThrush.jpg",
+      "source_plate": "plates/birds/zoothera-aurea.webp"
+    }
+  }
+}
