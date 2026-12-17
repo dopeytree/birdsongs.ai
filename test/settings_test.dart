@@ -398,4 +398,56 @@ void main() {
     expect(changed, isTrue);
     expect(peer.starredSpecies, {'Tyto alba', 'Falco peregrinus'});
   });
+
+  test('nativeAnimatedPlates defaults to all, persists, syncs, and rejects invalid values', () async {
+    final d = await loadWith({});
+    expect(d.nativeAnimatedPlates, 'all');
+
+    d.update((x) => x.nativeAnimatedPlates = 'center');
+    await d.saved;
+
+    final reloaded = await Settings.load(root);
+    expect(reloaded.nativeAnimatedPlates, 'center');
+    expect(reloaded.toJson()['nativeAnimatedPlates'], 'center');
+    expect(reloaded.toSyncJson()['nativeAnimatedPlates'], 'center');
+
+    final invalid = await loadWith({'nativeAnimatedPlates': 'bogus'});
+    expect(invalid.nativeAnimatedPlates, 'all');
+
+    final peerRoot = Directory('${root.path}/peer_anim')..createSync();
+    await File('${peerRoot.path}/settings.json').writeAsString('{}');
+    final peer = await Settings.load(peerRoot);
+    final changed = peer.mergeFromSyncJson({
+      'updatedAt': DateTime.now().millisecondsSinceEpoch + 4000,
+      'nativeAnimatedPlates': 'off',
+    });
+    expect(changed, isTrue);
+    expect(peer.nativeAnimatedPlates, 'off');
+  });
+
+  test('nativeCollageScale defaults to 0.30, persists, syncs, and clamps bounds', () async {
+    final d = await loadWith({});
+    expect(d.nativeCollageScale, 0.30);
+
+    d.update((x) => x.nativeCollageScale = 0.45);
+    await d.saved;
+
+    final reloaded = await Settings.load(root);
+    expect(reloaded.nativeCollageScale, 0.45);
+    expect(reloaded.toJson()['nativeCollageScale'], 0.45);
+    expect(reloaded.toSyncJson()['nativeCollageScale'], 0.45);
+
+    expect((await loadWith({'nativeCollageScale': -0.2})).nativeCollageScale, 0.0);
+    expect((await loadWith({'nativeCollageScale': 1.5})).nativeCollageScale, 0.60);
+
+    final peerRoot = Directory('${root.path}/peer_scale')..createSync();
+    await File('${peerRoot.path}/settings.json').writeAsString('{}');
+    final peer = await Settings.load(peerRoot);
+    final changed = peer.mergeFromSyncJson({
+      'updatedAt': DateTime.now().millisecondsSinceEpoch + 5000,
+      'nativeCollageScale': 0.25,
+    });
+    expect(changed, isTrue);
+    expect(peer.nativeCollageScale, 0.25);
+  });
 }

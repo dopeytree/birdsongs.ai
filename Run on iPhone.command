@@ -21,15 +21,19 @@ print(ds[0]['id'] if ds else '')")
     echo "STATUS: no-iphone  (plug it in, unlock it, trust this Mac, turn on Developer Mode)"
   else
     echo "Using device $DEVICE"
-    flutter build ios --release && echo "STATUS: ios-build-ok"
-    # devicectl upgrades in place, so the app's data stays; flutter install
-    # uninstalls first and loses it.
-    if xcrun devicectl device install app --device "$DEVICE" build/ios/iphoneos/Runner.app; then
-      echo "STATUS: ios-install-ok (data kept)"
-      BUNDLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" build/ios/iphoneos/Runner.app/Info.plist)
-      xcrun devicectl device process launch --device "$DEVICE" "$BUNDLE" >/dev/null 2>&1 && echo "STATUS: launched $BUNDLE"
+    if flutter build ios --release; then
+      echo "STATUS: ios-build-ok"
+      # devicectl upgrades in place, so the app's data stays; flutter install
+      # uninstalls first and loses it.
+      if xcrun devicectl device install app --device "$DEVICE" build/ios/iphoneos/Runner.app; then
+        echo "STATUS: ios-install-ok (data kept)"
+        BUNDLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" build/ios/iphoneos/Runner.app/Info.plist)
+        xcrun devicectl device process launch --device "$DEVICE" "$BUNDLE" >/dev/null 2>&1 && echo "STATUS: launched $BUNDLE"
+      else
+        echo "STATUS: ios-install-failed (devicectl); not falling back to flutter install, which would erase the app's data"
+      fi
     else
-      echo "STATUS: ios-install-failed (devicectl); not falling back to flutter install, which would erase the app's data"
+      echo "STATUS: ios-build-failed"
     fi
   fi
   echo "=== done $(date)"

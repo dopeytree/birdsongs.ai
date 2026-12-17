@@ -66,13 +66,24 @@ void main() {
     expect(flips, 1);
   });
 
-  test('SonographPalette provides 5 alpha-preserving styles and cycles through all', () {
-    expect(SonographPalette.values.length, 5);
-    expect(SonographPalette.dark.next, SonographPalette.light);
+  test('SonographPalette provides 6 alpha-preserving styles and cycles through all', () {
+    expect(SonographPalette.values.length, 6);
+    expect(SonographPalette.dark.next, SonographPalette.warmDark);
+    expect(SonographPalette.warmDark.next, SonographPalette.light);
     expect(SonographPalette.light.next, SonographPalette.magma);
     expect(SonographPalette.magma.next, SonographPalette.viridis);
     expect(SonographPalette.viridis.next, SonographPalette.ocean);
     expect(SonographPalette.ocean.next, SonographPalette.dark);
+
+    expect(SonographPalette.dark.background, const Color(0xFF000000));
+    expect(SonographPalette.dark.accentColor, const Color(0xFFFFFFFF));
+    expect(SonographPalette.dark.rgbAt(0), (0, 0, 0));
+    expect(SonographPalette.dark.rgbAt(255), (255, 255, 255));
+
+    expect(SonographPalette.warmDark.background, ink);
+    expect(SonographPalette.warmDark.accentColor, paper);
+    expect(SonographPalette.warmDark.rgbAt(0), (42, 36, 28));
+    expect(SonographPalette.warmDark.rgbAt(255), (239, 233, 216));
 
     final isLittle = Endian.host == Endian.little;
     for (final p in SonographPalette.values) {
@@ -101,8 +112,16 @@ void main() {
     }
     final darkLut = SonographPalette.dark.rgbaLut(transparentZero: true);
     final darkPeak = darkLut[255];
-    final peakR = isLittle ? (darkPeak & 0xFF) : ((darkPeak >> 24) & 0xFF);
-    final peakA = isLittle ? ((darkPeak >> 24) & 0xFF) : (darkPeak & 0xFF);
+    final darkR = isLittle ? (darkPeak & 0xFF) : ((darkPeak >> 24) & 0xFF);
+    final darkG = isLittle ? ((darkPeak >> 8) & 0xFF) : ((darkPeak >> 16) & 0xFF);
+    final darkB = isLittle ? ((darkPeak >> 16) & 0xFF) : ((darkPeak >> 8) & 0xFF);
+    final darkA = isLittle ? ((darkPeak >> 24) & 0xFF) : (darkPeak & 0xFF);
+    expect((darkR, darkG, darkB, darkA), (255, 255, 255, 255));
+
+    final warmDarkLut = SonographPalette.warmDark.rgbaLut(transparentZero: true);
+    final warmDarkPeak = warmDarkLut[255];
+    final peakR = isLittle ? (warmDarkPeak & 0xFF) : ((warmDarkPeak >> 24) & 0xFF);
+    final peakA = isLittle ? ((warmDarkPeak >> 24) & 0xFF) : (warmDarkPeak & 0xFF);
     expect(peakR, greaterThan(200));
     expect(peakA, greaterThan(200));
 
@@ -156,7 +175,7 @@ void main() {
     expect(img.alignment, Alignment.bottomCenter);
   });
 
-  testWidgets('Full-screen spectrogram viewer cycles and selects across all 5 styles, dark bg, and play icon',
+  testWidgets('Full-screen spectrogram viewer cycles and selects across all 6 styles, dark bg, and play icon',
       (tester) async {
     final tmpDir = Directory.systemTemp.createTempSync('sono_styles_test');
     addTearDown(() => tmpDir.deleteSync(recursive: true));
@@ -183,11 +202,18 @@ void main() {
     await tester.tap(find.byType(SpectrogramBand));
     await tester.pumpAndSettle();
 
-    // Dark background for dark palette, white text, and borderless play button.
+    // Pure black background for default Dark palette, white text, and borderless play button.
     final darkScaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
-    expect(darkScaffold.backgroundColor, ink);
+    expect(darkScaffold.backgroundColor, const Color(0xFF000000));
     expect(tester.widget<Text>(find.text('Short-eared Owl')).style?.color, paper);
     expect(find.byIcon(Symbols.play_arrow), findsOneWidget);
+
+    await tester.tap(find.byIcon(Symbols.contrast));
+    await tester.pump();
+    expect(find.text('Sonograph: Warm Dark'), findsOneWidget);
+    final warmDarkScaffold = tester.widget<Scaffold>(find.byType(Scaffold).last);
+    expect(warmDarkScaffold.backgroundColor, ink);
+    expect(tester.widget<Text>(find.text('Short-eared Owl')).style?.color, paper);
 
     await tester.tap(find.byIcon(Symbols.contrast));
     await tester.pump();
@@ -293,19 +319,129 @@ void main() {
     expect(find.byIcon(Symbols.close), findsOneWidget);
   });
 
-  test('SonographGridMode.next cycles all 6 styles and off with matching notifications', () {
+  test('SonographGridMode.next cycles all 7 styles and off with matching notifications', () {
     expect(SonographGridMode.off.next, SonographGridMode.dark);
-    expect(SonographGridMode.dark.next, SonographGridMode.light);
+    expect(SonographGridMode.dark.next, SonographGridMode.warmDark);
+    expect(SonographGridMode.warmDark.next, SonographGridMode.light);
     expect(SonographGridMode.light.next, SonographGridMode.magma);
     expect(SonographGridMode.magma.next, SonographGridMode.viridis);
     expect(SonographGridMode.viridis.next, SonographGridMode.ocean);
     expect(SonographGridMode.ocean.next, SonographGridMode.off);
 
     expect(SonographGridMode.dark.notificationLabel, 'Sonograph: Dark');
+    expect(SonographGridMode.warmDark.notificationLabel, 'Sonograph: Warm Dark');
     expect(SonographGridMode.light.notificationLabel, 'Sonograph: Light');
     expect(SonographGridMode.magma.notificationLabel, 'Sonograph: Magma');
     expect(SonographGridMode.viridis.notificationLabel, 'Sonograph: Viridis');
     expect(SonographGridMode.ocean.notificationLabel, 'Sonograph: Ocean');
     expect(SonographGridMode.off.notificationLabel, 'Sonograph: Off');
+  });
+
+  testWidgets('SpectrogramBand handles white-on-black WebP polarity cleanly in Dark, Warm Dark, and Light modes',
+      (tester) async {
+    final tmpDir = Directory.systemTemp.createTempSync('sono_webp_test');
+    addTearDown(() => tmpDir.deleteSync(recursive: true));
+    // Minimal 1x1 lossless WebP payload (enough to test widget tree & ColorFilter wiring).
+    final webpFile = File('${tmpDir.path}/strix-aluco.webp')
+      ..writeAsBytesSync(const <int>[
+        0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00,
+        0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4c,
+        0x0d, 0x00, 0x00, 0x00, 0x2f, 0x00, 0x00, 0x00,
+        0x10, 0x07, 0x10, 0x11, 0x11, 0x88, 0x88, 0xfe,
+        0x07, 0x00,
+      ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpectrogramBand(
+            file: webpFile,
+            palette: SonographPalette.dark,
+            height: 120,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // Dark mode renders pure white-on-black WebP natively without ColorFiltered.
+    expect(find.byType(ColorFiltered), findsNothing);
+    expect(
+      tester.widget<ColoredBox>(find.descendant(of: find.byType(ClipRRect), matching: find.byType(ColoredBox))).color,
+      const Color(0xFF000000),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpectrogramBand(
+            file: webpFile,
+            palette: SonographPalette.warmDark,
+            height: 120,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // Warm Dark mode maps pure white-on-black WebP to #EFE9D8 on #2A241C.
+    expect(tester.widget<ColorFiltered>(find.byType(ColorFiltered)).colorFilter, SpectrogramBand.pureToInkFilter);
+    expect(
+      tester.widget<ColoredBox>(find.descendant(of: find.byType(ClipRRect), matching: find.byType(ColoredBox))).color,
+      ink,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpectrogramBand(
+            file: webpFile,
+            palette: SonographPalette.light,
+            height: 120,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // Light mode applies pureToPaperFilter to invert #000000 -> #EFE9D8 and #FFFFFF -> #2A241C.
+    final filtered = tester.widget<ColorFiltered>(find.byType(ColorFiltered));
+    expect(filtered.colorFilter, SpectrogramBand.pureToPaperFilter);
+
+    // Existing .bmp files map warm paper to pure black/white in Dark mode, use warmInvertFilter in Warm Dark, and none in Light mode.
+    final bmpFile = File('${tmpDir.path}/robin.bmp')
+      ..writeAsBytesSync(spectrogramBmp(Float32List(4800), 48000));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpectrogramBand(
+            file: bmpFile,
+            palette: SonographPalette.dark,
+            height: 120,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.widget<ColorFiltered>(find.byType(ColorFiltered)).colorFilter, SpectrogramBand.paperToPureFilter);
+    expect(
+      tester.widget<ColoredBox>(find.descendant(of: find.byType(ClipRRect), matching: find.byType(ColoredBox))).color,
+      const Color(0xFF000000),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SpectrogramBand(
+            file: bmpFile,
+            palette: SonographPalette.warmDark,
+            height: 120,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.widget<ColorFiltered>(find.byType(ColorFiltered)).colorFilter, SpectrogramBand.warmInvertFilter);
+    expect(
+      tester.widget<ColoredBox>(find.descendant(of: find.byType(ClipRRect), matching: find.byType(ColoredBox))).color,
+      ink,
+    );
   });
 }

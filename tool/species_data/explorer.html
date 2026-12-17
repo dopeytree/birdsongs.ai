@@ -1,0 +1,3288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>birdsongs.ai — Species SQLite Explorer</title>
+  <style>
+    :root {
+      --paper: #f6f1e6;
+      --paper-deep: #ede4d1;
+      --surface: #fbf8f0;
+      --surface-alt: #f2ead9;
+      --ink: #251e18;
+      --sepia: #6b5d4c;
+      --rule: #d5c8b0;
+      --madder: #9c3329;
+      --madder-soft: #f5e2de;
+      --forest: #2d6a4f;
+      --forest-soft: #dfeee6;
+      --amber: #92400e;
+      --amber-soft: #fae8cc;
+      --bat: #4c3b73;
+      --bat-soft: #eae4f5;
+      --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .app-shell {
+      max-inline-size: 1380px;
+      margin-inline: auto;
+      padding: 16px 20px 36px;
+    }
+
+    header.masthead {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px 20px;
+      padding-block-end: 12px;
+      border-block-end: 1px solid var(--rule);
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-family: var(--serif);
+      font-weight: 600;
+      font-size: 1.55rem;
+      letter-spacing: 0.01em;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      color: var(--sepia);
+      font-size: 0.85rem;
+    }
+
+    .top-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      font-size: 0.82rem;
+      color: var(--ink);
+    }
+
+    .stat-pill strong { font-weight: 600; }
+
+    /* Accessible Tablist */
+    .tablist {
+      display: flex;
+      overflow-x: auto;
+      gap: 4px;
+      margin-block-start: 12px;
+      border-block-end: 1px solid var(--rule);
+    }
+
+    [role="tab"] {
+      position: relative;
+      flex: none;
+      appearance: none;
+      background: transparent;
+      border: 0;
+      padding: 10px 14px;
+      font: inherit;
+      font-weight: 500;
+      color: var(--sepia);
+      cursor: pointer;
+    }
+
+    [role="tab"]:hover { color: var(--ink); }
+    [role="tab"]:focus-visible { outline: 2px solid var(--madder); outline-offset: -2px; border-radius: 4px; }
+
+    [role="tab"][aria-selected="true"] {
+      color: var(--madder);
+    }
+
+    [role="tab"][aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: 3px solid var(--madder);
+    }
+
+    .panel-inner { padding-block-start: 14px; }
+
+    /* Controls card */
+    .controls-card {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .search-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .search-box {
+      position: relative;
+      flex: 1 1 320px;
+      display: flex;
+      align-items: center;
+    }
+
+    .search-box input {
+      inline-size: 100%;
+      padding: 9px 76px 9px 12px;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      background: #fffdf8;
+      color: var(--ink);
+      font: inherit;
+      font-size: 0.95rem;
+    }
+
+    .search-box input:focus-visible {
+      outline: 2px solid var(--madder);
+      outline-offset: 1px;
+    }
+
+    .kbd-hint {
+      position: absolute;
+      inset-inline-end: 10px;
+      color: var(--sepia);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      pointer-events: none;
+    }
+
+    select.control-select {
+      padding: 8px 10px;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      background: #fffdf8;
+      color: var(--ink);
+      font: inherit;
+      min-height: 36px;
+    }
+
+    .chip-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .strip-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--sepia);
+      margin-inline-end: 4px;
+      font-weight: 600;
+    }
+
+    button.chip {
+      appearance: none;
+      border: 1px solid var(--rule);
+      background: #fffdf8;
+      color: var(--ink);
+      padding: 4px 10px;
+      min-height: 28px;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    button.chip:hover { background: var(--paper-deep); }
+    button.chip:focus-visible { outline: 2px solid var(--madder); outline-offset: 1px; }
+
+    button.chip[aria-pressed="true"] {
+      background: var(--madder);
+      border-color: var(--madder);
+      color: #fffdf8;
+    }
+
+    button.chip.quick {
+      border-style: dashed;
+      border-color: var(--sepia);
+    }
+
+    .toolbar-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-block: 10px 8px;
+      font-variant-numeric: tabular-nums;
+      color: var(--sepia);
+      font-size: 0.85rem;
+    }
+
+    .timing-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--forest-soft);
+      color: var(--forest);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .btn-small {
+      appearance: none;
+      border: 1px solid var(--rule);
+      background: var(--surface);
+      color: var(--ink);
+      padding: 5px 11px;
+      min-height: 30px;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    .btn-small:hover:not(:disabled) { background: var(--paper-deep); }
+    .btn-small:disabled { opacity: 0.45; cursor: default; }
+    .btn-small:focus-visible { outline: 2px solid var(--madder); outline-offset: 1px; }
+
+    .btn-primary {
+      background: var(--madder);
+      border-color: var(--madder);
+      color: #fffdf8;
+      font-weight: 600;
+    }
+
+    .btn-primary:hover:not(:disabled) { background: #7f271f; }
+
+    /* Responsive + Sortable Table (Modern Web Guidance) */
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: min(62vh, 660px);
+      container-type: inline-size;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+    }
+
+    .table-wrapper:focus-visible { outline: 2px solid var(--madder); outline-offset: 2px; }
+
+    table.data-table {
+      inline-size: 100%;
+      min-inline-size: 780px;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    table.data-table caption {
+      text-align: start;
+      padding: 8px 12px;
+      font-family: var(--serif);
+      font-style: italic;
+      font-size: 0.85rem;
+      color: var(--sepia);
+      background: var(--surface);
+      border-block-end: 1px solid var(--rule);
+    }
+
+    table.data-table thead {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: var(--paper-deep);
+    }
+
+    table.data-table th,
+    table.data-table td {
+      padding: 7px 10px;
+      border-block-end: 1px solid var(--rule);
+      text-align: start;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+
+    table.data-table th:has(> button) {
+      padding: 0;
+    }
+
+    table.data-table th button[command="--sort"] {
+      appearance: none;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      inline-size: 100%;
+      min-block-size: 36px;
+      padding: 7px 10px;
+      border: 0;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-weight: 600;
+      font-size: 0.82rem;
+      text-align: start;
+      cursor: pointer;
+    }
+
+    table.data-table th button[command="--sort"]:hover { background: rgba(37, 30, 24, 0.05); }
+    table.data-table th button[command="--sort"]:focus-visible {
+      outline: 2px solid var(--madder);
+      outline-offset: -2px;
+    }
+
+    .sort-ind::after {
+      content: "↕";
+      opacity: 0.35;
+      font-size: 0.78em;
+    }
+
+    th[aria-sort="ascending"] .sort-ind::after {
+      content: "↑";
+      opacity: 1;
+      color: var(--madder);
+    }
+
+    th[aria-sort="descending"] .sort-ind::after {
+      content: "↓";
+      opacity: 1;
+      color: var(--madder);
+    }
+
+    table.data-table tbody tr { cursor: pointer; }
+    table.data-table tbody tr:hover td,
+    table.data-table tbody tr:hover th {
+      background: var(--surface-alt);
+    }
+
+    table.data-table tbody th {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      background: var(--surface);
+      font-weight: 600;
+      font-style: italic;
+      border-inline-end: 1px solid rgba(213, 200, 176, 0.55);
+    }
+
+    .num { text-align: end !important; font-family: var(--mono); font-size: 0.84rem; }
+    .muted { color: var(--sepia); }
+    .missing { color: var(--madder); font-weight: 600; }
+
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      margin-inline-end: 4px;
+      vertical-align: middle;
+    }
+
+    .b-alias { background: var(--amber-soft); color: var(--amber); }
+    .b-est { background: var(--paper-deep); color: var(--sepia); }
+    .b-red { background: var(--madder-soft); color: var(--madder); }
+    .b-amber { background: var(--amber-soft); color: var(--amber); }
+    .b-sch1 { background: var(--forest-soft); color: var(--forest); }
+    .b-bat { background: var(--bat-soft); color: var(--bat); }
+
+    .sr-status {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    @container (width < 600px) {
+      table.data-table,
+      table.data-table thead,
+      table.data-table tbody,
+      table.data-table tr,
+      table.data-table th,
+      table.data-table td {
+        display: block;
+      }
+      table.data-table { min-inline-size: 0; }
+      table.data-table thead { display: none; }
+      table.data-table tr {
+        margin-block-end: 10px;
+        border: 1px solid var(--rule);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      table.data-table tbody th {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 2;
+        background: var(--paper-deep);
+        border-inline-end: 0;
+      }
+      table.data-table td {
+        white-space: normal;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      table.data-table td[data-label]::before {
+        content: attr(data-label);
+        color: var(--sepia);
+        font-weight: 600;
+        font-size: 0.8rem;
+      }
+    }
+
+    /* Detail modal dialog (light dismiss) */
+    dialog#detail-dialog {
+      max-inline-size: min(980px, 95vw);
+      inline-size: 100%;
+      max-block-size: 88vh;
+      padding: 0;
+      border: 1px solid var(--rule);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 20px 60px rgba(37, 30, 24, 0.25);
+    }
+
+    dialog#detail-dialog::backdrop {
+      background: rgba(37, 30, 24, 0.5);
+      backdrop-filter: blur(2px);
+    }
+
+    .dialog-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--paper-deep);
+      border-block-end: 1px solid var(--rule);
+      position: sticky;
+      inset-block-start: 0;
+    }
+
+    .dialog-head h2 {
+      margin: 0;
+      font-family: var(--serif);
+      font-size: 1.35rem;
+    }
+
+    .dialog-head .sci-sub {
+      font-style: italic;
+      color: var(--sepia);
+      margin-block-start: 2px;
+    }
+
+    .dialog-body {
+      padding: 16px 18px 20px;
+      overflow: auto;
+    }
+
+    .detail-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 12px;
+      margin-block-start: 12px;
+    }
+
+    .detail-section {
+      background: #fffdf8;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .detail-section h3 {
+      margin: 0 0 8px;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--madder);
+      border-block-end: 1px solid var(--rule);
+      padding-block-end: 4px;
+    }
+
+    .kv-list {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 4px 12px;
+      margin: 0;
+      font-size: 0.85rem;
+    }
+
+    .kv-list dt { color: var(--sepia); }
+    .kv-list dd { margin: 0; font-weight: 500; word-break: break-word; }
+
+    /* SQL Console */
+    .sql-box {
+      inline-size: 100%;
+      min-block-size: 118px;
+      padding: 10px 12px;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      background: #fffdf8;
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 0.86rem;
+      resize: vertical;
+    }
+
+    .sql-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-block: 8px 12px;
+    }
+
+    .error-banner {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--madder-soft);
+      border: 1px solid var(--madder);
+      color: var(--madder);
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      margin-block-end: 10px;
+    }
+
+    /* Stats & Coverage cards */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+      margin-block-end: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+      padding: 14px;
+    }
+
+    .card h2 {
+      margin: 0 0 10px;
+      font-family: var(--serif);
+      font-size: 1.08rem;
+      border-block-end: 1px solid var(--rule);
+      padding-block-end: 6px;
+    }
+
+    .bar-row {
+      display: grid;
+      grid-template-columns: 110px 1fr 64px;
+      align-items: center;
+      gap: 8px;
+      margin-block: 5px;
+      font-size: 0.83rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .bar-track {
+      block-size: 8px;
+      border-radius: 999px;
+      background: var(--paper-deep);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      block-size: 100%;
+      background: var(--madder);
+      border-radius: 999px;
+    }
+
+    /* Audio QA cards */
+    .audio-grid {
+      display: grid;
+      gap: 14px;
+      margin-block-start: 12px;
+    }
+
+    .audio-card {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+
+    .audio-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      border-block-end: 1px solid var(--rule);
+      padding-block-end: 8px;
+      margin-block-end: 10px;
+    }
+
+    .audio-winners {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 12px;
+    }
+
+    .audio-slot {
+      background: #fffdf8;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 10px 12px;
+    }
+
+    .audio-metrics {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-block: 6px 8px;
+      font-size: 0.78rem;
+    }
+
+    .audio-player-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-block-start: 6px;
+    }
+
+    .audio-player-row audio {
+      height: 32px;
+      max-inline-size: 280px;
+      flex: 1 1 200px;
+    }
+
+    /* Artwork QA cards */
+    .artwork-grid {
+      display: grid;
+      gap: 16px;
+      margin-block-start: 12px;
+    }
+
+    .artwork-card {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+
+    .artwork-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px 14px;
+      border-block-end: 1px solid var(--rule);
+      padding-block-end: 10px;
+      margin-block-end: 12px;
+    }
+
+    .artwork-stage {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+      align-items: start;
+    }
+
+    .artwork-pane {
+      background: #fffdf8;
+      border: 1px solid var(--rule);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .artwork-pane-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    .artwork-frame {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-block-size: 260px;
+      max-block-size: 400px;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--rule);
+      overflow: hidden;
+    }
+
+    .artwork-frame.bg-slate {
+      background: #1e2329;
+      border-color: #2f3741;
+    }
+
+    .artwork-frame.bg-parchment {
+      background: var(--paper);
+    }
+
+    .artwork-frame.bg-checker {
+      background-color: #e8e6e0;
+      background-image:
+        linear-gradient(45deg, #c4c1ba 25%, transparent 25%),
+        linear-gradient(-45deg, #c4c1ba 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #c4c1ba 75%),
+        linear-gradient(-45deg, transparent 75%, #c4c1ba 75%);
+      background-size: 24px 24px;
+      background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+    }
+
+    .artwork-frame img {
+      display: block;
+      max-inline-size: 100%;
+      max-block-size: 376px;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+
+    .artwork-sync-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sync-progress {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--sepia);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sync-progress .bar-track {
+      flex: 1;
+      min-inline-size: 90px;
+    }
+
+    .artwork-meta {
+      font-size: 0.8rem;
+    }
+
+    .artwork-meta dt {
+      font-size: 0.76rem;
+    }
+
+    .artwork-meta dd {
+      font-family: var(--mono);
+      font-size: 0.77rem;
+      font-weight: 500;
+    }
+
+    pre.raw-json {
+      background: var(--paper-deep);
+      padding: 10px;
+      border-radius: 8px;
+      overflow: auto;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      max-block-size: 240px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="masthead">
+      <div class="brand">
+        <h1>Species SQLite Database Explorer</h1>
+        <p>Local read-only browser &amp; FTS5 / SQL tester for <code>assets/data/species.db.gz</code></p>
+      </div>
+      <div class="top-badges" id="top-badges">
+        <span class="stat-pill">Loading stats…</span>
+      </div>
+    </header>
+
+    <div class="tablist" role="tablist" aria-label="Explorer views">
+      <button type="button" role="tab" id="tab-explorer" aria-selected="true">Explorer</button>
+      <button type="button" role="tab" id="tab-audit" aria-selected="false">Gap-Fill Audit</button>
+      <button type="button" role="tab" id="tab-audio" aria-selected="false">Audio QA</button>
+      <button type="button" role="tab" id="tab-artwork" aria-selected="false">Artwork QA</button>
+      <button type="button" role="tab" id="tab-sql" aria-selected="false">SQL Console</button>
+      <button type="button" role="tab" id="tab-stats" aria-selected="false">Stats &amp; Coverage</button>
+    </div>
+
+    <main>
+      <!-- Explorer Tab -->
+      <section role="tabpanel" id="panel-explorer" aria-labelledby="tab-explorer" tabindex="0">
+        <div class="panel-inner">
+          <div class="controls-card">
+            <div class="search-row">
+              <div class="search-box">
+                <label class="sr-status" for="search-input">Search scientific name, alias, common name, family, habitat</label>
+                <input id="search-input" type="search" autocomplete="off" placeholder="Search scientific name, alias (e.g. Accipiter gentilis), common name, family, habitat…">
+                <span class="kbd-hint">Press /</span>
+              </div>
+              <label for="model-select" class="strip-label">Model</label>
+              <select id="model-select" class="control-select">
+                <option value="all">All models (Full DB)</option>
+              </select>
+              <label for="art-source-select" class="strip-label">Art Source</label>
+              <select id="art-source-select" class="control-select">
+                <option value="">All art sources</option>
+              </select>
+              <label for="audio-source-select" class="strip-label">Audio Source</label>
+              <select id="audio-source-select" class="control-select">
+                <option value="">All audio sources</option>
+              </select>
+            </div>
+
+            <div class="chip-strip" id="class-chips" role="group" aria-label="Filter by taxonomic class">
+              <span class="strip-label">Class</span>
+            </div>
+
+            <div class="chip-strip" id="flag-chips" role="group" aria-label="Filter by attribute">
+              <span class="strip-label">Filter</span>
+              <button type="button" class="chip" data-flag="" aria-pressed="true">All</button>
+              <button type="button" class="chip" data-flag="missing_mass" aria-pressed="false">Missing Mass</button>
+              <button type="button" class="chip" data-flag="mass_est" aria-pressed="false">Allometric Mass</button>
+              <button type="button" class="chip" data-flag="span_measured" aria-pressed="false">Measured Wingspan</button>
+              <button type="button" class="chip" data-flag="span_est" aria-pressed="false">Estimated Wingspan</button>
+              <button type="button" class="chip" data-flag="has_rspb" aria-pressed="false">RSPB UK</button>
+              <button type="button" class="chip" data-flag="has_wiki_p2" aria-pressed="false">Wiki P2</button>
+              <button type="button" class="chip" data-flag="bocc_red" aria-pressed="false">BoCC5 Red</button>
+              <button type="button" class="chip" data-flag="bocc_amber" aria-pressed="false">BoCC5 Amber</button>
+              <button type="button" class="chip" data-flag="sch1" aria-pressed="false">UK Schedule 1</button>
+              <button type="button" class="chip" data-flag="bat_plate" aria-pressed="false">Bat Plates</button>
+              <button type="button" class="chip" data-flag="has_fug" aria-pressed="false">Fugleramme</button>
+            </div>
+
+            <div class="chip-strip" id="media-chips" role="group" aria-label="Filter by artwork and sound coverage">
+              <span class="strip-label">Media &amp; Art</span>
+              <button type="button" class="chip" data-flag="has_artwork" aria-pressed="false">Has Artwork</button>
+              <button type="button" class="chip" data-flag="missing_artwork" aria-pressed="false">No Artwork</button>
+              <button type="button" class="chip" data-flag="has_animated" aria-pressed="false">Animated</button>
+              <button type="button" class="chip" data-flag="dr_rose_pipistrelle" aria-pressed="false">Dr. Rose Pipistrelle</button>
+              <button type="button" class="chip" data-flag="synced_ready" aria-pressed="false">Synced (Anim+Audio)</button>
+              <button type="button" class="chip" data-flag="has_audio" aria-pressed="false">Has Sound</button>
+              <button type="button" class="chip" data-flag="missing_audio" aria-pressed="false">Missing Sound</button>
+              <button type="button" class="chip" data-flag="has_variants" aria-pressed="false">Has Variants</button>
+            </div>
+
+            <div class="chip-strip" aria-label="Quick test shortcuts">
+              <span class="strip-label">Quick tests</span>
+              <button type="button" class="chip quick" id="quick-synced">Animated &amp; Synced</button>
+              <button type="button" class="chip quick" id="quick-drp">Dr. Rose Pipistrelle</button>
+              <button type="button" class="chip quick" id="quick-uk-no-art">UK Missing Art</button>
+              <button type="button" class="chip quick" id="quick-uk-no-audio">UK Missing Sound</button>
+              <button type="button" class="chip quick" id="quick-screenshot">5 Screenshot Species</button>
+              <button type="button" class="chip quick" id="quick-uk-missing">UK Perch Missing Mass</button>
+              <button type="button" class="chip quick" id="quick-insects">Insects (mg)</button>
+              <button type="button" class="chip quick" id="quick-bats">Bundled Bats</button>
+              <button type="button" class="chip quick" id="quick-reset">Reset</button>
+            </div>
+          </div>
+
+          <div class="toolbar-meta">
+            <div>
+              <span id="result-summary">Loading…</span>
+              <span id="query-timing" class="timing-pill">— ms</span>
+            </div>
+            <div>
+              <button type="button" class="btn-small" id="prev-page" disabled>Prev</button>
+              <span id="page-info" style="margin-inline: 8px;">Page 1</span>
+              <button type="button" class="btn-small" id="next-page" disabled>Next</button>
+            </div>
+          </div>
+
+          <div id="table-status" class="sr-status" role="status"></div>
+
+          <div tabindex="0" role="region" aria-labelledby="species-table-caption" class="table-wrapper">
+            <table id="species-table" class="data-table">
+              <caption id="species-table-caption">Matching species records — click any row for full SQLite columns &amp; aliases</caption>
+              <thead>
+                <tr>
+                  <th scope="col" aria-sort="ascending">
+                    <button type="button" aria-description="Sortable" commandfor="species-table" command="--sort" data-sort="sci">
+                      Scientific Name <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">
+                    <button type="button" aria-description="Sortable" commandfor="species-table" command="--sort" data-sort="common">
+                      Common Name <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">
+                    <button type="button" aria-description="Sortable" commandfor="species-table" command="--sort" data-sort="family">
+                      Order / Family <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">
+                    <button type="button" aria-description="Sortable" commandfor="species-table" command="--sort" data-sort="mass_g">
+                      Weight <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">
+                    <button type="button" aria-description="Sortable" commandfor="species-table" command="--sort" data-sort="wingspan_cm">
+                      Wingspan <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">
+                    <button type="button" aria-description="Sortable" commandfor="species-table" command="--sort" data-sort="rarity">
+                      IUCN / UK <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">
+                    <button type="button" aria-description="Sortable" commandfor="species-table" command="--sort" data-sort="gbif_count">
+                      GBIF Obs <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">
+                    <button type="button" aria-description="Sortable" commandfor="species-table" command="--sort" data-sort="art_source">
+                      Art Source <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                  <th scope="col">
+                    <button type="button" aria-description="Sortable" commandfor="species-table" command="--sort" data-sort="media_status">
+                      Media &amp; Audio <span class="sort-ind" aria-hidden="true"></span>
+                    </button>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="species-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Gap-Fill Audit Tab -->
+      <section role="tabpanel" id="panel-audit" aria-labelledby="tab-audit" hidden>
+        <div class="panel-inner">
+          <div class="controls-card">
+            <div class="search-row">
+              <div class="search-box">
+                <label class="sr-status" for="audit-search">Filter audit records by species or evidence</label>
+                <input id="audit-search" type="search" autocomplete="off" placeholder="Filter audit log by scientific/common name or quoted evidence…">
+              </div>
+              <select id="audit-field" class="control-select" aria-label="Filter by field">
+                <option value="">All fields</option>
+                <option value="wingspan_cm">wingspan_cm</option>
+                <option value="mass_g">mass_g</option>
+                <option value="length_cm">length_cm</option>
+              </select>
+              <select id="audit-source" class="control-select" aria-label="Filter by source">
+                <option value="">All sources</option>
+                <option value="rspb">RSPB (measured)</option>
+                <option value="wikipedia_prose">Wikipedia prose (extracted)</option>
+                <option value="curated_bats">Curated Bats (literature)</option>
+                <option value="curated_insects">Curated Insects (literature)</option>
+                <option value="avonet_allometric">AVONET wing_mm (estimated)</option>
+                <option value="amphibio_allometric">AmphiBIO allometry (estimated)</option>
+                <option value="wikidata">Wikidata fallback</option>
+              </select>
+              <select id="audit-conf" class="control-select" aria-label="Filter by confidence">
+                <option value="">All confidence</option>
+                <option value="measured">measured</option>
+                <option value="extracted">extracted</option>
+                <option value="estimated">estimated</option>
+                <option value="removed">removed / outlier</option>
+              </select>
+            </div>
+            <div class="chip-strip" id="audit-summary-chips"></div>
+          </div>
+
+          <div class="toolbar-meta">
+            <div>
+              <span id="audit-summary">Loading audit log…</span>
+              <span id="audit-timing" class="timing-pill">— ms</span>
+            </div>
+            <div>
+              <button type="button" class="btn-small" id="audit-prev" disabled>Prev</button>
+              <span id="audit-page" style="margin-inline: 8px;">Page 1</span>
+              <button type="button" class="btn-small" id="audit-next" disabled>Next</button>
+            </div>
+          </div>
+
+          <div tabindex="0" role="region" aria-labelledby="audit-caption" class="table-wrapper">
+            <table id="audit-table" class="data-table">
+              <caption id="audit-caption">Provenance ledger of every filled gap &amp; replaced outlier — click a row to inspect full species record</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Species</th>
+                  <th scope="col">Common</th>
+                  <th scope="col">Field</th>
+                  <th scope="col">Old / Replaced</th>
+                  <th scope="col">New Value</th>
+                  <th scope="col">Source</th>
+                  <th scope="col">Confidence</th>
+                  <th scope="col">Evidence</th>
+                </tr>
+              </thead>
+              <tbody id="audit-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Audio QA Tab -->
+      <section role="tabpanel" id="panel-audio" aria-labelledby="tab-audio" hidden>
+        <div class="panel-inner">
+          <div class="controls-card">
+            <div class="search-row">
+              <div class="search-box">
+                <label class="sr-status" for="audio-search">Filter curated audio species</label>
+                <input id="audio-search" type="search" autocomplete="off" placeholder="Filter by species, XC ID, recordist, or vocalisation type…">
+              </div>
+              <label for="audio-dataset" class="strip-label">Dataset</label>
+              <select id="audio-dataset" class="control-select" aria-label="Audio dataset"></select>
+              <label for="audio-order" class="strip-label">Order</label>
+              <select id="audio-order" class="control-select" aria-label="Filter by order">
+                <option value="">All orders</option>
+              </select>
+              <label for="audio-source" class="strip-label">Source</label>
+              <select id="audio-source" class="control-select" aria-label="Filter by audio source">
+                <option value="">All sources</option>
+              </select>
+              <label for="audio-sort" class="strip-label">Sort</label>
+              <select id="audio-sort" class="control-select" aria-label="Sort audio species">
+                <option value="sci">Species (A–Z)</option>
+                <option value="recent">Recently processed</option>
+                <option value="qa_asc">Lowest Primary QA</option>
+                <option value="qa_desc">Highest Primary QA</option>
+              </select>
+              <span id="audio-summary" class="stat-pill">Loading Audio QA…</span>
+              <span id="audio-status-msg" class="muted"></span>
+            </div>
+            <div id="audio-pipeline-log" style="margin-block-start: 10px;"></div>
+          </div>
+          <div class="toolbar-meta">
+            <div><span id="audio-page-summary">Showing 0 species</span></div>
+            <div>
+              <button type="button" class="btn-small" id="audio-prev" disabled>Prev</button>
+              <span id="audio-page" style="margin-inline: 8px;">Page 1 / 1</span>
+              <button type="button" class="btn-small" id="audio-next" disabled>Next</button>
+            </div>
+          </div>
+          <div id="audio-cards" class="audio-grid"></div>
+        </div>
+      </section>
+
+      <!-- Artwork QA Tab -->
+      <section role="tabpanel" id="panel-artwork" aria-labelledby="tab-artwork" hidden>
+        <div class="panel-inner">
+          <div class="controls-card">
+            <div class="search-row">
+              <div class="search-box">
+                <label class="sr-status" for="artwork-search">Filter species artwork and filenames</label>
+                <input id="artwork-search" type="search" autocomplete="off" placeholder="Filter by species, slug, filename (e.g. pica-pica, bubo-bubo), order, notes, or XC ID…">
+              </div>
+              <label for="artwork-dataset" class="strip-label">Audio Set</label>
+              <select id="artwork-dataset" class="control-select" aria-label="Audio dataset for artwork sync"></select>
+              <label for="artwork-sort" class="strip-label">Sort</label>
+              <select id="artwork-sort" class="control-select" aria-label="Sort artwork species">
+                <option value="recent">Recently processed</option>
+                <option value="anim_first">Animated first (A–Z)</option>
+                <option value="sci">Species (A–Z)</option>
+                <option value="bytes_desc">Largest WebP</option>
+              </select>
+              <span id="artwork-summary" class="stat-pill">Loading Artwork QA…</span>
+            </div>
+            <div class="chip-strip" id="artwork-filter-chips" role="group" aria-label="Filter artwork collection">
+              <span class="strip-label">Filter</span>
+              <button type="button" class="chip" data-art-filter="drp" aria-pressed="true">Animated &amp; Processed</button>
+              <button type="button" class="chip" data-art-filter="synced" aria-pressed="false">Synced (Anim + Slot 1)</button>
+              <button type="button" class="chip" data-art-filter="birds" aria-pressed="false">Birds</button>
+              <button type="button" class="chip" data-art-filter="bats" aria-pressed="false">Bats</button>
+              <button type="button" class="chip" data-art-filter="fugleramme" aria-pressed="false">Fugleramme Raw</button>
+              <button type="button" class="chip" data-art-filter="all" aria-pressed="false">All Artwork</button>
+            </div>
+            <div class="chip-strip" id="artwork-bg-chips" role="group" aria-label="Preview backdrop">
+              <span class="strip-label">Backdrop</span>
+              <button type="button" class="chip" data-art-bg="bg-slate" aria-pressed="true">Dark Slate (#1e2329)</button>
+              <button type="button" class="chip" data-art-bg="bg-parchment" aria-pressed="false">Parchment (#f6f1e6)</button>
+              <button type="button" class="chip" data-art-bg="bg-checker" aria-pressed="false">Checkerboard</button>
+            </div>
+          </div>
+          <div class="toolbar-meta">
+            <div><span id="artwork-page-summary">Showing 0 species</span></div>
+            <div>
+              <button type="button" class="btn-small" id="artwork-prev" disabled>Prev</button>
+              <span id="artwork-page" style="margin-inline: 8px;">Page 1 / 1</span>
+              <button type="button" class="btn-small" id="artwork-next" disabled>Next</button>
+            </div>
+          </div>
+          <div id="artwork-cards" class="artwork-grid"></div>
+        </div>
+      </section>
+
+      <!-- SQL Console Tab -->
+      <section role="tabpanel" id="panel-sql" aria-labelledby="tab-sql" hidden>
+        <div class="panel-inner">
+          <div class="controls-card">
+            <div class="chip-strip" id="sql-presets" aria-label="Sample SQL queries">
+              <span class="strip-label">Presets</span>
+            </div>
+            <label class="sr-status" for="sql-input">Read-only SQL query</label>
+            <textarea id="sql-input" class="sql-box" spellcheck="false"></textarea>
+            <div class="sql-actions">
+              <button type="button" class="btn-small btn-primary" id="run-sql">Run Query (Ctrl/Cmd+Enter)</button>
+              <span class="stat-pill">Read-only mode (<code>PRAGMA query_only = ON</code> · max 500 rows)</span>
+              <span id="sql-timing" class="timing-pill">— ms</span>
+              <span id="sql-count" class="muted"></span>
+            </div>
+          </div>
+          <div id="sql-error" class="error-banner" hidden></div>
+          <div id="sql-status" class="sr-status" role="status"></div>
+          <div tabindex="0" role="region" aria-labelledby="sql-table-caption" class="table-wrapper" style="margin-block-start: 10px;">
+            <table id="sql-table" class="data-table">
+              <caption id="sql-table-caption">SQL query output</caption>
+              <thead id="sql-thead"></thead>
+              <tbody id="sql-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Stats & Coverage Tab -->
+      <section role="tabpanel" id="panel-stats" aria-labelledby="tab-stats" hidden>
+        <div class="panel-inner">
+          <div class="stats-grid" id="stats-cards"></div>
+          <div class="card">
+            <h2>Model Coverage Report</h2>
+            <div tabindex="0" role="region" aria-labelledby="cov-caption" class="table-wrapper" style="max-block-size: none;">
+              <table class="data-table" style="min-inline-size: 640px;">
+                <caption id="cov-caption">Percentage of resolved model species carrying each field offline</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Model</th>
+                    <th scope="col">Species</th>
+                    <th scope="col">Mass</th>
+                    <th scope="col">Wingspan</th>
+                    <th scope="col">Length</th>
+                    <th scope="col">Order / Family</th>
+                    <th scope="col">Habitat</th>
+                    <th scope="col">Migration</th>
+                    <th scope="col">Breeding</th>
+                    <th scope="col">IUCN</th>
+                  </tr>
+                </thead>
+                <tbody id="cov-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Light-dismiss Species Detail Modal -->
+  <dialog id="detail-dialog" closedby="any" aria-labelledby="detail-title">
+    <div class="dialog-head">
+      <div>
+        <h2 id="detail-title">Species Detail</h2>
+        <div id="detail-subtitle" class="sci-sub"></div>
+      </div>
+      <button type="button" class="btn-small" id="detail-close">Close (Esc)</button>
+    </div>
+    <div class="dialog-body" id="detail-body"></div>
+  </dialog>
+
+  <script>
+    const state = {
+      q: '',
+      cls: 'all',
+      model: 'all',
+      flag: '',
+      artSource: '',
+      audioSource: '',
+      sort: 'sci',
+      dir: 'asc',
+      limit: 100,
+      offset: 0,
+      total: 0,
+      searchTimer: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function el(tag, attrs = {}, text = null) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (k === 'className') node.className = v;
+        else if (v !== null && v !== undefined) node.setAttribute(k, v);
+      }
+      if (text !== null && text !== undefined) node.textContent = String(text);
+      return node;
+    }
+
+    function formatWeight(grams) {
+      if (grams === null || grams === undefined) return '—';
+      if (grams >= 1000000) return `${(grams / 1000000).toFixed(1)} t`;
+      if (grams >= 1000) return `${(grams / 1000).toFixed(1)} kg`;
+      if (grams >= 10) return `${Math.round(grams)} g`;
+      if (grams >= 1) return `${grams.toFixed(1)} g`;
+      const mg = grams * 1000;
+      return mg >= 10 ? `${Math.round(mg)} mg` : `${mg.toFixed(1)} mg`;
+    }
+
+    function formatSpan(cm) {
+      if (cm === null || cm === undefined) return '—';
+      return cm >= 10 ? `${Math.round(cm)} cm` : `${cm.toFixed(1)} cm`;
+    }
+
+    function formatNum(n) {
+      if (n === null || n === undefined) return '—';
+      return Number(n).toLocaleString('en-GB');
+    }
+
+    // ---- Accessible Tabs ----
+    const tabs = [...document.querySelectorAll('[role="tab"]')];
+    const panels = [...document.querySelectorAll('[role="tabpanel"]')];
+
+    function activateTab(tab, focusTab = false) {
+      for (const t of tabs) {
+        const selected = t === tab;
+        t.setAttribute('aria-selected', selected ? 'true' : 'false');
+        t.tabIndex = selected ? 0 : -1;
+      }
+      for (const p of panels) {
+        p.hidden = p.getAttribute('aria-labelledby') !== tab.id;
+      }
+      if (focusTab) tab.focus();
+    }
+
+    for (const [idx, tab] of tabs.entries()) {
+      tab.tabIndex = idx === 0 ? 0 : -1;
+      tab.addEventListener('click', () => activateTab(tab));
+      tab.addEventListener('keydown', (e) => {
+        let next = null;
+        if (e.key === 'ArrowRight') next = tabs[(idx + 1) % tabs.length];
+        else if (e.key === 'ArrowLeft') next = tabs[(idx - 1 + tabs.length) % tabs.length];
+        else if (e.key === 'Home') next = tabs[0];
+        else if (e.key === 'End') next = tabs[tabs.length - 1];
+        if (next) {
+          e.preventDefault();
+          activateTab(next, true);
+        }
+      });
+    }
+
+    // ---- Load Stats & Coverage ----
+    async function loadStats() {
+      const res = await fetch('/api/stats');
+      const data = await res.json();
+      const s = data.summary || {};
+
+      const badges = $('top-badges');
+      badges.replaceChildren(
+        el('span', { className: 'stat-pill' }, `${formatNum(s.total_species)} species`),
+        el('span', { className: 'stat-pill' }, `${formatNum(data.aliasCount)} aliases`),
+        el('span', { className: 'stat-pill' }, `${(data.dbBytes / 1e6).toFixed(2)} MB .db${data.gzBytes ? ` / ${(data.gzBytes / 1e6).toFixed(2)} MB .gz` : ''}`),
+        el('span', { className: 'stat-pill' }, `${formatNum(s.has_mass)} with mass`)
+      );
+
+      // Model & media source dropdowns
+      const mSel = $('model-select');
+      mSel.replaceChildren(el('option', { value: 'all' }, `All species (${formatNum(s.total_species)})`));
+      for (const m of data.models || []) {
+        mSel.appendChild(el('option', { value: m.id }, `${m.label} (${formatNum(m.count)})`));
+      }
+      const artSel = $('art-source-select');
+      artSel.replaceChildren(el('option', { value: '' }, 'All art sources'));
+      for (const src of data.artworkSources || []) {
+        const lbl = src.id === 'Dr_Rose_Pipistrelle' ? 'Dr. Rose Pipistrelle' : src.id;
+        artSel.appendChild(el('option', { value: src.id }, `${lbl} (${formatNum(src.count)})`));
+      }
+      const audSel = $('audio-source-select');
+      audSel.replaceChildren(el('option', { value: '' }, 'All audio sources'));
+      for (const src of data.audioSources || []) {
+        audSel.appendChild(el('option', { value: src.id }, `${src.id} (${formatNum(src.count)})`));
+      }
+
+      // Class filter pills
+      const clsWrap = $('class-chips');
+      clsWrap.replaceChildren(el('span', { className: 'strip-label' }, 'Class'));
+      const allBtn = el('button', { type: 'button', className: 'chip', 'data-cls': 'all', 'aria-pressed': 'true' }, 'All');
+      clsWrap.appendChild(allBtn);
+      for (const item of (data.byClass || []).slice(0, 10)) {
+        clsWrap.appendChild(
+          el('button', {
+            type: 'button',
+            className: 'chip',
+            'data-cls': item.taxonClass,
+            'aria-pressed': 'false',
+          }, `${item.taxonClass} (${formatNum(item.count)})`)
+        );
+      }
+      clsWrap.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-cls]');
+        if (!btn) return;
+        state.cls = btn.dataset.cls;
+        state.offset = 0;
+        for (const b of clsWrap.querySelectorAll('button[data-cls]')) {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        }
+        fetchSpecies();
+      });
+
+      // Stats & Coverage Tab
+      const cards = $('stats-cards');
+      cards.replaceChildren();
+
+      const covCard = el('div', { className: 'card' });
+      covCard.appendChild(el('h2', {}, 'Database Highlights'));
+      const hlList = el('dl', { className: 'kv-list' });
+      const hlItems = [
+        ['Total Species', formatNum(s.total_species)],
+        ['Total Aliases', formatNum(data.aliasCount)],
+        ['Measured / Literature Mass', formatNum((s.has_mass || 0) - (s.mass_est || 0))],
+        ['Allometric Mass Est. (Amphibia)', formatNum(s.mass_est)],
+        ['Has Wingspan (Meas. / Est.)', `${formatNum(s.has_span_measured)} / ${formatNum(s.span_est)}`],
+        ['Has Body Length', formatNum(s.has_len)],
+        ['RSPB UK Fact Cards', formatNum(s.has_rspb)],
+        ...(s.rspbResearch > 0 ? [['RSPB Research Prose', formatNum(s.rspbResearch)]] : []),
+        ...(s.curatedAudioSpecies > 0 ? [['Curated Audio Species', formatNum(s.curatedAudioSpecies)]] : []),
+        ['Wikipedia 2nd Paragraph', formatNum(s.has_wiki_p2)],
+        ['Has IUCN Status', formatNum(s.has_iucn)],
+        ['UK BoCC5 Red / Amber', `${formatNum(s.bocc_red)} / ${formatNum(s.bocc_amber)}`],
+        ['UK Schedule 1', formatNum(s.sch1)],
+        ['Fugleramme Cut-outs', formatNum(s.has_fug)],
+        ['Bundled Bat Plates', formatNum(s.bat_plate)],
+      ];
+      for (const [k, v] of hlItems) {
+        hlList.append(el('dt', {}, k), el('dd', {}, v));
+      }
+      covCard.appendChild(hlList);
+      cards.appendChild(covCard);
+
+      const clsCard = el('div', { className: 'card' });
+      clsCard.appendChild(el('h2', {}, 'Breakdown by Taxonomic Class'));
+      const maxCls = Math.max(1, ...((data.byClass || []).map((c) => c.count)));
+      for (const c of (data.byClass || []).slice(0, 10)) {
+        const row = el('div', { className: 'bar-row' });
+        row.appendChild(el('span', {}, c.taxonClass));
+        const track = el('div', { className: 'bar-track' });
+        const fill = el('div', { className: 'bar-fill' });
+        fill.style.inlineSize = `${Math.max(2, (c.count / maxCls) * 100)}%`;
+        track.appendChild(fill);
+        row.append(track, el('span', { className: 'num' }, formatNum(c.count)));
+        clsCard.appendChild(row);
+      }
+      cards.appendChild(clsCard);
+
+      if (data.coverageReport && data.coverageReport.formats) {
+        const fmt = data.coverageReport.formats;
+        const fmtCard = el('div', { className: 'card' });
+        fmtCard.appendChild(el('h2', {}, '3 Compiled Formats (from data/raw/)'));
+        const fList = el('dl', { className: 'kv-list' });
+        fList.append(
+          el('dt', {}, '1. SQLite + FTS5'),
+          el('dd', {}, `${(fmt.sqlite.raw_bytes / 1e6).toFixed(2)} MB raw · ${(fmt.sqlite.gz_bytes / 1e6).toFixed(2)} MB .gz`),
+          el('dt', {}, '2. Split JSON (64 chunks)'),
+          el('dd', {}, `${((fmt.split_json.index_raw + fmt.split_json.chunks_raw) / 1e6).toFixed(2)} MB raw · ${Math.round(fmt.split_json.index_gz / 1e3)} KB idx + ${(fmt.split_json.chunks_gz / 1e6).toFixed(2)} MB chunks .gz`),
+          el('dt', {}, '3. Single JSON'),
+          el('dd', {}, `${(fmt.single_json.raw_bytes / 1e6).toFixed(2)} MB raw · ${(fmt.single_json.gz_bytes / 1e6).toFixed(2)} MB .gz`)
+        );
+        fmtCard.appendChild(fList);
+        cards.appendChild(fmtCard);
+      }
+
+      const covBody = $('cov-tbody');
+      covBody.replaceChildren();
+      const modelsCov = (data.coverageReport && data.coverageReport.models) || {};
+      for (const [mid, info] of Object.entries(modelsCov)) {
+        const p = info.pct || {};
+        const tr = el('tr');
+        tr.append(
+          el('th', { scope: 'row' }, mid),
+          el('td', { className: 'num', 'data-label': 'Species' }, formatNum(info.species)),
+          el('td', { className: 'num', 'data-label': 'Mass' }, `${p.mass ?? 0}%`),
+          el('td', { className: 'num', 'data-label': 'Wingspan' }, `${p.span ?? 0}%`),
+          el('td', { className: 'num', 'data-label': 'Length' }, `${p.len ?? 0}%`),
+          el('td', { className: 'num', 'data-label': 'Order/Family' }, `${p.tax ?? 0}%`),
+          el('td', { className: 'num', 'data-label': 'Habitat' }, `${p.hab ?? 0}%`),
+          el('td', { className: 'num', 'data-label': 'Migration' }, `${p.mig ?? 0}%`),
+          el('td', { className: 'num', 'data-label': 'Breeding' }, `${p.breed ?? 0}%`),
+          el('td', { className: 'num', 'data-label': 'IUCN' }, `${p.iucn ?? 0}%`)
+        );
+        covBody.appendChild(tr);
+      }
+    }
+
+    // ---- Fetch & Render Species Table ----
+    async function fetchSpecies() {
+      const qs = new URLSearchParams({
+        q: state.q,
+        cls: state.cls,
+        model: state.model,
+        flag: state.flag,
+        art_source: state.artSource,
+        audio_source: state.audioSource,
+        sort: state.sort,
+        dir: state.dir,
+        limit: String(state.limit),
+        offset: String(state.offset),
+      });
+      const res = await fetch(`/api/species?${qs.toString()}`);
+      const data = await res.json();
+      state.total = data.total || 0;
+      renderSpeciesTable(data);
+    }
+
+    function renderSpeciesTable(data) {
+      const tbody = $('species-tbody');
+      tbody.replaceChildren();
+      const rows = data.rows || [];
+
+      for (const r of rows) {
+        const tr = el('tr', { tabindex: '0' });
+        tr.addEventListener('click', () => openDetail(r.sci));
+        tr.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openDetail(r.sci);
+          }
+        });
+
+        const thSci = el('th', { scope: 'row' });
+        thSci.appendChild(document.createTextNode(r.sci));
+        if (r.matchedAlias) {
+          thSci.appendChild(document.createTextNode(' '));
+          thSci.appendChild(el('span', { className: 'badge b-alias' }, `via ${r.matchedAlias}`));
+        }
+
+        const tdCom = el('td', { 'data-label': 'Common Name' }, r.common || '—');
+        const taxText = [r.order_name, r.family].filter(Boolean).join(' / ') || r.taxon_class || '—';
+        const tdTax = el('td', { 'data-label': 'Order / Family' }, taxText);
+
+        const tdMass = el('td', { className: 'num', 'data-label': 'Weight' });
+        if (r.mass_g === null || r.mass_g === undefined) {
+          tdMass.appendChild(el('span', { className: 'missing' }, '—'));
+        } else {
+          tdMass.appendChild(document.createTextNode(formatWeight(r.mass_g)));
+          if (r.mass_est === 1) {
+            tdMass.appendChild(document.createTextNode(' '));
+            tdMass.appendChild(el('span', { className: 'badge b-est' }, 'est'));
+          }
+        }
+
+        const tdSpan = el('td', { className: 'num', 'data-label': 'Wingspan' });
+        if (r.wingspan_cm === null || r.wingspan_cm === undefined) {
+          tdSpan.textContent = '—';
+        } else {
+          tdSpan.appendChild(document.createTextNode(formatSpan(r.wingspan_cm)));
+          if (r.span_est === 1) {
+            tdSpan.appendChild(document.createTextNode(' '));
+            tdSpan.appendChild(el('span', { className: 'badge b-est' }, 'est'));
+          } else if (r.span_source === 'rspb') {
+            tdSpan.appendChild(document.createTextNode(' '));
+            tdSpan.appendChild(el('span', { className: 'badge b-sch1' }, 'RSPB'));
+          }
+        }
+
+        const tdCons = el('td', { 'data-label': 'IUCN / UK' });
+        let hasConsBadge = false;
+        if (r.iucn) {
+          tdCons.appendChild(document.createTextNode(r.iucn + ' '));
+          hasConsBadge = true;
+        }
+        if (r.bocc5 === 'red') {
+          tdCons.appendChild(el('span', { className: 'badge b-red' }, 'Red'));
+          hasConsBadge = true;
+        } else if (r.bocc5 === 'amber') {
+          tdCons.appendChild(el('span', { className: 'badge b-amber' }, 'Amber'));
+          hasConsBadge = true;
+        }
+        if (r.schedule1 === 1) {
+          tdCons.appendChild(el('span', { className: 'badge b-sch1' }, 'Sch1'));
+          hasConsBadge = true;
+        }
+        if (!hasConsBadge) tdCons.textContent = '—';
+
+        const tdOcc = el('td', { className: 'num', 'data-label': 'GBIF Obs' }, formatNum(r.gbif_count));
+
+        const tdArt = el('td', { 'data-label': 'Art Source' });
+        if (r.isDrp) {
+          tdArt.appendChild(el('span', { className: 'badge b-bat' }, 'Dr. Rose Pipistrelle'));
+          if (r.artOrigSource) tdArt.appendChild(el('span', { className: 'badge b-est' }, r.artOrigSource));
+        } else if (r.artSource) {
+          tdArt.appendChild(el('span', { className: 'badge b-est' }, r.artSource));
+        } else if (r.fugleramme_slug) {
+          tdArt.appendChild(el('span', { className: 'badge b-est' }, 'Fugleramme'));
+        }
+        if (r.hasAnimated) tdArt.appendChild(el('span', { className: 'badge b-sch1' }, r.animatedCount > 1 ? `Anim ×${r.animatedCount}` : 'Anim'));
+        if (r.variantCount > 0) tdArt.appendChild(el('span', { className: 'badge b-amber' }, `Var ×${r.variantCount}`));
+        if (r.habitat) tdArt.appendChild(el('span', { className: 'muted' }, r.habitat));
+        else if (!tdArt.children.length) tdArt.textContent = r.region || '—';
+
+        const tdMedia = el('td', { 'data-label': 'Media & Audio' });
+        if (r.hasSynced) {
+          tdMedia.appendChild(el('span', { className: 'badge b-sch1' }, 'Synced'));
+        }
+        if (r.hasAudio) {
+          const audLbl = r.audioSource ? `Sound (${r.audioSource})` : 'Sound';
+          tdMedia.appendChild(el('span', { className: 'badge b-sch1' }, audLbl));
+        } else {
+          tdMedia.appendChild(el('span', { className: 'muted' }, 'No Sound'));
+        }
+        if (r.rspb_slug) tdMedia.appendChild(el('span', { className: 'badge b-sch1' }, 'RSPB'));
+        if (r.bat_plate === 1) tdMedia.appendChild(el('span', { className: 'badge b-bat' }, 'Bat'));
+
+        tr.append(thSci, tdCom, tdTax, tdMass, tdSpan, tdCons, tdOcc, tdArt, tdMedia);
+        tbody.appendChild(tr);
+      }
+
+      const start = state.total === 0 ? 0 : state.offset + 1;
+      const end = Math.min(state.offset + rows.length, state.total);
+      const summary = `Showing ${formatNum(start)}–${formatNum(end)} of ${formatNum(state.total)} matching species`;
+      $('result-summary').textContent = summary;
+      $('query-timing').textContent = `${data.elapsedMs} ms`;
+      $('table-status').textContent = `${summary} in ${data.elapsedMs} milliseconds`;
+
+      const page = Math.floor(state.offset / state.limit) + 1;
+      const pages = Math.max(1, Math.ceil(state.total / state.limit));
+      $('page-info').textContent = `Page ${formatNum(page)} / ${formatNum(pages)}`;
+      $('prev-page').disabled = state.offset <= 0;
+      $('next-page').disabled = state.offset + state.limit >= state.total;
+    }
+
+    // ---- Sortable Table Headers (Invoker Commands + click fallback) ----
+    const speciesTable = $('species-table');
+    function handleSort(button) {
+      const col = button.dataset.sort;
+      if (!col) return;
+      const th = button.closest('th');
+      if (state.sort === col) {
+        state.dir = state.dir === 'asc' ? 'desc' : 'asc';
+      } else {
+        state.sort = col;
+        state.dir = (col === 'mass_g' || col === 'wingspan_cm' || col === 'gbif_count' || col === 'media_status') ? 'desc' : 'asc';
+      }
+      state.offset = 0;
+      for (const h of speciesTable.tHead.rows[0].cells) h.removeAttribute('aria-sort');
+      th.setAttribute('aria-sort', state.dir === 'asc' ? 'ascending' : 'descending');
+      fetchSpecies();
+    }
+
+    speciesTable.addEventListener('command', (e) => {
+      if (e.command === '--sort' && e.source) handleSort(e.source);
+    });
+    if (!('commandForElement' in HTMLButtonElement.prototype)) {
+      for (const btn of speciesTable.tHead.querySelectorAll('button[command="--sort"]')) {
+        btn.addEventListener('click', () => handleSort(btn));
+      }
+    }
+
+    // ---- Search, Filter, Pagination & Quick Presets ----
+    $('search-input').addEventListener('input', (e) => {
+      state.q = e.target.value;
+      state.offset = 0;
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(fetchSpecies, 110);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        activateTab($('tab-explorer'));
+        $('search-input').focus();
+      }
+    });
+
+    $('model-select').addEventListener('change', (e) => {
+      state.model = e.target.value;
+      state.offset = 0;
+      fetchSpecies();
+    });
+
+    $('art-source-select').addEventListener('change', (e) => {
+      state.artSource = e.target.value;
+      state.offset = 0;
+      fetchSpecies();
+    });
+
+    $('audio-source-select').addEventListener('change', (e) => {
+      state.audioSource = e.target.value;
+      state.offset = 0;
+      fetchSpecies();
+    });
+
+    function syncFlagButtons(activeFlag) {
+      for (const b of document.querySelectorAll('#flag-chips button[data-flag], #media-chips button[data-flag]')) {
+        b.setAttribute('aria-pressed', b.dataset.flag === activeFlag ? 'true' : 'false');
+      }
+    }
+
+    $('flag-chips').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-flag]');
+      if (!btn) return;
+      state.flag = btn.dataset.flag;
+      state.offset = 0;
+      syncFlagButtons(state.flag);
+      fetchSpecies();
+    });
+
+    $('media-chips').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-flag]');
+      if (!btn) return;
+      state.flag = state.flag === btn.dataset.flag ? '' : btn.dataset.flag;
+      state.offset = 0;
+      syncFlagButtons(state.flag);
+      fetchSpecies();
+    });
+
+    function setFilterUI({ q = '', cls = 'all', model = 'all', flag = '', artSource = '', audioSource = '', sort = 'sci', dir = 'asc' }) {
+      state.q = q;
+      state.cls = cls;
+      state.model = model;
+      state.flag = flag;
+      state.artSource = artSource;
+      state.audioSource = audioSource;
+      state.sort = sort;
+      state.dir = dir;
+      state.offset = 0;
+      $('search-input').value = q;
+      $('model-select').value = model;
+      $('art-source-select').value = artSource;
+      $('audio-source-select').value = audioSource;
+      for (const b of $('class-chips').querySelectorAll('button[data-cls]')) {
+        b.setAttribute('aria-pressed', b.dataset.cls === cls ? 'true' : 'false');
+      }
+      syncFlagButtons(flag);
+      for (const h of speciesTable.tHead.rows[0].cells) {
+        const b = h.querySelector('button[data-sort]');
+        if (b && b.dataset.sort === sort) h.setAttribute('aria-sort', dir === 'asc' ? 'ascending' : 'descending');
+        else h.removeAttribute('aria-sort');
+      }
+      fetchSpecies();
+    }
+
+    $('quick-synced').addEventListener('click', () => {
+      setFilterUI({ flag: 'synced_ready', sort: 'media_status', dir: 'desc' });
+    });
+    $('quick-drp').addEventListener('click', () => {
+      setFilterUI({ flag: 'dr_rose_pipistrelle', sort: 'art_source', dir: 'asc' });
+    });
+    $('quick-uk-no-art').addEventListener('click', () => {
+      const modelVal = [...$('model-select').options].some((o) => o.value === 'perch-v2-uk') ? 'perch-v2-uk' : 'all';
+      setFilterUI({ model: modelVal, flag: 'missing_artwork', sort: 'gbif_count', dir: 'desc' });
+    });
+    $('quick-uk-no-audio').addEventListener('click', () => {
+      const modelVal = [...$('model-select').options].some((o) => o.value === 'perch-v2-uk') ? 'perch-v2-uk' : 'all';
+      setFilterUI({ model: modelVal, flag: 'missing_audio', sort: 'gbif_count', dir: 'desc' });
+    });
+
+    $('quick-screenshot').addEventListener('click', () => {
+      setFilterUI({ q: 'Astur gentilis, Coloeus monedula, Bufo bufo, Thinornis dubius, Ardea ibis' });
+    });
+    $('quick-uk-missing').addEventListener('click', () => {
+      const modelVal = [...$('model-select').options].some((o) => o.value === 'perch-v2-uk') ? 'perch-v2-uk' : 'all';
+      setFilterUI({ model: modelVal, flag: 'missing_mass' });
+    });
+    $('quick-insects').addEventListener('click', () => {
+      setFilterUI({ cls: 'Insecta', sort: 'mass_g', dir: 'asc' });
+    });
+    $('quick-bats').addEventListener('click', () => {
+      setFilterUI({ cls: 'Mammalia', flag: 'bat_plate', sort: 'mass_g', dir: 'asc' });
+    });
+    $('quick-reset').addEventListener('click', () => setFilterUI({}));
+
+    $('prev-page').addEventListener('click', () => {
+      state.offset = Math.max(0, state.offset - state.limit);
+      fetchSpecies();
+    });
+    $('next-page').addEventListener('click', () => {
+      state.offset += state.limit;
+      fetchSpecies();
+    });
+
+    // ---- Light-Dismiss Species Detail <dialog> ----
+    const dialog = $('detail-dialog');
+    $('detail-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      stopActiveArtworkSync();
+      for (const aud of dialog.querySelectorAll('audio')) {
+        if (aud._winTimer) {
+          clearInterval(aud._winTimer);
+          aud._winTimer = null;
+        }
+        aud.pause();
+      }
+    });
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      dialog.addEventListener('click', (event) => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const inside = rect.top <= event.clientY && event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX && event.clientX <= rect.left + rect.width;
+        if (!inside) dialog.close();
+      });
+    }
+
+    function addKvSection(parent, title, pairs) {
+      const filtered = pairs.filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== false);
+      if (filtered.length === 0) return;
+      const box = el('div', { className: 'detail-section' });
+      box.appendChild(el('h3', {}, title));
+      const dl = el('dl', { className: 'kv-list' });
+      for (const [k, v] of filtered) {
+        dl.append(el('dt', {}, k), el('dd', {}, v));
+      }
+      box.appendChild(dl);
+      parent.appendChild(box);
+    }
+
+    async function openDetail(sci) {
+      const res = await fetch(`/api/species/${encodeURIComponent(sci)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const s = data.species;
+
+      $('detail-title').textContent = s.common ? `${s.common} (${s.sci})` : s.sci;
+      $('detail-subtitle').textContent = [s.sci, s.authority, `DB lookup ${data.elapsedMs} ms`].filter(Boolean).join(' · ');
+
+      const body = $('detail-body');
+      body.replaceChildren();
+
+      if ((data.models && data.models.length) || (data.aliases && data.aliases.length)) {
+        const metaStrip = el('div', { className: 'chip-strip', style: 'margin-block-end: 8px;' });
+        if (data.matchedAlias) {
+          metaStrip.appendChild(el('span', { className: 'badge b-alias' }, `Queried via alias: ${data.matchedAlias}`));
+        }
+        for (const m of data.models || []) {
+          metaStrip.appendChild(el('span', { className: 'stat-pill' }, m));
+        }
+        for (const a of (data.aliases || []).slice(0, 8)) {
+          metaStrip.appendChild(el('span', { className: 'badge b-est' }, `alias: ${a}`));
+        }
+        if ((data.aliases || []).length > 8) {
+          metaStrip.appendChild(el('span', { className: 'muted' }, `+${data.aliases.length - 8} more aliases`));
+        }
+        body.appendChild(metaStrip);
+      }
+
+      if (data.artwork || (data.referenceAudio && data.referenceAudio.length)) {
+        const mediaSection = el('div', { className: 'detail-section', style: 'margin-block-end: 12px;' });
+        const art = data.artwork || {};
+        mediaSection.appendChild(el('h3', {}, 'Artwork, Animation & Curated Audio (Single Source of Truth)'));
+        if (art.processedAt || art.notes || art.collection) {
+          const sumLine = [
+            art.collection || null,
+            art.processedAt ? `Processed: ${formatDateIso(art.processedAt)}` : null,
+            art.notes || null,
+          ].filter(Boolean).join(' · ');
+          mediaSection.appendChild(el('div', { className: 'muted', style: 'font-size: 0.8rem; margin-block-end: 8px;' }, sumLine));
+        }
+        mediaSection.appendChild(buildSpeciesMediaShowcase({
+          sci: s.sci,
+          common: s.common,
+          collection: art.collection || '',
+          credit: art.credit || '',
+          originalArtist: art.originalArtist || null,
+          originalUrl: art.originalUrl || null,
+          taxon: art.taxon || (s.bat_plate === 1 ? 'bat' : 'bird'),
+          notes: art.notes || '',
+          processedAt: art.processedAt || null,
+          staticArt: art.staticArt || null,
+          animatedArt: art.animatedArt || null,
+          animatedVariants: art.animatedVariants || [],
+          originalArt: art.originalArt || null,
+          variants: art.variants || [],
+          audioDataset: data.audioDataset || 'audio',
+          audioClips: data.referenceAudio || [],
+          slot1: data.slot1 || null,
+          hasSyncedAudio: Boolean(data.hasSyncedAudio),
+        }, { showBackdropToggle: true, defaultBg: artworkBg || 'bg-slate' }));
+        body.appendChild(mediaSection);
+      }
+
+      const grid = el('div', { className: 'detail-grid' });
+      addKvSection(grid, 'Taxonomy & Discovery', [
+        ['Canonical', s.sci],
+        ['Class', s.taxon_class],
+        ['Order', s.order_name],
+        ['Family', s.family],
+        ['Authority', s.authority],
+        ['GBIF Key', s.gbif_key],
+        ['Wikidata ID', s.wikidata_id],
+      ]);
+      addKvSection(grid, 'Size & Morphology', [
+        ['Body Mass', s.mass_g !== null ? `${formatWeight(s.mass_g)}${s.mass_est === 1 ? ' (allometric est.)' : ''} [${s.mass_g} g · ${s.mass_source || '?'}]` : null],
+        ['Wingspan', s.wingspan_cm !== null ? `${formatSpan(s.wingspan_cm)}${s.span_est === 1 ? ' (est.)' : ''} [${s.span_source || '?'}]` : null],
+        ['Body Length', s.length_cm !== null ? `${s.length_cm} cm [${s.len_source || '?'}]` : null],
+        ['Wing Length', s.wing_mm !== null ? `${s.wing_mm} mm` : null],
+        ['Beak (Culmen)', s.beak_mm !== null ? `${s.beak_mm} mm` : null],
+        ['Tail', s.tail_mm !== null ? `${s.tail_mm} mm` : null],
+        ['Tarsus', s.tarsus_mm !== null ? `${s.tarsus_mm} mm` : null],
+        ['Hand-Wing Index', s.hwi],
+      ]);
+      addKvSection(grid, 'Ecology & Movement', [
+        ['Habitat', s.habitat],
+        ['Habitat Density', s.habitat_density],
+        ['Primary Lifestyle', s.lifestyle],
+        ['Diet', s.diet],
+        ['Foraging Strata', s.strata],
+        ['Activity', s.activity],
+        ['Migration', s.migration],
+        ['Native Region', s.region],
+      ]);
+      addKvSection(grid, 'Breeding & Conservation', [
+        ['Clutch / Litter', s.clutch_min !== null ? (s.clutch_min === s.clutch_max ? `${s.clutch_min}` : `${s.clutch_min}–${s.clutch_max}`) : null],
+        ['Broods / Year', s.broods],
+        ['Incubation / Gest.', s.incubation_d !== null ? `${s.incubation_d} d` : null],
+        ['Fledging / Weaning', s.fledging_d !== null ? `${s.fledging_d} d` : null],
+        ['Max Longevity', s.lifespan_y !== null ? `${s.lifespan_y} y` : null],
+        ['IUCN Red List', s.iucn],
+        ['GBIF Occurrences', formatNum(s.gbif_count)],
+        ['UK BoCC5', s.bocc5],
+        ['UK Schedule 1', s.schedule1 === 1 ? 'Protected (Schedule 1)' : null],
+        ['UK Guilds', s.guilds],
+      ]);
+      addKvSection(grid, 'Artwork & UK Field Facts', [
+        ['Feather Colours', s.colour_tags],
+        ['Beak / Leg Colour', [s.beak_colour, s.leg_colour].filter(Boolean).join(' / ')],
+        ['UK Breeding / Winter', [s.uk_breeding, s.uk_wintering].filter(Boolean).join(' · ')],
+        ['UK Months Present', s.uk_months],
+        ['Fugleramme Slug', s.fugleramme_slug],
+        ['Bundled Bat Plate', s.bat_plate === 1 ? 'Yes (Dr. Rose Pipistrelle)' : null],
+        ['RSPB Slug', s.rspb_slug],
+        ['Wikipedia Title', s.wiki_title],
+      ]);
+      body.appendChild(grid);
+
+      if (s.wiki_blurb || s.wiki_p2) {
+        const wikiBox = el('div', { className: 'detail-section', style: 'margin-block-start: 12px;' });
+        wikiBox.appendChild(el('h3', {}, 'Wikipedia Text (Archived Raw Article Extracts)'));
+        if (s.wiki_blurb) {
+          const pB = el('p', { style: 'margin: 4px 0 8px;' });
+          pB.append(el('strong', {}, 'App blurb: '), document.createTextNode(s.wiki_blurb));
+          wikiBox.appendChild(pB);
+        }
+        if (s.wiki_p2) {
+          const p2 = el('p', { style: 'margin: 4px 0;' });
+          p2.append(el('strong', {}, '2nd Paragraph: '), document.createTextNode(s.wiki_p2));
+          wikiBox.appendChild(p2);
+        }
+        body.appendChild(wikiBox);
+      }
+
+      if (data.rspbResearch) {
+        const r = data.rspbResearch;
+        const rspbBox = el('div', { className: 'detail-section', style: 'margin-block-start: 12px;' });
+        rspbBox.appendChild(el('h3', {}, 'RSPB UK Field Guide (Research Archive)'));
+
+        const addProseBlock = (heading, text, bulletize = false) => {
+          if (!text) return;
+          const wrap = el('div', { style: 'margin: 8px 0 10px;' });
+          wrap.appendChild(el('strong', { style: 'display: block; margin-bottom: 3px; color: var(--forest);' }, heading));
+          if (bulletize && text.includes('\n• ')) {
+            const ul = el('ul', { style: 'margin: 4px 0 0 18px; padding: 0;' });
+            const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+            for (const line of lines) {
+              ul.appendChild(el('li', { style: 'margin-bottom: 4px;' }, line.replace(/^•\s*/, '')));
+            }
+            wrap.appendChild(ul);
+          } else {
+            for (const para of text.split(/\n{2,}/)) {
+              const cleanP = para.trim();
+              if (cleanP) wrap.appendChild(el('p', { style: 'margin: 0 0 6px; white-space: pre-line;' }, cleanP));
+            }
+          }
+          rspbBox.appendChild(wrap);
+        };
+
+        addProseBlock('How to identify', r.how_to_identify);
+        addProseBlock('Key features to look out for', r.key_features, true);
+        addProseBlock('Did you know?', r.did_you_know);
+        addProseBlock('Behaviour', r.behaviour);
+        addProseBlock('Where and when to see them', r.where_to_see);
+        addProseBlock('Conservation status', r.conservation_note);
+
+        const kf = r.keyFacts || {};
+        const kfPairs = [
+          ['Beak', kf.beak],
+          ['Conservation status', kf.conservationStatus || r.conservation_status],
+          ['Diet', kf.diet || r.diet],
+          ['Feather', kf.feather],
+          ['Leg', kf.leg],
+          ['Length', kf.length],
+          ['Habitats', kf.naturalHabitats],
+          ['UK breeding birds', kf.ukBreedingBirds],
+          ['UK wintering', kf.ukWintering],
+          ['UK passage', kf.ukPassage],
+          ['Weight', kf.weight],
+          ['Wingspan', kf.wingspan],
+          ['Protected by', kf.protectedBy || r.protected_by],
+        ].filter(([, v]) => v);
+        if (kfPairs.length) {
+          const kfWrap = el('div', { style: 'margin-block-start: 10px;' });
+          kfWrap.appendChild(el('strong', { style: 'display: block; margin-bottom: 4px; color: var(--forest);' }, 'RSPB Key Facts'));
+          const dl = el('dl', { className: 'kv-list' });
+          for (const [k, v] of kfPairs) {
+            dl.append(el('dt', {}, k), el('dd', {}, v));
+          }
+          kfWrap.appendChild(dl);
+          rspbBox.appendChild(kfWrap);
+        }
+
+        const primaryTitles = ['key feature', 'did you know', 'behaviour', 'behavior', 'where and when', 'difficulty rating', 'conservation status'];
+        const extraSections = (r.sections || []).filter((sec) => {
+          const t = (sec.title || '').toLowerCase();
+          return sec.text && !primaryTitles.some((pt) => t.includes(pt));
+        });
+        if (extraSections.length) {
+          const secDetails = el('details', { style: 'margin-block-start: 8px;' });
+          secDetails.appendChild(el('summary', { style: 'cursor: pointer; color: var(--sepia);' }, `Additional RSPB sections (${extraSections.length})`));
+          for (const sec of extraSections) {
+            const blk = el('div', { style: 'margin: 6px 0;' });
+            blk.appendChild(el('strong', {}, sec.title || sec.area || 'Section'));
+            blk.appendChild(el('p', { style: 'margin: 2px 0; white-space: pre-line;' }, sec.text));
+            secDetails.appendChild(blk);
+          }
+          rspbBox.appendChild(secDetails);
+        }
+        body.appendChild(rspbBox);
+      }
+
+      if (data.gapFills && data.gapFills.length) {
+        const gapBox = el('div', { className: 'detail-section', style: 'margin-block-start: 12px;' });
+        gapBox.appendChild(el('h3', {}, 'Gap-Fill Provenance & Audit Trail'));
+        const dl = el('dl', { className: 'kv-list' });
+        for (const g of data.gapFills) {
+          const valStr = g.old_value ? `${g.old_value} → ${g.new_value}` : g.new_value;
+          dl.append(
+            el('dt', {}, `${g.field} (${g.source})`),
+            el('dd', {}, `${valStr} [${g.confidence}] — ${g.evidence}`)
+          );
+        }
+        gapBox.appendChild(dl);
+        body.appendChild(gapBox);
+      }
+
+      if (s.wiki_url || s.wiki_title || s.rspb_slug) {
+        const p = el('p', { style: 'margin-block: 12px 6px; display: flex; flex-wrap: wrap; gap: 16px;' });
+        if (s.wiki_url || s.wiki_title) {
+          const wHref = s.wiki_url || `https://en.wikipedia.org/wiki/${encodeURIComponent(s.wiki_title)}`;
+          p.appendChild(el('a', {
+            href: wHref,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            style: 'color: var(--madder); font-weight: 600;',
+          }, `Wikipedia: ${(s.wiki_title || s.sci).replaceAll('_', ' ')}`));
+        }
+        if (s.rspb_slug) {
+          p.appendChild(el('a', {
+            href: `https://www.rspb.org.uk/birds-and-wildlife/${encodeURIComponent(s.rspb_slug)}`,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            style: 'color: var(--forest); font-weight: 600;',
+          }, `RSPB A–Z: ${s.rspb_slug}`));
+        }
+        body.appendChild(p);
+      }
+
+      const rawDetails = el('details', { style: 'margin-block-start: 10px;' });
+      rawDetails.appendChild(el('summary', { style: 'cursor: pointer; color: var(--sepia);' }, 'Raw SQLite row JSON'));
+      rawDetails.appendChild(el('pre', { className: 'raw-json' }, JSON.stringify(s, null, 2)));
+      body.appendChild(rawDetails);
+
+      dialog.showModal();
+    }
+
+    // ---- Read-only SQL Console ----
+    const SQL_PRESETS = [
+      {
+        label: '5 Screenshot Species',
+        sql: `-- Resolves both canonical names and Perch/V3 aliases (Astur gentilis, etc.)\nWITH q(name) AS (VALUES ('Astur gentilis'),('Coloeus monedula'),('Bufo bufo'),('Thinornis dubius'),('Ardea ibis'))\nSELECT q.name AS queried, s.sci AS canonical, s.common, s.order_name, s.family, s.mass_g, s.wingspan_cm, s.schedule1\nFROM q\nLEFT JOIN aliases a ON a.alias = q.name\nLEFT JOIN species s ON s.sci = COALESCE(a.canonical, q.name);`,
+      },
+      {
+        label: 'Top 25 Heaviest',
+        sql: `SELECT sci, common, taxon_class, family, mass_g, ROUND(mass_g / 1000.0, 1) AS mass_kg\nFROM species\nWHERE mass_g IS NOT NULL\nORDER BY mass_g DESC\nLIMIT 25;`,
+      },
+      {
+        label: '25 Lightest (mg)',
+        sql: `SELECT sci, common, taxon_class, family, mass_g, ROUND(mass_g * 1000.0, 2) AS mass_mg\nFROM species\nWHERE mass_g IS NOT NULL\nORDER BY mass_g ASC\nLIMIT 25;`,
+      },
+      {
+        label: 'UK Schedule 1',
+        sql: `SELECT sci, common, family, mass_g, wingspan_cm, bocc5, gbif_count\nFROM species\nWHERE schedule1 = 1\nORDER BY sci ASC;`,
+      },
+      {
+        label: 'UK BoCC5 Red',
+        sql: `SELECT sci, common, family, mass_g, wingspan_cm, iucn, gbif_count\nFROM species\nWHERE bocc5 = 'red'\nORDER BY sci ASC;`,
+      },
+      {
+        label: 'Bundled Bat Plates',
+        sql: `SELECT sci, common, family, mass_g, wingspan_cm, iucn, gbif_count\nFROM species\nWHERE bat_plate = 1\nORDER BY sci ASC;`,
+      },
+      {
+        label: 'FTS5: nocturnal forest',
+        sql: `SELECT s.sci, s.common, s.taxon_class, s.family, s.habitat, s.activity, s.mass_g\nFROM species_fts f\nJOIN species s ON s.rowid = f.rowid\nWHERE species_fts MATCH 'nocturnal OR forest'\nORDER BY rank\nLIMIT 50;`,
+      },
+      {
+        label: 'RSPB Kingfisher Prose',
+        sql: `SELECT sci, common_name, how_to_identify, key_features, did_you_know, behaviour, diet, key_facts_json\nFROM rspb_research\nWHERE slug = 'kingfisher';`,
+      },
+      {
+        label: 'All RSPB Research (265)',
+        sql: `SELECT sci, common_name, slug, diet, CASE WHEN how_to_identify IS NOT NULL THEN 'yes' END AS id_text, CASE WHEN key_features IS NOT NULL THEN 'yes' END AS features, CASE WHEN did_you_know IS NOT NULL THEN 'yes' END AS dyk, CASE WHEN behaviour IS NOT NULL THEN 'yes' END AS behaviour\nFROM rspb_research\nORDER BY common_name;`,
+      },
+      {
+        label: 'Class Breakdown',
+        sql: `SELECT COALESCE(taxon_class, 'Unknown') AS taxon_class,\n       COUNT(*) AS species,\n       SUM(CASE WHEN mass_g IS NOT NULL THEN 1 ELSE 0 END) AS with_mass,\n       SUM(CASE WHEN wingspan_cm IS NOT NULL THEN 1 ELSE 0 END) AS with_span,\n       ROUND(AVG(mass_g), 1) AS avg_mass_g\nFROM species\nGROUP BY taxon_class\nORDER BY species DESC;`,
+      },
+    ];
+
+    const presetWrap = $('sql-presets');
+    for (const p of SQL_PRESETS) {
+      const btn = el('button', { type: 'button', className: 'chip' }, p.label);
+      btn.addEventListener('click', () => {
+        $('sql-input').value = p.sql;
+        runSql();
+      });
+      presetWrap.appendChild(btn);
+    }
+    $('sql-input').value = SQL_PRESETS[0].sql;
+
+    async function runSql() {
+      const sql = $('sql-input').value;
+      const errBox = $('sql-error');
+      errBox.hidden = true;
+      const res = await fetch('/api/sql', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sql }),
+      });
+      const data = await res.json();
+      $('sql-timing').textContent = `${data.elapsedMs ?? 0} ms`;
+      if (data.error) {
+        errBox.textContent = data.error;
+        errBox.hidden = false;
+        $('sql-count').textContent = '';
+        $('sql-thead').replaceChildren();
+        $('sql-tbody').replaceChildren();
+        return;
+      }
+
+      const thead = $('sql-thead');
+      const tbody = $('sql-tbody');
+      thead.replaceChildren();
+      tbody.replaceChildren();
+
+      const htr = el('tr');
+      for (const col of data.columns || []) {
+        htr.appendChild(el('th', { scope: 'col' }, col));
+      }
+      thead.appendChild(htr);
+
+      for (const row of data.rows || []) {
+        const tr = el('tr');
+        row.forEach((val, idx) => {
+          const colName = data.columns[idx];
+          const text = val === null || val === undefined ? 'NULL' : String(val);
+          const td = el(idx === 0 ? 'th' : 'td', idx === 0 ? { scope: 'row' } : { 'data-label': colName }, text);
+          if (val === null || val === undefined) td.classList.add('muted');
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      }
+
+      const msg = `${formatNum(data.rowCount)} rows${data.truncated ? ' (capped at 500)' : ''}`;
+      $('sql-count').textContent = msg;
+      $('sql-status').textContent = `${msg} in ${data.elapsedMs} milliseconds`;
+    }
+
+    $('run-sql').addEventListener('click', runSql);
+    $('sql-input').addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        runSql();
+      }
+    });
+
+    // ---- Gap-Fill Audit Tab ----
+    const auditState = { q: '', field: '', source: '', confidence: '', limit: 100, offset: 0, total: 0, timer: null };
+
+    async function loadAudit() {
+      const qs = new URLSearchParams({
+        q: auditState.q,
+        field: auditState.field,
+        source: auditState.source,
+        confidence: auditState.confidence,
+        limit: String(auditState.limit),
+        offset: String(auditState.offset),
+      });
+      const res = await fetch(`/api/audit?${qs.toString()}`);
+      const data = await res.json();
+      auditState.total = data.total || 0;
+      const tbody = $('audit-tbody');
+      tbody.replaceChildren();
+      for (const r of data.rows || []) {
+        const tr = el('tr', { tabindex: '0' });
+        tr.addEventListener('click', () => openDetail(r.sci));
+        tr.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openDetail(r.sci);
+          }
+        });
+        tr.append(
+          el('th', { scope: 'row' }, r.sci),
+          el('td', { 'data-label': 'Common' }, r.common || '—'),
+          el('td', { 'data-label': 'Field' }, r.field),
+          el('td', { 'data-label': 'Old / Replaced' }, r.old_value || 'missing'),
+          el('td', { className: 'num', 'data-label': 'New Value' }, r.new_value),
+          el('td', { 'data-label': 'Source' }, r.source),
+          el('td', { 'data-label': 'Confidence' }, r.confidence),
+          el('td', { 'data-label': 'Evidence', style: 'white-space: normal; min-inline-size: 240px;' }, r.evidence)
+        );
+        tbody.appendChild(tr);
+      }
+      const start = auditState.total === 0 ? 0 : auditState.offset + 1;
+      const end = Math.min(auditState.offset + (data.rows || []).length, auditState.total);
+      $('audit-summary').textContent = `Showing ${formatNum(start)}–${formatNum(end)} of ${formatNum(auditState.total)} logged gap-fills`;
+      $('audit-timing').textContent = `${data.elapsedMs} ms`;
+      const page = Math.floor(auditState.offset / auditState.limit) + 1;
+      const pages = Math.max(1, Math.ceil(auditState.total / auditState.limit));
+      $('audit-page').textContent = `Page ${formatNum(page)} / ${formatNum(pages)}`;
+      $('audit-prev').disabled = auditState.offset <= 0;
+      $('audit-next').disabled = auditState.offset + auditState.limit >= auditState.total;
+    }
+
+    $('audit-search').addEventListener('input', (e) => {
+      auditState.q = e.target.value;
+      auditState.offset = 0;
+      clearTimeout(auditState.timer);
+      auditState.timer = setTimeout(loadAudit, 120);
+    });
+    for (const [id, key] of [['audit-field', 'field'], ['audit-source', 'source'], ['audit-conf', 'confidence']]) {
+      $(id).addEventListener('change', (e) => {
+        auditState[key] = e.target.value;
+        auditState.offset = 0;
+        loadAudit();
+      });
+    }
+    $('audit-prev').addEventListener('click', () => {
+      auditState.offset = Math.max(0, auditState.offset - auditState.limit);
+      loadAudit();
+    });
+    $('audit-next').addEventListener('click', () => {
+      auditState.offset += auditState.limit;
+      loadAudit();
+    });
+
+    // ---- Audio QA Tab ----
+    let audioQaData = null;
+    let audioDataset = 'audio';
+    let audioOrderFilter = '';
+    let audioSourceFilter = '';
+    let audioSort = 'sci';
+    let audioPage = 0;
+    const AUDIO_PAGE_SIZE = 15;
+
+    function playWindow(audioEl, startSec, endSec) {
+      if (!audioEl) return;
+      if (audioEl._winTimer) {
+        clearInterval(audioEl._winTimer);
+        audioEl._winTimer = null;
+      }
+      audioEl.currentTime = startSec || 0;
+      audioEl.play().catch(() => {});
+      if (endSec > startSec) {
+        audioEl._winTimer = setInterval(() => {
+          if (audioEl.paused || audioEl.currentTime >= endSec) {
+            if (audioEl.currentTime >= endSec) audioEl.pause();
+            clearInterval(audioEl._winTimer);
+            audioEl._winTimer = null;
+          }
+        }, 120);
+      }
+    }
+
+    async function sendAudioOverride(sci, xcId, action) {
+      const res = await fetch('/api/audio-qa/override', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sci, xcId, action }),
+      });
+      const out = await res.json();
+      if (out.error) {
+        $('audio-status-msg').textContent = `Error: ${out.error}`;
+        return;
+      }
+      $('audio-status-msg').textContent = `Saved ${action} for ${sci} (XC${xcId}) — re-run build_species_data.py to bake into SQLite.`;
+      await loadAudioQa();
+    }
+
+    function buildMetricBadges(c) {
+      const strip = el('div', { className: 'audio-metrics' });
+      const pill = (txt, cls = 'stat-pill') => el('span', { className: cls }, txt);
+      const srcName = c.source || 'Xeno-canto';
+      strip.appendChild(pill(srcName, srcName === 'Xeno-canto' ? 'stat-pill' : 'badge b-amber'));
+      strip.appendChild(pill(`QA ${c.qa_score}`, c.qa_score >= 70 ? 'badge b-sch1' : 'badge b-amber'));
+      if (c.xc_quality) strip.appendChild(pill(`XC Grade ${c.xc_quality}`));
+      if (c.snr_db !== null && c.snr_db !== undefined) strip.appendChild(pill(`SNR ${c.snr_db} dB`));
+      if (c.floor_db !== null && c.floor_db !== undefined) strip.appendChild(pill(`Floor ${c.floor_db} dBFS`));
+      if (c.rumble_db !== null && c.rumble_db !== undefined) strip.appendChild(pill(`Rumble ${c.rumble_db >= 0 ? '+' : ''}${c.rumble_db} dB`));
+      if (c.quiet_flatness !== null && c.quiet_flatness !== undefined) strip.appendChild(pill(`Quiet hiss ${c.quiet_flatness.toFixed(2)}`));
+      if (c.gain_db !== null && c.gain_db !== undefined) strip.appendChild(pill(`Gain ${c.gain_db >= 0 ? '+' : ''}${c.gain_db} dB`));
+      if (c.processedAvailable && c.processed_lufs !== null && c.processed_lufs !== undefined) {
+        const kb = Math.round((c.processedBytes || c.processed_bytes || 0) / 1024);
+        strip.appendChild(pill(`Norm ${c.processed_lufs} LUFS · HPF ${c.hpf_hz || '?'}Hz · ${kb} KB`, 'badge b-sch1'));
+      }
+      if (c.p_target !== null && c.p_target !== undefined) strip.appendChild(pill(`BN ${c.p_target.toFixed(2)}`));
+      if (c.max_other !== null && c.max_other !== undefined) {
+        strip.appendChild(pill(`Other ${c.max_other.toFixed(2)}${c.other_species ? ` (${c.other_species})` : ''}`));
+      }
+      if (c.speech_prob !== null && c.speech_prob !== undefined) strip.appendChild(pill(`VAD ${c.speech_prob.toFixed(2)}`));
+      if (c.license) strip.appendChild(pill(c.license.replace('https://creativecommons.org/licenses/', 'CC ').replace(/\/$/, '')));
+      if (c.is_rspb === 1) strip.appendChild(pill('RSPB pick', 'badge b-sch1'));
+      if (c.rejected_reason) strip.appendChild(pill(`Rejected: ${c.rejected_reason}`, 'badge b-red'));
+      return strip;
+    }
+
+    function formatClipId(id) {
+      const s = String(id || '');
+      return /^\d+$/.test(s) ? `XC${s}` : s;
+    }
+
+    function buildAudioPlayerRow(c, datasetName = 'audio') {
+      const cid = formatClipId(c.xc_id);
+      const dsQuery = datasetName && datasetName !== 'audio' ? `?dataset=${encodeURIComponent(datasetName)}` : '';
+      const rawSrc = c.localAvailable ? `/api/audio-file/${encodeURIComponent(cid)}.mp3${dsQuery}` : c.url;
+      if (c.processedAvailable) {
+        const procSrc = `/api/audio-file/${encodeURIComponent(cid)}_slot${c.slot || 1}.m4a${dsQuery}`;
+        const outer = el('div', { style: 'display: grid; gap: 6px; margin-block-start: 6px;' });
+        const ctrlRow = el('div', { className: 'audio-player-row', style: 'margin-block-start: 0;' });
+        const audioEl = el('audio', { controls: '', preload: 'none', src: procSrc });
+        const modeTag = el('span', { className: 'badge b-sch1' }, 'Normalised .m4a');
+        const normBtn = el('button', { type: 'button', className: 'btn-small btn-primary' }, `Normalised .m4a${c.processed_duration_sec ? ` (${c.processed_duration_sec}s)` : ''}`);
+        const rawBtn = el('button', { type: 'button', className: 'btn-small' }, `Raw .mp3 (${c.start_sec}–${c.end_sec}s)`);
+
+        normBtn.addEventListener('click', () => {
+          if (audioEl._winTimer) {
+            clearInterval(audioEl._winTimer);
+            audioEl._winTimer = null;
+          }
+          if (audioEl.getAttribute('src') !== procSrc) {
+            audioEl.setAttribute('src', procSrc);
+            audioEl.load();
+          }
+          modeTag.className = 'badge b-sch1';
+          modeTag.textContent = 'Normalised .m4a';
+          normBtn.className = 'btn-small btn-primary';
+          rawBtn.className = 'btn-small';
+          audioEl.currentTime = 0;
+          audioEl.play().catch(() => {});
+        });
+
+        rawBtn.addEventListener('click', () => {
+          if (audioEl.getAttribute('src') !== rawSrc) {
+            audioEl.setAttribute('src', rawSrc);
+            audioEl.load();
+          }
+          modeTag.className = 'badge b-est';
+          modeTag.textContent = 'Original Raw .mp3';
+          normBtn.className = 'btn-small';
+          rawBtn.className = 'btn-small btn-primary';
+          playWindow(audioEl, c.start_sec, c.end_sec);
+        });
+
+        ctrlRow.append(modeTag, audioEl);
+        const btnRow = el('div', { style: 'display: flex; flex-wrap: wrap; gap: 6px; align-items: center;' });
+        btnRow.append(normBtn, rawBtn);
+        outer.append(ctrlRow, btnRow);
+        return outer;
+      }
+      const wrap = el('div', { className: 'audio-player-row' });
+      const audioEl = el('audio', { controls: '', preload: 'none', src: rawSrc });
+      const winBtn = el('button', { type: 'button', className: 'btn-small' }, `Play Best Window (${c.start_sec}–${c.end_sec}s)`);
+      winBtn.addEventListener('click', () => playWindow(audioEl, c.start_sec, c.end_sec));
+      wrap.append(audioEl, winBtn);
+      return wrap;
+    }
+
+    function renderAudioQa() {
+      const container = $('audio-cards');
+      const logHost = $('audio-pipeline-log');
+      container.replaceChildren();
+      logHost.replaceChildren();
+      if (!audioQaData) return;
+      const dsSel = $('audio-dataset');
+      if (dsSel && Array.isArray(audioQaData.datasets)) {
+        dsSel.replaceChildren();
+        for (const ds of audioQaData.datasets) {
+          dsSel.appendChild(el('option', { value: ds.id }, ds.label));
+        }
+        dsSel.value = audioQaData.dataset || audioDataset;
+      }
+      const sum = audioQaData.summary || {};
+      $('audio-summary').textContent = `${formatNum(sum.speciesCount || 0)} species · ${formatNum(sum.winnerCount || 0)} primary clips · Avg QA ${sum.avgQa ?? 0} · Avg SNR ${sum.avgSnr ?? 0} dB · Avg BN ${sum.avgBirdnet ?? 0}`;
+
+      const man = audioQaData.manifest || null;
+      const reports = audioQaData.orderReports || [];
+      if (man || reports.length) {
+        const metaStrip = el('div', { className: 'chip-strip', style: 'margin-block-end: 6px;' });
+        metaStrip.appendChild(el('span', { className: 'strip-label' }, 'Pipeline Log'));
+        if (man && man.generated_at) metaStrip.appendChild(el('span', { className: 'stat-pill' }, `Last processed: ${man.generated_at}`));
+        const pip = (man && man.pipeline) || {};
+        if (pip.birdnet_model) metaStrip.appendChild(el('span', { className: 'stat-pill' }, `Models: ${pip.birdnet_model} + ${pip.vad_model || 'Silero VAD'}`));
+        if (pip.sources && pip.sources.length) metaStrip.appendChild(el('span', { className: 'stat-pill' }, `Sources: ${pip.sources.join(', ')}`));
+        if (pip.parameters) metaStrip.appendChild(el('span', { className: 'stat-pill' }, `Scoring: ${pip.parameters.scoring_version || 'v2'} (W1=${pip.parameters.wave1 ?? '?'}, W2=${pip.parameters.wave2 ?? '?'})`));
+        if (sum.processedCount) metaStrip.appendChild(el('span', { className: 'badge b-sch1' }, `Processed: ${sum.processedCount} normalised .m4a clips`));
+        logHost.appendChild(metaStrip);
+        for (const rep of reports) {
+          const rDet = el('details', { style: 'margin-block-start: 6px;' });
+          rDet.appendChild(el('summary', { style: 'cursor: pointer; color: var(--sepia); font-size: 0.85rem;' }, `Report: ${rep.path}`));
+          rDet.appendChild(el('pre', { className: 'raw-json', style: 'max-block-size: 360px; margin-block-start: 6px;' }, rep.content));
+          logHost.appendChild(rDet);
+        }
+      }
+
+      const ordSel = $('audio-order');
+      if (ordSel) {
+        const orderCounts = new Map();
+        for (const sp of (audioQaData.species || [])) {
+          const o = sp.order_name || 'Unknown';
+          orderCounts.set(o, (orderCounts.get(o) || 0) + 1);
+        }
+        const prevOrd = audioOrderFilter;
+        ordSel.replaceChildren(el('option', { value: '' }, `All orders (${(audioQaData.species || []).length})`));
+        for (const [ord, cnt] of [...orderCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+          ordSel.appendChild(el('option', { value: ord }, `${ord} (${cnt})`));
+        }
+        ordSel.value = orderCounts.has(prevOrd) ? prevOrd : '';
+        audioOrderFilter = ordSel.value;
+      }
+
+      const srcSel = $('audio-source');
+      if (srcSel) {
+        const srcCounts = new Map();
+        let nonXcCount = 0;
+        for (const sp of (audioQaData.species || [])) {
+          const spSrcs = new Set((sp.winners || []).map((w) => w.source || 'Xeno-canto'));
+          if (spSrcs.size === 0) spSrcs.add('Xeno-canto');
+          if ([...spSrcs].some((s) => s !== 'Xeno-canto')) nonXcCount += 1;
+          for (const s of spSrcs) {
+            srcCounts.set(s, (srcCounts.get(s) || 0) + 1);
+          }
+        }
+        const prevSrc = audioSourceFilter;
+        srcSel.replaceChildren(el('option', { value: '' }, `All sources (${(audioQaData.species || []).length})`));
+        if (nonXcCount > 0) {
+          srcSel.appendChild(el('option', { value: '__non_xc__' }, `Non-Xeno-canto fallback (${nonXcCount})`));
+        }
+        for (const [src, cnt] of [...srcCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
+          srcSel.appendChild(el('option', { value: src }, `${src} (${cnt})`));
+        }
+        const validSrc = prevSrc === '__non_xc__' ? nonXcCount > 0 : srcCounts.has(prevSrc);
+        srcSel.value = validSrc ? prevSrc : '';
+        audioSourceFilter = srcSel.value;
+      }
+
+      const q = ($('audio-search').value || '').trim().toLowerCase();
+      const filtered = (audioQaData.species || []).filter((sp) => {
+        if (audioOrderFilter && (sp.order_name || 'Unknown') !== audioOrderFilter) return false;
+        if (audioSourceFilter) {
+          const spSrcs = (sp.winners || []).map((w) => w.source || 'Xeno-canto');
+          if (audioSourceFilter === '__non_xc__') {
+            if (!spSrcs.some((s) => s !== 'Xeno-canto')) return false;
+          } else if (!spSrcs.includes(audioSourceFilter)) {
+            return false;
+          }
+        }
+        if (!q) return true;
+        const hay = [
+          sp.sci,
+          sp.common,
+          sp.order_name,
+          ...sp.winners.map((w) => `${formatClipId(w.xc_id)} ${w.source || ''} ${w.recordist} ${w.label}`),
+          ...sp.candidates.map((c) => `${formatClipId(c.xc_id)} ${c.source || ''} ${c.recordist} ${c.raw_type}`),
+        ].join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+
+      const primaryMinQa = (sp) => {
+        const prim = (sp.winners || []).filter((w) => (w.slot || 1) <= 2);
+        return prim.length ? Math.min(...prim.map((w) => w.qa_score ?? 0)) : 0;
+      };
+      if (audioSort === 'recent') {
+        filtered.sort((a, b) => (b.processedAt || '').localeCompare(a.processedAt || '') || a.sci.localeCompare(b.sci));
+      } else if (audioSort === 'qa_asc') {
+        filtered.sort((a, b) => primaryMinQa(a) - primaryMinQa(b) || a.sci.localeCompare(b.sci));
+      } else if (audioSort === 'qa_desc') {
+        filtered.sort((a, b) => primaryMinQa(b) - primaryMinQa(a) || a.sci.localeCompare(b.sci));
+      } else {
+        filtered.sort((a, b) => a.sci.localeCompare(b.sci));
+      }
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / AUDIO_PAGE_SIZE));
+      if (audioPage >= totalPages) audioPage = totalPages - 1;
+      if (audioPage < 0) audioPage = 0;
+      const startIdx = audioPage * AUDIO_PAGE_SIZE;
+      const pageItems = filtered.slice(startIdx, startIdx + AUDIO_PAGE_SIZE);
+
+      $('audio-page-summary').textContent = filtered.length
+        ? `Showing ${startIdx + 1}–${startIdx + pageItems.length} of ${formatNum(filtered.length)} species`
+        : 'Showing 0 species';
+      $('audio-page').textContent = `Page ${audioPage + 1} / ${totalPages}`;
+      $('audio-prev').disabled = audioPage <= 0;
+      $('audio-next').disabled = audioPage + 1 >= totalPages;
+
+      if (!pageItems.length) {
+        container.appendChild(el('div', { className: 'card' }, 'No curated audio records match yet. Run curate_audio.py and build_species_data.py.'));
+        return;
+      }
+
+      for (const sp of pageItems) {
+        const card = el('article', { className: 'audio-card' });
+        const head = el('div', { className: 'audio-card-head' });
+        const title = el('div', {});
+        title.append(
+          el('strong', { style: 'font-size: 1.04rem; font-family: var(--serif);' }, `${sp.common || sp.sci} `),
+          el('span', { className: 'muted', style: 'font-style: italic;' }, `(${sp.sci})`),
+          sp.order_name ? el('span', { className: 'stat-pill', style: 'margin-inline-start: 8px;' }, sp.order_name) : ''
+        );
+        if (sp.processedAt || sp.xcPoolSize !== undefined || sp.rspbXcId || sp.waves_run) {
+          const subLog = el('div', { className: 'muted', style: 'font-size: 0.78rem; margin-block-start: 4px;' }, [
+            sp.processedAt ? `Processed: ${sp.processedAt}` : null,
+            sp.waves_run ? `Wave ${sp.waves_run}` : null,
+            sp.elapsed_sec !== undefined && sp.elapsed_sec !== null ? `${sp.elapsed_sec}s` : null,
+            sp.xcPoolSize !== undefined && sp.xcPoolSize !== null ? `XC A/B pool: ${sp.xcPoolSize}` : null,
+            sp.rspbXcId ? `RSPB ref: XC${sp.rspbXcId}` : 'No RSPB audio',
+          ].filter(Boolean).join(' · '));
+          title.appendChild(subLog);
+        }
+        const linkBtn = el('button', { type: 'button', className: 'btn-small' }, 'Species Detail');
+        linkBtn.addEventListener('click', () => openDetail(sp.sci));
+        head.append(title, linkBtn);
+        card.appendChild(head);
+
+        const activeDs = audioQaData.dataset || audioDataset;
+        const primaryWinners = (sp.winners || []).filter((w) => (w.slot || 1) <= 2);
+        const altWinners = (sp.winners || []).filter((w) => (w.slot || 1) > 2);
+
+        const winnersGrid = el('div', { className: 'audio-winners' });
+        for (const w of primaryWinners) {
+          const box = el('div', { className: 'audio-slot' });
+          const slotHead = el('div', { style: 'display: flex; justify-content: space-between; gap: 8px; align-items: baseline;' });
+          slotHead.appendChild(el('strong', {}, `Slot ${w.slot}: ${w.label} · ${formatClipId(w.xc_id)}`));
+          if (w.page_url) {
+            slotHead.appendChild(el('a', { href: w.page_url, target: '_blank', rel: 'noopener noreferrer', style: 'font-size: 0.78rem; color: var(--madder);' }, `${w.source || 'Source'} ↗`));
+          }
+          box.appendChild(slotHead);
+          box.appendChild(el('div', { className: 'muted', style: 'font-size: 0.8rem;' }, [w.recordist, w.location, `${w.duration_sec}s`].filter(Boolean).join(' · ')));
+          if (w.localPath) {
+            box.appendChild(el('div', { className: 'muted', style: 'font-size: 0.74rem; font-family: var(--mono); word-break: break-all;' }, w.localPath));
+          }
+          box.appendChild(buildMetricBadges(w));
+          box.appendChild(buildAudioPlayerRow(w, activeDs));
+          winnersGrid.appendChild(box);
+        }
+        card.appendChild(winnersGrid);
+
+        if (altWinners.length) {
+          const altDet = el('details', { style: 'margin-block-start: 10px;' });
+          altDet.appendChild(el('summary', { style: 'cursor: pointer; color: var(--forest); font-size: 0.86rem; font-weight: 600;' }, `Alternate recordings (Slots 3–${altWinners[altWinners.length - 1].slot}: ${altWinners.length} clips)`));
+          let altBuilt = false;
+          altDet.addEventListener('toggle', () => {
+            if (!altDet.open || altBuilt) return;
+            altBuilt = true;
+            const altGrid = el('div', { className: 'audio-winners', style: 'margin-block-start: 8px;' });
+            for (const w of altWinners) {
+              const box = el('div', { className: 'audio-slot' });
+              const slotHead = el('div', { style: 'display: flex; justify-content: space-between; gap: 8px; align-items: baseline;' });
+              slotHead.appendChild(el('strong', {}, `Slot ${w.slot}: ${w.label} · ${formatClipId(w.xc_id)}`));
+              if (w.page_url) {
+                slotHead.appendChild(el('a', { href: w.page_url, target: '_blank', rel: 'noopener noreferrer', style: 'font-size: 0.78rem; color: var(--madder);' }, `${w.source || 'Source'} ↗`));
+              }
+              box.appendChild(slotHead);
+              box.appendChild(el('div', { className: 'muted', style: 'font-size: 0.8rem;' }, [w.recordist, w.location, `${w.duration_sec}s`].filter(Boolean).join(' · ')));
+              box.appendChild(buildMetricBadges(w));
+              box.appendChild(buildAudioPlayerRow(w, activeDs));
+              altGrid.appendChild(box);
+            }
+            altDet.appendChild(altGrid);
+          });
+          card.appendChild(altDet);
+        }
+
+        if (sp.candidates && sp.candidates.length) {
+          const det = el('details', { style: 'margin-block-start: 10px;' });
+          det.appendChild(el('summary', { style: 'cursor: pointer; color: var(--sepia); font-size: 0.86rem;' }, `All scored candidates (${sp.candidates.length}) — promote or reject`));
+          let candBuilt = false;
+          det.addEventListener('toggle', () => {
+            if (!det.open || candBuilt) return;
+            candBuilt = true;
+            const candList = el('div', { style: 'display: grid; gap: 8px; margin-block-start: 8px;' });
+            for (const c of sp.candidates) {
+              const row = el('div', { style: 'padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; background: #faf6eb;' });
+              const cTop = el('div', { style: 'display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center;' });
+              cTop.appendChild(el('span', { style: 'font-weight: 600; font-size: 0.84rem;' },
+                `${formatClipId(c.xc_id)} · ${c.label}${c.raw_type ? ` (${c.raw_type})` : ''}${c.selected_slot ? ` · WINNER S${c.selected_slot}` : ''}`));
+              const btns = el('div', { style: 'display: flex; gap: 6px; flex-wrap: wrap;' });
+              for (const [act, lbl] of [['promote_1', 'Slot 1'], ['promote_2', 'Slot 2'], ['reject', 'Reject'], ['clear', 'Clear']]) {
+                const b = el('button', { type: 'button', className: 'btn-small' }, lbl);
+                b.addEventListener('click', () => sendAudioOverride(sp.sci, c.xc_id, act));
+                btns.appendChild(b);
+              }
+              cTop.appendChild(btns);
+              row.appendChild(cTop);
+              row.appendChild(el('div', { className: 'muted', style: 'font-size: 0.78rem;' }, [c.recordist, c.location, `${c.duration_sec}s`, c.localPath].filter(Boolean).join(' · ')));
+              row.appendChild(buildMetricBadges(c));
+              row.appendChild(buildAudioPlayerRow(c, activeDs));
+              candList.appendChild(row);
+            }
+            det.appendChild(candList);
+          });
+          card.appendChild(det);
+        }
+        if (sp.metadataPath) {
+          const mDet = el('details', { style: 'margin-block-start: 6px;' });
+          mDet.appendChild(el('summary', { style: 'cursor: pointer; color: var(--sepia); font-size: 0.84rem;' }, `Processing log JSON (${sp.metadataPath})`));
+          let metaLoaded = false;
+          mDet.addEventListener('toggle', async () => {
+            if (!mDet.open || metaLoaded) return;
+            metaLoaded = true;
+            const pre = el('pre', { className: 'raw-json', style: 'max-block-size: 280px; margin-block-start: 6px;' }, 'Loading metadata.json…');
+            mDet.appendChild(pre);
+            try {
+              const r = await fetch(`/api/audio-meta/${encodeURIComponent(sp.sci)}?dataset=${encodeURIComponent(activeDs)}`);
+              const j = await r.json();
+              pre.textContent = JSON.stringify(j, null, 2);
+            } catch (err) {
+              pre.textContent = `Error loading metadata: ${err}`;
+            }
+          });
+          card.appendChild(mDet);
+        }
+        container.appendChild(card);
+      }
+    }
+
+    async function loadAudioQa() {
+      const res = await fetch(`/api/audio-qa?dataset=${encodeURIComponent(audioDataset)}`);
+      audioQaData = await res.json();
+      renderAudioQa();
+    }
+
+    $('audio-search').addEventListener('input', () => {
+      audioPage = 0;
+      renderAudioQa();
+    });
+    $('audio-order').addEventListener('change', (e) => {
+      audioOrderFilter = e.target.value || '';
+      audioPage = 0;
+      renderAudioQa();
+    });
+    $('audio-source').addEventListener('change', (e) => {
+      audioSourceFilter = e.target.value || '';
+      audioPage = 0;
+      renderAudioQa();
+    });
+    $('audio-sort').addEventListener('change', (e) => {
+      audioSort = e.target.value || 'sci';
+      audioPage = 0;
+      renderAudioQa();
+    });
+    $('audio-prev').addEventListener('click', () => {
+      audioPage = Math.max(0, audioPage - 1);
+      renderAudioQa();
+    });
+    $('audio-next').addEventListener('click', () => {
+      audioPage += 1;
+      renderAudioQa();
+    });
+    $('audio-dataset').addEventListener('change', (e) => {
+      audioDataset = e.target.value || 'audio';
+      audioOrderFilter = '';
+      audioSourceFilter = '';
+      audioPage = 0;
+      loadAudioQa();
+    });
+
+    // Boot
+    loadStats();
+    fetchSpecies();
+    loadAudit();
+    loadAudioQa();
+
+    // ---- Artwork QA Tab ----
+    let artworkQaData = null;
+    let artworkDataset = '';
+    let artworkFilter = 'drp';
+    let artworkBg = 'bg-slate';
+    let artworkSort = 'recent';
+    let artworkPage = 0;
+    const ARTWORK_PAGE_SIZE = 12;
+    let activeSyncStop = null;
+
+    function formatBytes(bytes) {
+      if (bytes === null || bytes === undefined) return '—';
+      if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(2)} MB`;
+      if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${bytes} B`;
+    }
+
+    function formatDateIso(isoStr) {
+      if (!isoStr) return '—';
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return isoStr;
+      return `${d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} (${isoStr})`;
+    }
+
+    function stopActiveArtworkSync() {
+      if (typeof activeSyncStop === 'function') {
+        const fn = activeSyncStop;
+        activeSyncStop = null;
+        fn();
+      }
+    }
+
+    function buildArtMetaList(art) {
+      const dl = el('dl', { className: 'kv-list artwork-meta' });
+      const dims = art.width && art.height ? `${art.width} × ${art.height} px` : '—';
+      const timing = art.isAnimated
+        ? `${art.frames} frames · ${art.durationMs} ms (${(art.durationMs / 1000).toFixed(2)} s)`
+        : (art.hasAlpha ? 'Static · RGBA transparent' : 'Static · RGB');
+      const rows = [
+        ['Filename', art.relPath || art.file || '—'],
+        ['Dimensions', dims],
+        ['Format', timing],
+        ['Size', formatBytes(art.bytes)],
+        ['Processed', formatDateIso(art.mtime)],
+      ];
+      for (const [k, v] of rows) {
+        dl.append(el('dt', {}, k), el('dd', {}, v));
+      }
+      return dl;
+    }
+
+    function buildSpeciesMediaShowcase(sp, { showBackdropToggle = false, defaultBg = artworkBg } = {}) {
+      const root = el('div', {});
+      let localBg = defaultBg || 'bg-slate';
+
+      if (showBackdropToggle) {
+        const bgBar = el('div', { className: 'chip-strip', style: 'margin-block-end: 8px;' });
+        bgBar.appendChild(el('span', { className: 'strip-label' }, 'Backdrop'));
+        const bgBtns = [];
+        for (const [id, lbl] of [
+          ['bg-slate', 'Dark Slate (#1e2329)'],
+          ['bg-parchment', 'Parchment (#f6f1e6)'],
+          ['bg-checker', 'Checkerboard'],
+        ]) {
+          const b = el('button', {
+            type: 'button',
+            className: 'chip',
+            'aria-pressed': id === localBg ? 'true' : 'false',
+          }, lbl);
+          b.addEventListener('click', () => {
+            localBg = id;
+            for (const ob of bgBtns) ob.setAttribute('aria-pressed', ob === b ? 'true' : 'false');
+            for (const frame of root.querySelectorAll('.artwork-frame')) {
+              frame.className = `artwork-frame ${localBg}`;
+            }
+          });
+          bgBtns.push(b);
+          bgBar.appendChild(b);
+        }
+        root.appendChild(bgBar);
+      }
+
+      const stage = el('div', { className: 'artwork-stage' });
+      let slot1AudioEl = null;
+      let selectStaticByVariant = null;
+      let activeAnimDefault = null;
+
+      // 1. Animated WebP Pane (with Primary / Variant 2 / Variant 3 switcher)
+      const animChoices = [];
+      if (sp.animatedArt) {
+        animChoices.push({
+          variant: 1,
+          label: sp.animatedArt.label || 'Primary',
+          isDefault: Boolean(sp.animatedArt.isDefault) || (sp.defaultAnimated ? sp.defaultAnimated === sp.animatedArt.url : false),
+          art: sp.animatedArt,
+          staticArt: sp.staticArt || null,
+        });
+      }
+      for (const av of sp.animatedVariants || []) {
+        animChoices.push({
+          variant: av.variant || (animChoices.length + 1),
+          label: av.label || `Variant ${av.variant || (animChoices.length + 1)}`,
+          tag: av.tag || null,
+          isDefault: Boolean(av.isDefault) || (sp.defaultAnimated ? sp.defaultAnimated === av.url : false),
+          art: av,
+          staticArt: av.staticArt || null,
+        });
+      }
+
+      if (animChoices.length > 0) {
+        let activeAnim = animChoices.find((ch) => ch.isDefault) || animChoices[0];
+        activeAnimDefault = activeAnim;
+        const pane = el('div', { className: 'artwork-pane' });
+        const pHead = el('div', { className: 'artwork-pane-head' });
+        const animTitleSpan = el('span', {}, `Animated WebP (${activeAnim.art.frames}f · ${(activeAnim.art.durationMs / 1000).toFixed(2)}s)`);
+        const animTimingPill = el(
+          'span',
+          { className: 'timing-pill' },
+          sp.slot1 && sp.slot1.durationSec
+            ? `Anim ${(activeAnim.art.durationMs / 1000).toFixed(2)}s · Audio ${Number(sp.slot1.durationSec).toFixed(2)}s`
+            : `${activeAnim.art.durationMs} ms loop`
+        );
+        pHead.append(animTitleSpan, animTimingPill);
+        pane.appendChild(pHead);
+
+        const frame = el('div', { className: `artwork-frame ${localBg}` });
+        const animImg = el('img', {
+          src: activeAnim.art.url,
+          alt: `${sp.common || sp.sci} animated plate`,
+          loading: 'lazy',
+        });
+        frame.appendChild(animImg);
+        pane.appendChild(frame);
+
+        const ctrlRow = el('div', { className: 'artwork-sync-row' });
+        const syncProg = el('div', { className: 'sync-progress', hidden: '' });
+        const progTrack = el('div', { className: 'bar-track' });
+        const progFill = el('div', { className: 'bar-fill', style: 'width: 0%;' });
+        progTrack.appendChild(progFill);
+        const progTime = el('span', {}, '0.00s');
+        syncProg.append(progTrack, progTime);
+
+        let holdStatic = false;
+        const holdBtn = el('button', { type: 'button', className: 'btn-small', 'aria-pressed': 'false' }, 'Hold Static');
+        const restartBtn = el('button', { type: 'button', className: 'btn-small' }, '↻ Restart Anim');
+
+        const restartAnimFromZero = async () => {
+          holdStatic = false;
+          holdBtn.setAttribute('aria-pressed', 'false');
+          holdBtn.textContent = 'Hold Static';
+          const sep = activeAnim.art.url.includes('?') ? '&' : '?';
+          animImg.src = `${activeAnim.art.url}${sep}sync=${Date.now()}`;
+          if (typeof animImg.decode === 'function') {
+            try {
+              await animImg.decode();
+            } catch (_) {
+              // Ignore rapid re-trigger abort
+            }
+          }
+        };
+
+        restartBtn.addEventListener('click', () => { restartAnimFromZero(); });
+
+        holdBtn.addEventListener('click', () => {
+          holdStatic = !holdStatic;
+          holdBtn.setAttribute('aria-pressed', holdStatic ? 'true' : 'false');
+          const staticMatch = activeAnim.staticArt || sp.staticArt;
+          if (holdStatic && staticMatch) {
+            animImg.src = staticMatch.url;
+            holdBtn.textContent = 'Resume Anim';
+          } else {
+            restartAnimFromZero();
+          }
+        });
+
+        if (sp.slot1 && sp.slot1.url) {
+          const syncBtn = el('button', { type: 'button', className: 'btn-small btn-primary' }, `▶ Play Synced (${sp.slot1.clipId})`);
+          const stopBtn = el('button', { type: 'button', className: 'btn-small', hidden: '' }, '■ Stop');
+          let rafId = null;
+
+          const stopLocalSync = () => {
+            if (rafId) {
+              cancelAnimationFrame(rafId);
+              rafId = null;
+            }
+            if (slot1AudioEl && !slot1AudioEl.paused) {
+              slot1AudioEl.pause();
+            }
+            syncBtn.disabled = false;
+            syncBtn.textContent = `▶ Play Synced (${sp.slot1.clipId})`;
+            stopBtn.hidden = true;
+            syncProg.hidden = true;
+            progFill.style.width = '0%';
+          };
+
+          const tickProgress = () => {
+            if (!slot1AudioEl || slot1AudioEl.paused || slot1AudioEl.ended) {
+              stopLocalSync();
+              if (activeSyncStop === stopLocalSync) activeSyncStop = null;
+              return;
+            }
+            const dur = slot1AudioEl.duration || Number(sp.slot1.durationSec) || (activeAnim.art.durationMs / 1000);
+            const cur = slot1AudioEl.currentTime || 0;
+            const pct = Math.max(0, Math.min(100, (cur / Math.max(0.01, dur)) * 100));
+            progFill.style.width = `${pct.toFixed(1)}%`;
+            progTime.textContent = `${cur.toFixed(2)}s / ${Number(dur).toFixed(2)}s`;
+            rafId = requestAnimationFrame(tickProgress);
+          };
+
+          syncBtn.addEventListener('click', async () => {
+            stopActiveArtworkSync();
+            if (!slot1AudioEl) return;
+            activeSyncStop = stopLocalSync;
+            syncBtn.disabled = true;
+            syncBtn.textContent = 'Syncing…';
+            stopBtn.hidden = false;
+            syncProg.hidden = false;
+            slot1AudioEl.pause();
+            slot1AudioEl.currentTime = 0;
+            await restartAnimFromZero();
+            try {
+              await slot1AudioEl.play();
+              syncBtn.textContent = `Playing (${sp.slot1.clipId})`;
+              tickProgress();
+            } catch (_) {
+              stopLocalSync();
+            }
+          });
+          stopBtn.addEventListener('click', () => {
+            stopLocalSync();
+            if (activeSyncStop === stopLocalSync) activeSyncStop = null;
+          });
+          ctrlRow.append(syncBtn, stopBtn);
+        }
+
+        ctrlRow.append(restartBtn, holdBtn);
+        const animMetaHost = el('div', {});
+        animMetaHost.appendChild(buildArtMetaList(activeAnim.art));
+        pane.append(ctrlRow, syncProg);
+
+        if (animChoices.length > 1) {
+          const animVarRow = el('div', { className: 'chip-strip', style: 'margin-block-start: 2px;' });
+          animVarRow.appendChild(el('span', { className: 'strip-label' }, 'Variant'));
+          const animVarBtns = [];
+          for (const ch of animChoices) {
+            const btnLabel = (ch.isDefault && animChoices.length > 1) ? `${ch.label} ★` : ch.label;
+            const b = el('button', {
+              type: 'button',
+              className: 'chip',
+              'aria-pressed': ch === activeAnim ? 'true' : 'false',
+            }, btnLabel);
+            b.addEventListener('click', () => {
+              activeAnim = ch;
+              for (const ob of animVarBtns) ob.setAttribute('aria-pressed', ob === b ? 'true' : 'false');
+              animTitleSpan.textContent = `Animated WebP (${ch.art.frames}f · ${(ch.art.durationMs / 1000).toFixed(2)}s)`;
+              animTimingPill.textContent = sp.slot1 && sp.slot1.durationSec
+                ? `Anim ${(ch.art.durationMs / 1000).toFixed(2)}s · Audio ${Number(sp.slot1.durationSec).toFixed(2)}s`
+                : `${ch.art.durationMs} ms loop`;
+              animMetaHost.replaceChildren(buildArtMetaList(ch.art));
+              if (holdStatic && (ch.staticArt || sp.staticArt)) {
+                animImg.src = (ch.staticArt || sp.staticArt).url;
+              } else {
+                restartAnimFromZero();
+              }
+              if (typeof selectStaticByVariant === 'function') {
+                selectStaticByVariant(ch.variant);
+              }
+            });
+            animVarBtns.push(b);
+            animVarRow.appendChild(b);
+          }
+          pane.appendChild(animVarRow);
+        }
+
+        pane.appendChild(animMetaHost);
+        stage.appendChild(pane);
+      }
+
+      // 2. Static Plate Pane (with switcher for Fugleramme Original & Variants)
+      const staticChoices = [];
+      if (sp.staticArt) staticChoices.push({ variant: 1, isCleaned: sp.collection === 'Dr_Rose_Pipistrelle', label: sp.collection === 'Dr_Rose_Pipistrelle' ? 'Cleaned Static' : 'Primary Plate', art: sp.staticArt });
+      if (sp.originalArt) staticChoices.push({ variant: 1, isCleaned: false, label: 'Fugleramme Original', art: sp.originalArt });
+      (sp.variants || []).forEach((v, idx) => {
+        staticChoices.push({
+          variant: v.variant || (idx + 2),
+          isCleaned: v.source === 'Dr_Rose_Pipistrelle',
+          label: v.label || `Variant ${idx + 2}`,
+          art: v,
+        });
+      });
+
+      if (staticChoices.length > 0) {
+        const spane = el('div', { className: 'artwork-pane' });
+        let activeChoice = staticChoices[0];
+        const spHead = el('div', { className: 'artwork-pane-head' });
+        const spTitle = el('span', {}, activeChoice.label);
+        const spTag = el('span', { className: 'stat-pill' }, activeChoice.art.file);
+        spHead.append(spTitle, spTag);
+        spane.appendChild(spHead);
+
+        const sFrame = el('div', { className: `artwork-frame ${localBg}` });
+        const sImg = el('img', {
+          src: activeChoice.art.url,
+          alt: `${sp.common || sp.sci} static plate`,
+          loading: 'lazy',
+        });
+        sFrame.appendChild(sImg);
+        spane.appendChild(sFrame);
+
+        const metaHost = el('div', {});
+        metaHost.appendChild(buildArtMetaList(activeChoice.art));
+
+        const varBtns = [];
+        const applyStaticChoice = (ch) => {
+          activeChoice = ch;
+          for (const ob of varBtns) ob.setAttribute('aria-pressed', ob._choice === ch ? 'true' : 'false');
+          spTitle.textContent = ch.label;
+          spTag.textContent = ch.art.file;
+          sImg.src = ch.art.url;
+          metaHost.replaceChildren(buildArtMetaList(ch.art));
+        };
+
+        selectStaticByVariant = (targetVariant) => {
+          const hit = staticChoices.find((ch) => ch.variant === targetVariant && ch.isCleaned)
+            || staticChoices.find((ch) => ch.variant === targetVariant);
+          if (hit) applyStaticChoice(hit);
+        };
+
+        if (staticChoices.length > 1) {
+          const varRow = el('div', { className: 'chip-strip', style: 'margin-block-start: 2px;' });
+          for (const ch of staticChoices) {
+            const b = el('button', {
+              type: 'button',
+              className: 'chip',
+              'aria-pressed': ch === activeChoice ? 'true' : 'false',
+            }, ch.label);
+            b._choice = ch;
+            b.addEventListener('click', () => applyStaticChoice(ch));
+            varBtns.push(b);
+            varRow.appendChild(b);
+          }
+          spane.appendChild(varRow);
+        }
+
+        spane.appendChild(metaHost);
+        stage.appendChild(spane);
+      }
+
+      if (activeAnimDefault && activeAnimDefault.variant > 1 && typeof selectStaticByVariant === 'function') {
+        selectStaticByVariant(activeAnimDefault.variant);
+      }
+
+      if (stage.children.length > 0) {
+        root.appendChild(stage);
+      } else {
+        root.appendChild(el('div', { className: 'muted', style: 'font-size: 0.82rem; margin-block-end: 6px;' }, 'No bundled artwork plate yet for this species.'));
+      }
+
+      if (sp.credit) {
+        const creditRow = el('div', {
+          style: 'display: flex; align-items: center; gap: 6px; margin-block-start: 10px; padding-block-start: 8px; border-block-start: 1px solid var(--rule); font-family: var(--serif); font-size: 0.82rem; color: var(--ink); flex-wrap: wrap;',
+        });
+        const palSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        palSvg.setAttribute('width', '14');
+        palSvg.setAttribute('height', '14');
+        palSvg.setAttribute('viewBox', '0 0 24 24');
+        palSvg.setAttribute('fill', 'none');
+        palSvg.setAttribute('stroke', 'currentColor');
+        palSvg.setAttribute('stroke-width', '1.7');
+        palSvg.setAttribute('stroke-linecap', 'round');
+        palSvg.setAttribute('stroke-linejoin', 'round');
+        palSvg.innerHTML = '<path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6h1.9A4.6 4.6 0 0 0 21 10.9C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/><circle cx="16.5" cy="11" r="1"/>';
+        creditRow.appendChild(palSvg);
+
+        const creditStr = String(sp.credit || '').trim();
+        const origUrl = sp.originalUrl || sp.fuglerammeUrl;
+        if (creditStr.includes('→') && origUrl) {
+          const parts = creditStr.split('→').map((p) => p.trim()).filter(Boolean);
+          if (parts.length >= 2) {
+            creditRow.appendChild(document.createTextNode(`${parts.slice(0, -1).join(' → ')} → `));
+            creditRow.appendChild(el('a', {
+              href: origUrl,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              style: 'color: var(--madder); text-decoration: underline;',
+            }, parts[parts.length - 1]));
+          } else {
+            creditRow.appendChild(document.createTextNode(creditStr));
+          }
+        } else if (origUrl) {
+          creditRow.appendChild(el('a', {
+            href: origUrl,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            style: 'color: var(--madder); text-decoration: underline;',
+          }, creditStr));
+        } else {
+          creditRow.appendChild(document.createTextNode(creditStr));
+        }
+        root.appendChild(creditRow);
+      }
+
+      // 3. Curated Audio Clips Section
+      const clips = sp.audioClips || [];
+      const audioWrap = el('div', { style: 'margin-block-start: 12px; border-block-start: 1px solid var(--rule); padding-block-start: 10px;' });
+      if (clips.length > 0) {
+        const audHead = el('div', { style: 'display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-end: 8px;' });
+        audHead.append(
+          el('strong', { style: 'font-size: 0.86rem; color: var(--sepia);' }, `Curated Audio Clips (${clips.length}) · Dataset: ${sp.audioDataset}`)
+        );
+        audioWrap.appendChild(audHead);
+
+        const primary = clips.filter((w) => (w.slot || 1) <= 2);
+        const alts = clips.filter((w) => (w.slot || 1) > 2);
+        const grid = el('div', { className: 'audio-winners' });
+
+        for (const w of primary) {
+          const box = el('div', { className: 'audio-slot' });
+          const sh = el('div', { style: 'display: flex; justify-content: space-between; gap: 8px; align-items: baseline;' });
+          sh.appendChild(el('strong', {}, `Slot ${w.slot}: ${w.label} · ${formatClipId(w.xc_id)}`));
+          if (w.page_url) {
+            sh.appendChild(el('a', { href: w.page_url, target: '_blank', rel: 'noopener noreferrer', style: 'font-size: 0.78rem; color: var(--madder);' }, `${w.source || 'Source'} ↗`));
+          }
+          box.appendChild(sh);
+          const durText = w.processed_duration_sec ? `${w.processed_duration_sec}s norm (${w.duration_sec}s raw)` : `${w.duration_sec}s`;
+          box.appendChild(el('div', { className: 'muted', style: 'font-size: 0.8rem;' }, [w.recordist, w.location, durText].filter(Boolean).join(' · ')));
+          const fileLine = w.processedPath || w.localPath;
+          if (fileLine) {
+            box.appendChild(el('div', { className: 'muted', style: 'font-size: 0.74rem; font-family: var(--mono); word-break: break-all;' }, fileLine));
+          }
+          box.appendChild(buildMetricBadges(w));
+          const player = buildAudioPlayerRow(w, sp.audioDataset);
+          if (Number(w.slot) === 1 && !slot1AudioEl) {
+            slot1AudioEl = player.querySelector('audio');
+          }
+          box.appendChild(player);
+          grid.appendChild(box);
+        }
+        audioWrap.appendChild(grid);
+
+        if (alts.length) {
+          const aDet = el('details', { style: 'margin-block-start: 8px;' });
+          aDet.appendChild(el('summary', { style: 'cursor: pointer; color: var(--forest); font-size: 0.84rem; font-weight: 600;' }, `Alternate clips (Slots 3–${alts[alts.length - 1].slot}: ${alts.length})`));
+          let builtAlts = false;
+          aDet.addEventListener('toggle', () => {
+            if (!aDet.open || builtAlts) return;
+            builtAlts = true;
+            const aGrid = el('div', { className: 'audio-winners', style: 'margin-block-start: 8px;' });
+            for (const w of alts) {
+              const box = el('div', { className: 'audio-slot' });
+              box.appendChild(el('strong', {}, `Slot ${w.slot}: ${w.label} · ${formatClipId(w.xc_id)}`));
+              box.appendChild(el('div', { className: 'muted', style: 'font-size: 0.8rem;' }, [w.recordist, w.location, `${w.duration_sec}s`].filter(Boolean).join(' · ')));
+              if (w.processedPath || w.localPath) {
+                box.appendChild(el('div', { className: 'muted', style: 'font-size: 0.74rem; font-family: var(--mono); word-break: break-all;' }, w.processedPath || w.localPath));
+              }
+              box.appendChild(buildMetricBadges(w));
+              box.appendChild(buildAudioPlayerRow(w, sp.audioDataset));
+              aGrid.appendChild(box);
+            }
+            aDet.appendChild(aGrid);
+          });
+          audioWrap.appendChild(aDet);
+        }
+      } else {
+        audioWrap.appendChild(el('span', { className: 'muted', style: 'font-size: 0.82rem;' }, 'No curated audio clips matched for this species (e.g. ultrasonic bat or uncurated species).'));
+      }
+      root.appendChild(audioWrap);
+      return root;
+    }
+
+    function renderArtworkQa() {
+      stopActiveArtworkSync();
+      const container = $('artwork-cards');
+      container.replaceChildren();
+      if (!artworkQaData) return;
+      if (artworkQaData.error) {
+        $('artwork-summary').textContent = 'Artwork QA unavailable';
+        container.appendChild(el('div', { className: 'error-banner' }, `Artwork QA endpoint error (${artworkQaData.status || 'server'}): ${artworkQaData.error}. Make sure tool/species_data/explore_db.py has been restarted on port 8765.`));
+        return;
+      }
+
+      const dsSel = $('artwork-dataset');
+      if (dsSel && Array.isArray(artworkQaData.datasets)) {
+        dsSel.replaceChildren();
+        for (const ds of artworkQaData.datasets) {
+          dsSel.appendChild(el('option', { value: ds.id }, ds.label));
+        }
+        dsSel.value = artworkQaData.dataset || artworkDataset || (artworkQaData.datasets[0] && artworkQaData.datasets[0].id) || 'audio_v2';
+      }
+
+      const sum = artworkQaData.summary || {};
+      $('artwork-summary').textContent =
+        `${formatNum(sum.drpCount || 0)} Dr_Rose_Pipistrelle (${formatNum(sum.animatedCount || 0)} animated · ${formatNum(sum.syncedReadyCount || 0)} synced audio) · ${formatNum(sum.fuglerammeCount || 0)} Fugleramme raw`;
+
+      const q = ($('artwork-search').value || '').trim().toLowerCase();
+      const filtered = (artworkQaData.species || []).filter((sp) => {
+        if (artworkFilter === 'drp' && sp.collection !== 'Dr_Rose_Pipistrelle' && !sp.animatedArt) return false;
+        if (artworkFilter === 'synced' && !sp.hasSyncedAudio) return false;
+        if (artworkFilter === 'birds' && sp.taxon !== 'bird') return false;
+        if (artworkFilter === 'bats' && sp.taxon !== 'bat') return false;
+        if (artworkFilter === 'fugleramme' && sp.collection !== 'fugleramme' && !sp.originalArt) return false;
+        if (!q) return true;
+        const hay = [
+          sp.slug,
+          sp.sci,
+          sp.common,
+          sp.orderName,
+          sp.family,
+          sp.notes,
+          sp.staticArt && sp.staticArt.relPath,
+          sp.animatedArt && sp.animatedArt.relPath,
+          sp.originalArt && sp.originalArt.relPath,
+          sp.slot1 && sp.slot1.clipId,
+          sp.slot1 && sp.slot1.filename,
+        ].filter(Boolean).join(' ').toLowerCase();
+        return hay.includes(q);
+      });
+
+      if (artworkSort === 'recent') {
+        filtered.sort((a, b) => (b.processedAt || '').localeCompare(a.processedAt || '') || a.sci.localeCompare(b.sci));
+      } else if (artworkSort === 'anim_first') {
+        filtered.sort((a, b) => (Number(Boolean(b.animatedArt)) - Number(Boolean(a.animatedArt))) || a.sci.localeCompare(b.sci));
+      } else if (artworkSort === 'bytes_desc') {
+        filtered.sort((a, b) => ((b.animatedArt ? b.animatedArt.bytes : 0) - (a.animatedArt ? a.animatedArt.bytes : 0)) || a.sci.localeCompare(b.sci));
+      } else {
+        filtered.sort((a, b) => a.sci.localeCompare(b.sci));
+      }
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / ARTWORK_PAGE_SIZE));
+      if (artworkPage >= totalPages) artworkPage = totalPages - 1;
+      if (artworkPage < 0) artworkPage = 0;
+      const startIdx = artworkPage * ARTWORK_PAGE_SIZE;
+      const pageItems = filtered.slice(startIdx, startIdx + ARTWORK_PAGE_SIZE);
+
+      $('artwork-page-summary').textContent = filtered.length
+        ? `Showing ${startIdx + 1}–${startIdx + pageItems.length} of ${formatNum(filtered.length)} species`
+        : 'Showing 0 species';
+      $('artwork-page').textContent = `Page ${artworkPage + 1} / ${totalPages}`;
+      $('artwork-prev').disabled = artworkPage <= 0;
+      $('artwork-next').disabled = artworkPage + 1 >= totalPages;
+
+      if (!pageItems.length) {
+        container.appendChild(el('div', { className: 'card' }, 'No species artwork matches the current filter.'));
+        return;
+      }
+
+      for (const sp of pageItems) {
+        const card = el('article', { className: 'artwork-card' });
+
+        const head = el('div', { className: 'artwork-card-head' });
+        const titleWrap = el('div', {});
+        const headline = el('div', {});
+        headline.append(
+          el('strong', { style: 'font-size: 1.06rem; font-family: var(--serif);' }, `${sp.common || sp.sci} `),
+          el('span', { className: 'muted', style: 'font-style: italic;' }, `(${sp.sci})`),
+          el('span', { className: `badge ${sp.taxon === 'bat' ? 'b-bat' : 'b-sch1'}`, style: 'margin-inline-start: 8px;' }, sp.taxon === 'bat' ? 'Bat' : 'Bird'),
+          el('span', { className: 'stat-pill', style: 'margin-inline-start: 4px;' }, sp.collection),
+        );
+        if (sp.animatedArt) {
+          headline.appendChild(el('span', { className: 'badge b-sch1', style: 'margin-inline-start: 4px;' }, 'Animated WebP'));
+        }
+        if (sp.hasSyncedAudio) {
+          headline.appendChild(el('span', { className: 'badge b-amber', style: 'margin-inline-start: 4px;' }, `Synced ${sp.slot1.clipId}`));
+        }
+        titleWrap.appendChild(headline);
+
+        const subParts = [
+          sp.orderName,
+          sp.family,
+          sp.processedAt ? `Processed: ${formatDateIso(sp.processedAt)}` : null,
+          sp.notes || null,
+        ].filter(Boolean);
+        if (subParts.length) {
+          titleWrap.appendChild(el('div', { className: 'muted', style: 'font-size: 0.8rem; margin-block-start: 4px;' }, subParts.join(' · ')));
+        }
+
+        const headBtns = el('div', { style: 'display: flex; gap: 6px; flex-wrap: wrap;' });
+        const detailBtn = el('button', { type: 'button', className: 'btn-small' }, 'Species Detail');
+        detailBtn.addEventListener('click', () => openDetail(sp.sci));
+        headBtns.appendChild(detailBtn);
+        head.append(titleWrap, headBtns);
+        card.appendChild(head);
+
+        card.appendChild(buildSpeciesMediaShowcase(sp, { showBackdropToggle: false, defaultBg: artworkBg }));
+        container.appendChild(card);
+      }
+    }
+
+    async function loadArtworkQa() {
+      const qs = artworkDataset ? `?dataset=${encodeURIComponent(artworkDataset)}` : '';
+      try {
+        const res = await fetch(`/api/artwork-qa${qs}`);
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          artworkQaData = { error: data.error || res.statusText || 'Request failed', status: res.status };
+        } else {
+          artworkQaData = data;
+          if (!artworkDataset && artworkQaData.dataset) artworkDataset = artworkQaData.dataset;
+        }
+      } catch (err) {
+        artworkQaData = { error: String(err), status: 'network' };
+      }
+      renderArtworkQa();
+    }
+
+    $('artwork-search').addEventListener('input', () => {
+      artworkPage = 0;
+      renderArtworkQa();
+    });
+    $('artwork-sort').addEventListener('change', (e) => {
+      artworkSort = e.target.value || 'recent';
+      artworkPage = 0;
+      renderArtworkQa();
+    });
+    $('artwork-dataset').addEventListener('change', (e) => {
+      artworkDataset = e.target.value || '';
+      artworkPage = 0;
+      loadArtworkQa();
+    });
+    $('artwork-filter-chips').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-art-filter]');
+      if (!btn) return;
+      artworkFilter = btn.dataset.artFilter;
+      artworkPage = 0;
+      for (const b of $('artwork-filter-chips').querySelectorAll('button[data-art-filter]')) {
+        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+      }
+      renderArtworkQa();
+    });
+    $('artwork-bg-chips').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-art-bg]');
+      if (!btn) return;
+      artworkBg = btn.dataset.artBg;
+      for (const b of $('artwork-bg-chips').querySelectorAll('button[data-art-bg]')) {
+        b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+      }
+      for (const frame of $('artwork-cards').querySelectorAll('.artwork-frame')) {
+        frame.className = `artwork-frame ${artworkBg}`;
+      }
+    });
+    $('artwork-prev').addEventListener('click', () => {
+      artworkPage = Math.max(0, artworkPage - 1);
+      renderArtworkQa();
+    });
+    $('artwork-next').addEventListener('click', () => {
+      artworkPage += 1;
+      renderArtworkQa();
+    });
+
+    loadArtworkQa();
+  </script>
+</body>
+</html>

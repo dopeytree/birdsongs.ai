@@ -3,14 +3,18 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:plate_share/plate_share.dart';
 
 import '../store/codex_curation.dart';
 import '../store/media.dart' show spectrogramBmp;
 import 'bird_records.dart';
+import 'bundled_slot1_audio.dart';
+import 'bundled_sonographs.dart';
+import 'species_traits.dart';
 
 Uint8List _renderRefSpectrogramBmp(Float32List samples) =>
-    spectrogramBmp(samples, 48000, fftSize: 2048, maxWidth: 1280, height: 400);
+    spectrogramBmp(samples, 48000, fftSize: 2048, maxHz: 15000, maxWidth: 1280, height: 400);
 
 /// One public reference audio recording for a species (e.g. a Song or Call
 /// from Xeno-canto via GBIF Sound Media, or iNaturalist Research-Grade).
@@ -24,6 +28,8 @@ class ReferenceClip {
     this.license = '',
     this.pageUrl,
     this.qualityScore = 0,
+    this.startSec,
+    this.endSec,
   });
 
   final String url;
@@ -38,6 +44,8 @@ class ReferenceClip {
   final String license;
   final String? pageUrl;
   final int qualityScore;
+  final double? startSec;
+  final double? endSec;
 
   Map<String, dynamic> toJson() => {
         'url': url,
@@ -48,6 +56,8 @@ class ReferenceClip {
         if (license.isNotEmpty) 'license': license,
         if (pageUrl != null && pageUrl!.isNotEmpty) 'pageUrl': pageUrl,
         if (qualityScore != 0) 'q': qualityScore,
+        if (startSec != null) 'startSec': startSec,
+        if (endSec != null) 'endSec': endSec,
       };
 
   static ReferenceClip? fromJson(Map<String, dynamic> j) {
@@ -62,6 +72,8 @@ class ReferenceClip {
       license: (j['license'] as String?) ?? '',
       pageUrl: j['pageUrl'] is String ? j['pageUrl'] as String : null,
       qualityScore: (j['q'] as num?)?.toInt() ?? 0,
+      startSec: (j['startSec'] as num?)?.toDouble(),
+      endSec: (j['endSec'] as num?)?.toDouble(),
     );
   }
 }
@@ -85,7 +97,9 @@ class ReferenceAudio {
   final Map<String, Future<List<ReferenceClip>>> _inflight = {};
   final Map<String, Future<File?>> _audioFetching = {};
   final Map<String, Future<File?>> _sonoFetching = {};
+  final Map<String, Future<File?>> _bundledSonoFetching = {};
   final Set<String> _prefetched = {};
+  final Map<String, ({int mtimeMs, Map<String, List<ReferenceClip>> bySlug})> _audioPackCache = {};
   bool _loaded = false;
 
   static const _ttlMs = 7 * 86400000;
@@ -109,9 +123,35 @@ class ReferenceAudio {
 
   Directory get audioDir => Directory('${_dataDir.path}/reference_audio');
 
-  /// Downloads & durably caches [clip]'s audio file under `<dataDir>/reference_audio/`
-  /// so played reference recordings work offline and can be repackaged later.
+  /// Extracts bundled `asset:` clips or downloads & durably caches [clip]'s audio
+  /// file under `<dataDir>/reference_audio/` so played recordings work offline.
   Future<File?> cachedFileFor(ReferenceClip clip) async {
+    if (clip.url.startsWith('file:')) {
+      final f = File(clip.url.substring(5));
+      return await f.exists() ? f : null;
+    }
+    if (clip.url.startsWith('asset:')) {
+      final assetPath = clip.url.substring(6);
+      final dot = assetPath.lastIndexOf('.');
+      final ext = dot > 0 ? assetPath.substring(dot + 1).toLowerCase() : 'm4a';
+      final file = File('${audioDir.path}/${_hashUrl(clip.url)}.$ext');
+      try {
+        final data = await rootBundle.load(assetPath);
+        if (await file.exists() && await file.length() == data.lengthInBytes) {
+          return file;
+        }
+        await audioDir.create(recursive: true);
+        final part = File('${file.path}.part');
+        await part.writeAsBytes(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+          flush: true,
+        );
+        return await part.rename(file.path);
+      } catch (e) {
+        debugPrint('bundled audio cache file $assetPath: $e');
+        return null;
+      }
+    }
     final ext = clip.url.toLowerCase().contains('.m4a')
         ? 'm4a'
         : clip.url.toLowerCase().contains('.wav')
@@ -159,7 +199,50 @@ class ReferenceAudio {
 
   /// Path where a clean HD (1280x400) reference-call sonograph BMP for [clip] is cached.
   File sonogramFileFor(ReferenceClip clip) =>
-      File('${audioDir.path}/${_hashUrl(clip.url)}_hd.bmp');
+      File('${audioDir.path}/${_hashUrl(clip.url)}_hd2.bmp');
+
+  /// Slices [pcm16Le] to the curated `[startSec, min(endSec, startSec + maxSeconds)]`
+  /// window so clean BirdNET/VAD-verified call phrases render cleanly.
+  @visibleForTesting
+  static Float32List extractWindowFromPcm16(
+    Uint8List pcm16Le, {
+    required double startSec,
+    required double endSec,
+    int sampleRate = 48000,
+    double maxSeconds = 6.0,
+  }) {
+    final total = pcm16Le.lengthInBytes ~/ 2;
+    if (total <= 0) return Float32List(0);
+    final clippedEnd = math.min(endSec, startSec + maxSeconds);
+    final rawStart = (startSec * sampleRate).round();
+    final rawEnd = (clippedEnd * sampleRate).round();
+    if (rawStart < 0 || rawStart >= total - 2048 || rawEnd <= rawStart) {
+      return extractPeakWindowFromPcm16(pcm16Le, sampleRate: sampleRate, maxSeconds: maxSeconds);
+    }
+    final endIdx = math.min(rawEnd, total);
+    if (endIdx - rawStart < 2048) {
+      return extractPeakWindowFromPcm16(pcm16Le, sampleRate: sampleRate, maxSeconds: maxSeconds);
+    }
+    final bd = ByteData.sublistView(pcm16Le);
+    final out = Float32List(endIdx - rawStart);
+    for (var i = 0; i < out.length; i++) {
+      out[i] = bd.getInt16((rawStart + i) * 2, Endian.little) / 32768.0;
+    }
+    return out;
+  }
+
+  /// Verifies that [bytes] begins with a valid 24-bit BMP header of at least
+  /// 32×32 pixels so cached broken 1×400 BMPs are automatically regenerated.
+  @visibleForTesting
+  static bool isValidSpectrogramBmp(Uint8List bytes) {
+    if (bytes.lengthInBytes < 54 || bytes[0] != 0x42 || bytes[1] != 0x4D) {
+      return false;
+    }
+    final bd = ByteData.sublistView(bytes);
+    final width = bd.getInt32(18, Endian.little);
+    final height = bd.getInt32(22, Endian.little).abs();
+    return width >= 32 && height >= 32;
+  }
 
   /// Extracts a contiguous up-to-[maxSeconds] window around the loudest 1-second
   /// energy blocks from 16-bit signed little-endian PCM bytes so leading silence
@@ -220,7 +303,22 @@ class ReferenceAudio {
   /// rendering it in the background on first request.
   Future<File?> ensureSonogramFor(ReferenceClip clip) async {
     final out = sonogramFileFor(clip);
-    if (await out.exists() && await out.length() > 0) return out;
+    if (await out.exists() && await out.length() > 0) {
+      try {
+        final header = await out.openRead(0, 54).fold<List<int>>(
+          <int>[],
+          (buf, chunk) => buf..addAll(chunk),
+        );
+        if (isValidSpectrogramBmp(Uint8List.fromList(header))) {
+          return out;
+        }
+        await out.delete();
+      } catch (_) {
+        try {
+          await out.delete();
+        } catch (_) {}
+      }
+    }
     if (!PlateShare.supported) return null;
     return _sonoFetching[clip.url] ??= () async {
       try {
@@ -228,7 +326,9 @@ class ReferenceAudio {
         if (audio == null) return null;
         final pcm = await PlateShare.decodePcm(audio.path, sampleRate: 48000);
         if (pcm == null || pcm.lengthInBytes < 4096) return null;
-        final samples = extractPeakWindowFromPcm16(pcm);
+        final samples = (clip.startSec != null && clip.endSec != null && clip.endSec! > clip.startSec!)
+            ? extractWindowFromPcm16(pcm, startSec: clip.startSec!, endSec: clip.endSec!)
+            : extractPeakWindowFromPcm16(pcm);
         if (samples.isEmpty) return null;
         final bmp = await compute(_renderRefSpectrogramBmp, samples);
         if (bmp.isEmpty) return null;
@@ -245,12 +345,57 @@ class ReferenceAudio {
     }();
   }
 
-  /// Returns the primary clean reference-call sonograph BMP for [sci], fetching
-  /// up to 2 reference clips and rendering the first valid audio file.
+  /// Extracts a bundled 2K UK sonograph WebP (`assets/sonographs/uk/<slug>.webp`)
+  /// into `<audioDir>/bundled_<slug>.webp`, or resolves an optional downloaded
+  /// NonUK sonograph pack file under `<dataDir>/sonographs/non_uk/<slug>.webp`.
+  Future<File?> bundledSonogramFileFor(
+    String sci, {
+    BundledSonographs? bundledSonographs,
+  }) async {
+    final store = bundledSonographs ?? BundledSonographs.instance;
+    await store.ensureLoaded();
+    final entry = store.entryFor(sci);
+    if (entry != null) {
+      final file = File('${audioDir.path}/bundled_${entry.slug}.webp');
+      return _bundledSonoFetching[entry.slug] ??= () async {
+        try {
+          final data = await rootBundle.load(entry.assetPath);
+          if (await file.exists() && await file.length() == data.lengthInBytes) {
+            return file;
+          }
+          await audioDir.create(recursive: true);
+          final part = File('${file.path}.part');
+          await part.writeAsBytes(
+            data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+            flush: true,
+          );
+          return await part.rename(file.path);
+        } catch (e) {
+          debugPrint('bundled sonograph ${entry.assetPath}: $e');
+          return null;
+        } finally {
+          _bundledSonoFetching.remove(entry.slug);
+        }
+      }();
+    }
+    for (final slug in BundledSonographs.candidateSlugsFor(sci)) {
+      final packFile = File('${_dataDir.path}/sonographs/non_uk/$slug.webp');
+      if (await packFile.exists() && await packFile.length() > 0) {
+        return packFile;
+      }
+    }
+    return null;
+  }
+
+  /// Returns the primary clean reference-call sonograph for [sci], preferring
+  /// bundled 2K UK sonographs before fetching/rendering reference audio clips.
   Future<File?> primarySonogramFor(
     String sci, {
     CodexCurationStore? curation,
+    BundledSonographs? bundledSonographs,
   }) async {
+    final bundled = await bundledSonogramFileFor(sci, bundledSonographs: bundledSonographs);
+    if (bundled != null) return bundled;
     final clips = await clipsFor(sci, limit: 2, curation: curation);
     for (final clip in clips) {
       final sono = await ensureSonogramFor(clip);
@@ -259,12 +404,103 @@ class ReferenceAudio {
     return null;
   }
 
-  /// Returns both the primary clean reference-call sonograph BMP and its
-  /// corresponding playable audio file/URL for [sci].
+  Future<List<ReferenceClip>> _downloadedAudioClipsFor(String sci) async {
+    final slugs = BundledSonographs.candidateSlugsFor(sci);
+    if (slugs.isEmpty) return const [];
+    final out = <ReferenceClip>[];
+    for (final packSub in const ['audio_packs/uk', 'audio_packs/non_uk']) {
+      final bySlug = await _loadDownloadedAudioPack(packSub);
+      if (bySlug.isEmpty) continue;
+      for (final slug in slugs) {
+        final clips = bySlug[slug];
+        if (clips != null && clips.isNotEmpty) {
+          out.addAll(clips);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
+  Future<Map<String, List<ReferenceClip>>> _loadDownloadedAudioPack(String packSub) async {
+    final packDir = Directory('${_dataDir.path}/$packSub');
+    final manifestFile = File('${packDir.path}/manifest.json');
+    if (!await manifestFile.exists()) {
+      _audioPackCache.remove(packSub);
+      return const {};
+    }
+    final mtimeMs = (await manifestFile.lastModified()).millisecondsSinceEpoch;
+    final cached = _audioPackCache[packSub];
+    if (cached != null && cached.mtimeMs == mtimeMs) {
+      return cached.bySlug;
+    }
+    try {
+      final decoded = jsonDecode(await manifestFile.readAsString());
+      if (decoded is! Map) return const {};
+      final species = decoded['species'];
+      if (species is! Map) return const {};
+      final bySlug = <String, List<ReferenceClip>>{};
+      for (final entry in species.entries) {
+        final slug = entry.key.toString().trim().toLowerCase();
+        final list = entry.value;
+        if (slug.isEmpty || list is! List) continue;
+        final clips = <ReferenceClip>[];
+        for (final item in list) {
+          if (item is! Map) continue;
+          final fileName = (item['file'] as String?)?.trim() ?? '';
+          if (fileName.isEmpty) continue;
+          final qa = (item['qa_score'] as num?)?.round() ?? 90;
+          clips.add(
+            ReferenceClip(
+              url: 'file:${packDir.path}/$fileName',
+              label: (item['label'] as String?) ?? 'Song',
+              source: (item['source'] as String?) ?? 'Xeno-canto',
+              recordist: (item['recordist'] as String?) ?? '',
+              location: (item['location'] as String?) ?? '',
+              license: (item['license'] as String?) ?? '',
+              pageUrl: item['page_url'] as String?,
+              qualityScore: 180 + qa,
+            ),
+          );
+        }
+        if (clips.isNotEmpty) bySlug[slug] = clips;
+      }
+      _audioPackCache[packSub] = (mtimeMs: mtimeMs, bySlug: bySlug);
+      return bySlug;
+    } catch (e) {
+      debugPrint('downloaded audio pack $packSub: $e');
+      return const {};
+    }
+  }
+
+  /// Returns both the primary clean reference-call sonograph and its
+  /// corresponding playable audio file/URL for [sci] (resolving audio lazily
+  /// via `primaryAudioFor` when no Slot 1 clip is bundled or downloaded).
   Future<({File sonogram, File? audioFile, String audioUrl})?> primaryMediaFor(
     String sci, {
     CodexCurationStore? curation,
+    BundledSonographs? bundledSonographs,
+    BundledSlot1Audio? bundledAudio,
   }) async {
+    final bundledSono = await bundledSonogramFileFor(sci, bundledSonographs: bundledSonographs);
+    if (bundledSono != null) {
+      final audioStore = bundledAudio ?? BundledSlot1Audio.instance;
+      await audioStore.ensureLoaded();
+      final bundledClip = audioStore.clipFor(sci);
+      if (bundledClip != null && !(curation?.isAudioRejected(sci, bundledClip.url) ?? false)) {
+        final audioFile = await cachedFileFor(bundledClip);
+        return (sonogram: bundledSono, audioFile: audioFile, audioUrl: bundledClip.url);
+      }
+      final packClips = await _downloadedAudioClipsFor(sci);
+      for (final pc in packClips) {
+        if (curation?.isAudioRejected(sci, pc.url) ?? false) continue;
+        final audioFile = await cachedFileFor(pc);
+        if (audioFile != null) {
+          return (sonogram: bundledSono, audioFile: audioFile, audioUrl: pc.url);
+        }
+      }
+      return (sonogram: bundledSono, audioFile: null, audioUrl: '');
+    }
     final clips = await clipsFor(sci, limit: 2, curation: curation);
     for (final clip in clips) {
       final sono = await ensureSonogramFor(clip);
@@ -324,20 +560,82 @@ class ReferenceAudio {
     }
   }
 
-  /// Returns up to [limit] (default 2) public recordings for [sci], skipping
-  /// any URL marked `'wrong'` in [curation].
+  static String? _xcIdForClip(ReferenceClip clip) {
+    for (final raw in [clip.pageUrl, clip.url]) {
+      if (raw == null || raw.isEmpty) continue;
+      final m = RegExp(r'xeno-canto\.org/(\d+)', caseSensitive: false).firstMatch(raw);
+      if (m != null) return m.group(1);
+    }
+    return null;
+  }
+
+  /// Returns up to [limit] (default 2) public recordings for [sci], prioritising
+  /// bundled Slot 1 audio, then pre-verified SQLite picks (`reference_audio`)
+  /// before querying GBIF/iNaturalist, and skipping any URL marked `'wrong'` in
+  /// [curation] or duplicate Xeno-canto IDs.
   Future<List<ReferenceClip>> clipsFor(
     String sci, {
     int limit = 2,
     CodexCurationStore? curation,
+    SpeciesTraits? traits,
+    BundledSlot1Audio? bundled,
   }) async {
+    final bundledStore = bundled ?? BundledSlot1Audio.instance;
+    await bundledStore.ensureLoaded();
+    final seenUrls = <String>{};
+    final seenXcIds = <String>{};
+    final priorityClips = <ReferenceClip>[];
+
+    void addPriorityClip(ReferenceClip clip) {
+      if (curation?.isAudioRejected(sci, clip.url) ?? false) return;
+      final xcId = _xcIdForClip(clip);
+      if (!seenUrls.add(clip.url)) return;
+      if (xcId != null && !seenXcIds.add(xcId)) return;
+      priorityClips.add(clip);
+    }
+
+    final bundledClip = bundledStore.clipFor(sci);
+    if (bundledClip != null) {
+      addPriorityClip(bundledClip);
+    }
+
+    final packClips = await _downloadedAudioClipsFor(sci);
+    for (final pc in packClips) {
+      addPriorityClip(pc);
+    }
+
+    final curated = (traits ?? SpeciesTraits.active)?.referenceAudioFor(sci) ?? const <CuratedAudioClip>[];
+    for (final c in curated) {
+      addPriorityClip(
+        ReferenceClip(
+          url: c.url,
+          label: c.label,
+          source: c.source,
+          recordist: c.recordist,
+          location: c.location,
+          license: c.license,
+          pageUrl: c.pageUrl,
+          qualityScore: 100 + c.qaScore.round(),
+          startSec: c.startSec,
+          endSec: c.endSec,
+        ),
+      );
+    }
+    if (priorityClips.length >= limit) {
+      return priorityClips.take(limit).toList(growable: false);
+    }
+
     await _ensureLoaded();
     final all = await _fetchPool(sci);
     final filtered = [
       for (final c in all)
-        if (!(curation?.isAudioRejected(sci, c.url) ?? false)) c,
+        if (!seenUrls.contains(c.url) &&
+            (_xcIdForClip(c) == null || !seenXcIds.contains(_xcIdForClip(c))) &&
+            !(curation?.isAudioRejected(sci, c.url) ?? false))
+          c,
     ];
-    return pickDiverseClips(filtered, limit: limit);
+    final remotePicks = pickDiverseClips(filtered, limit: limit - priorityClips.length);
+    return [...priorityClips, ...remotePicks];
   }
 
   Future<List<ReferenceClip>> _fetchPool(String sci) async {

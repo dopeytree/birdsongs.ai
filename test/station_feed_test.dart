@@ -178,12 +178,15 @@ void main() {
     expect(sunHours(DateTime(2026, 6, 21), 71.2, 25.8, const Duration(hours: 2)), isNull);
   });
 
-  test('Span.next cycles Today -> Week -> Month -> All -> Today, and Custom -> Today', () {
+  test('Span.next cycles Hour -> Today -> Week -> Month -> All -> Hour, and Custom -> Hour', () {
+    expect(Span.values.first, Span.hour);
+    expect(Span.values[1], Span.today);
+    expect(Span.hour.next, Span.today);
     expect(Span.today.next, Span.week);
     expect(Span.week.next, Span.month);
     expect(Span.month.next, Span.all);
-    expect(Span.all.next, Span.today);
-    expect(Span.custom.next, Span.today);
+    expect(Span.all.next, Span.hour);
+    expect(Span.custom.next, Span.hour);
   });
 
   test('StationFeed stepDay steps by days, weeks, calendar months, or custom span length', () {
@@ -195,6 +198,10 @@ void main() {
       clock: () => now,
     );
     addTearDown(feed.dispose);
+
+    // Default is Hour; switch to Today to test day stepping.
+    expect(feed.span, Span.hour);
+    feed.setSpan(Span.today);
 
     // Today / single-day mode: steps by 1 day.
     expect(feed.span, Span.today);
@@ -317,5 +324,85 @@ void main() {
     expect(restored!.bwSpeciesId, '42');
     final species = speciesOfCalls([restored]);
     expect(species.single.bwId, '42');
+  });
+
+  test('StationFeed Span.hour navigates hour by hour and formats labels', () {
+    var now = DateTime(2026, 6, 15, 12, 0);
+    final feed = StationFeed(
+      Station(id: 's1', name: 'Garden', birdnetUrl: 'http://localhost:8080'),
+      autoLoad: false,
+      clock: () => now,
+    );
+    addTearDown(feed.dispose);
+
+    feed.setSpan(Span.hour);
+    expect(feed.hourEnd, isNull);
+    expect(feed.hourWindow, (DateTime(2026, 6, 15, 11, 0), DateTime(2026, 6, 15, 12, 0)));
+    expect(feed.canStepBack, isTrue);
+    expect(feed.canStepOn, isFalse);
+    expect(feed.showing, 'Last hour');
+    expect(feed.dates, '11:00 – 12:00');
+
+    // Step backwards 1 hour: 10:00 – 11:00.
+    feed.stepDay(-1);
+    expect(feed.hourEnd, DateTime(2026, 6, 15, 11, 0));
+    expect(feed.canStepOn, isTrue);
+    expect(feed.dates, '10:00 – 11:00');
+    expect(feed.showing, '10:00 – 11:00');
+
+    // Step backwards again: 09:00 – 10:00.
+    feed.stepDay(-1);
+    expect(feed.hourEnd, DateTime(2026, 6, 15, 10, 0));
+    expect(feed.dates, '09:00 – 10:00');
+
+    // Step forward hour by hour back to live at 12:00.
+    feed.stepDay(1);
+    expect(feed.hourEnd, DateTime(2026, 6, 15, 11, 0));
+    expect(feed.canStepOn, isTrue);
+
+    feed.stepDay(1);
+    expect(feed.hourEnd, isNull);
+    expect(feed.canStepOn, isFalse);
+
+    // If the clock advances slightly while viewing a past hour, stepping forward snaps to live.
+    feed.stepDay(-1);
+    expect(feed.hourEnd, DateTime(2026, 6, 15, 11, 0));
+    now = DateTime(2026, 6, 15, 12, 10);
+    feed.stepDay(1);
+    expect(feed.hourEnd, isNull);
+    expect(feed.canStepOn, isFalse);
+
+    // Midnight-crossing hour window: 23:30 – 00:30.
+    now = DateTime(2026, 6, 15, 0, 30);
+    feed.setSpan(Span.hour);
+    expect(feed.range, (DateTime(2026, 6, 14), DateTime(2026, 6, 15)));
+    expect(feed.dates, 'Yesterday 23:30 – 00:30');
+
+    // Stepping further back into yesterday shows Yesterday, HH:mm – HH:mm.
+    feed.stepDay(-1);
+    expect(feed.dates, 'Yesterday, 22:30 – 23:30');
+
+    // Respects station `since` boundary in canStepBack.
+    feed.since = DateTime(2026, 6, 14, 22, 30);
+    expect(feed.canStepBack, isFalse);
+    feed.since = DateTime(2026, 6, 14, 22, 29);
+    expect(feed.canStepBack, isTrue);
+  });
+
+  test('callsInWindow uses half-open (start, end] boundaries without double counting', () {
+    final t10 = DateTime(2026, 6, 15, 10, 0);
+    final t11 = DateTime(2026, 6, 15, 11, 0);
+    final t12 = DateTime(2026, 6, 15, 12, 0);
+    final calls = [
+      StationCall(id: 1, at: t10, sci: 'Erithacus rubecula', common: 'Robin', confidence: 0.9),
+      StationCall(id: 2, at: DateTime(2026, 6, 15, 10, 30), sci: 'Turdus merula', common: 'Blackbird', confidence: 0.9),
+      StationCall(id: 3, at: t11, sci: 'Parus major', common: 'Great Tit', confidence: 0.9),
+      StationCall(id: 4, at: DateTime(2026, 6, 15, 11, 45), sci: 'Cyanistes caeruleus', common: 'Blue Tit', confidence: 0.9),
+      StationCall(id: 5, at: t12, sci: 'Troglodytes troglodytes', common: 'Wren', confidence: 0.9),
+    ];
+    final h1 = callsInWindow(calls, t10, t11);
+    final h2 = callsInWindow(calls, t11, t12);
+    expect(h1.map((c) => c.id), [2, 3]);
+    expect(h2.map((c) => c.id), [4, 5]);
   });
 }

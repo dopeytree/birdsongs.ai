@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'engine/bird_speech.dart';
 import 'engine/geo_advisor.dart';
 import 'engine/listen_engine.dart';
 import 'engine/model_manager.dart';
@@ -14,6 +15,7 @@ import 'store/detection_store.dart';
 import 'store/icloud_sync.dart';
 import 'store/journal_store.dart';
 import 'store/map_pins.dart';
+import 'store/pack_manager.dart';
 
 /// Everything the screens share, made once at start-up.
 class AppState {
@@ -30,6 +32,8 @@ class AppState {
     this.geo,
     this.notifier,
     this.engine,
+    this.packs,
+    this.speech,
   );
 
   final Directory dataDir;
@@ -44,6 +48,8 @@ class AppState {
   final GeoAdvisor geo;
   final SpeciesNotifier notifier;
   final ListenEngine engine;
+  final PackManager packs;
+  final BirdSpeech speech;
 
   static Future<AppState> create() async {
     final dir = await getApplicationSupportDirectory();
@@ -86,6 +92,8 @@ class AppState {
       journal: journal,
       notifier: notifier,
     );
+    final packs = PackManager(dir, settings);
+    final speech = BirdSpeech(models.dir);
     return AppState._(
       dir,
       settings,
@@ -99,6 +107,8 @@ class AppState {
       geo,
       notifier,
       engine,
+      packs,
+      speech,
     );
   }
 }

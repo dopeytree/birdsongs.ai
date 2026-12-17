@@ -28,20 +28,31 @@ class CollagePlace {
   final int order;
 }
 
+/// Default power-law exponent governing how much larger the most-heard
+/// (centred) bird is relative to less-heard birds (`0.0` = all equal,
+/// `0.30` = gentle default, `0.45` = original classic contrast, `0.60` = bold).
+const double defaultCollageExponent = 0.30;
+
 /// The web plate's collage, in Dart: the largest figure sits in the middle
 /// and the rest are set down one by one along a spiral, each at the first
 /// spot where it clears those already placed. The whole is then scaled to
-/// fill [box]. Sizes follow weight to the power 0.45, never under a fifth.
+/// fill [box]. Sizes follow weight to the power [exponent] (default `0.30`),
+/// never under a fifth.
 ///
 /// The same inputs always give the same collage.
-List<CollagePlace> layoutCollage(List<CollageItem> items, Size box) {
+List<CollagePlace> layoutCollage(
+  List<CollageItem> items,
+  Size box, {
+  double exponent = defaultCollageExponent,
+}) {
   if (items.isEmpty || box.width <= 0 || box.height <= 0) return [];
   final most = items.map((i) => i.weight).reduce(math.max);
+  final exp = exponent.clamp(0.0, 1.0).toDouble();
   final ar = box.width / box.height;
   final sized = [
     for (final it in items)
       () {
-        final scale = math.max(0.2, math.pow(most <= 0 ? 1 : it.weight / most, 0.45).toDouble());
+        final scale = math.max(0.2, math.pow(most <= 0 ? 1 : it.weight / most, exp).toDouble());
         final area = it.blank ? 0.03 : scale * scale;
         return _Placed(it.id, math.sqrt(area * it.aspect), math.sqrt(area / it.aspect));
       }()

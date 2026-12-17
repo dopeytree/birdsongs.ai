@@ -7,7 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:flutter_map_vector_tiles/flutter_map_vector_tiles.dart' as vt;
 
 import '../config/release_flags.dart';
-import '../main.dart' show caps, ink, paper, paperDeep, rule, sepia, serif;
+import '../main.dart' show caps, ink, paper, paperDeep, rule, serif;
 import '../ui/paper_surface.dart' show hapticTap;
 import 'bird_records.dart';
 import 'walk_map.dart' show MiniMapKit, loadMiniMapKit;
@@ -98,11 +98,11 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
         padding: const EdgeInsets.only(top: 16),
         child: Row(
           children: [
-            const SizedBox.square(dimension: 13, child: CircularProgressIndicator(strokeWidth: 1.5, color: sepia)),
+            const SizedBox.square(dimension: 13, child: CircularProgressIndicator(strokeWidth: 1.5, color: ink)),
             const SizedBox(width: 8),
             Text(
               'Loading world range…',
-              style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13.5, color: sepia),
+              style: TextStyle(fontFamily: serif, fontStyle: FontStyle.italic, fontSize: 13.5, color: ink),
             ),
           ],
         ),
@@ -124,7 +124,7 @@ class _RangeMapPreviewState extends State<RangeMapPreview> {
               const Expanded(
                 child: Text(
                   'World range & migration',
-                  style: TextStyle(fontFamily: caps, fontSize: 13, letterSpacing: 0.9, color: sepia),
+                  style: TextStyle(fontFamily: caps, fontSize: 13, letterSpacing: 0.9, color: ink),
                 ),
               ),
               for (final m in _modes) ...[

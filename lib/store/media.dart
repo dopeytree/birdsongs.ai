@@ -71,12 +71,13 @@ void fft(Float64List re, Float64List im) {
 }
 
 /// A spectrogram as a 24-bit BMP: ink on Birdsong's paper colour, low
-/// frequencies at the bottom, 0 to [maxHz] tall.
+/// frequencies at the bottom, 0 to [maxHz] tall, with per-frequency stationary
+/// noise-floor subtraction and bilinear resampling.
 Uint8List spectrogramBmp(Float32List samples, int sampleRate,
-    {int fftSize = 1024, int maxHz = 12000, int maxWidth = 640, int height = 200}) {
-  final hop = fftSize ~/ 2;
+    {int fftSize = 1024, int maxHz = 15000, int maxWidth = 640, int height = 200}) {
+  final hop = math.max(128, fftSize ~/ (maxWidth >= 1000 ? 8 : 4));
   final frames = samples.length < fftSize ? 1 : 1 + (samples.length - fftSize) ~/ hop;
-  final bins = math.min(fftSize ~/ 2, (maxHz / sampleRate * fftSize).round());
+  final bins = math.min(fftSize ~/ 2, math.max(1, (maxHz / sampleRate * fftSize).round()));
   final window = Float64List(fftSize);
   for (var i = 0; i < fftSize; i++) {
     window[i] = 0.5 - 0.5 * math.cos(2 * math.pi * i / (fftSize - 1));
@@ -84,7 +85,6 @@ Uint8List spectrogramBmp(Float32List samples, int sampleRate,
 
   // Power in dB per frame and bin.
   final db = List.generate(frames, (_) => Float64List(bins));
-  var top = -1e9;
   final re = Float64List(fftSize), im = Float64List(fftSize);
   for (var f = 0; f < frames; f++) {
     for (var i = 0; i < fftSize; i++) {
@@ -95,14 +95,49 @@ Uint8List spectrogramBmp(Float32List samples, int sampleRate,
     fft(re, im);
     for (var k = 0; k < bins; k++) {
       final p = re[k] * re[k] + im[k] * im[k];
-      final v = 10 * math.log(p + 1e-12) / math.ln10;
-      db[f][k] = v;
-      if (v > top) top = v;
+      db[f][k] = 10 * math.log(p + 1e-12) / math.ln10;
     }
   }
 
+  // Per-frequency-bin 22nd-percentile stationary noise floor (matches pure_clean).
+  final totalCells = frames * bins;
+  final sampleStep = math.max(1, totalCells ~/ 16384);
+  final binFloor = Float64List(bins);
+  final colBuf = Float64List(frames);
+  final floorIdx = ((frames - 1) * 0.22).floor().clamp(0, frames - 1);
+  for (var k = 0; k < bins; k++) {
+    for (var f = 0; f < frames; f++) {
+      colBuf[f] = db[f][k];
+    }
+    colBuf.sort();
+    binFloor[k] = colBuf[floorIdx];
+  }
+
+  // Subtract stationary floor and estimate 99.95th percentile peak SNR.
+  final snrSamples = <double>[];
+  var flatIdx = 0;
+  for (var f = 0; f < frames; f++) {
+    final row = db[f];
+    for (var k = 0; k < bins; k++) {
+      final s = row[k] - binFloor[k];
+      row[k] = s;
+      if (flatIdx % sampleStep == 0) {
+        snrSamples.add(s);
+      }
+      flatIdx++;
+    }
+  }
+  snrSamples.sort();
+  final peakSnr = snrSamples.isEmpty
+      ? 0.0
+      : snrSamples[((snrSamples.length - 1) * 0.9995).round().clamp(0, snrSamples.length - 1)];
+
+  const lo = 5.5;
+  final hi = math.max(34.0, peakSnr);
+  final invSpan = 1.0 / (hi - lo);
+  final silent = peakSnr <= lo;
+
   final width = math.min(frames, maxWidth);
-  const range = 70.0; // dB shown below the loudest point
   const paper = [216, 233, 239]; // BGR of #efe9d8
   const ink = [28, 36, 42]; // BGR of #2a241c
   final rowBytes = ((width * 3 + 3) ~/ 4) * 4;
@@ -122,10 +157,29 @@ Uint8List spectrogramBmp(Float32List samples, int sampleRate,
   b.setInt32(42, 2835, Endian.little);
 
   for (var y = 0; y < height; y++) {
-    final k = math.min(bins - 1, (y / height * bins).floor());
+    final fy = height <= 1 ? 0.0 : (y / (height - 1)) * (bins - 1);
+    final k0 = fy.floor().clamp(0, bins - 1);
+    final k1 = math.min(bins - 1, k0 + 1);
+    final dk = fy - k0;
     for (var x = 0; x < width; x++) {
-      final f = math.min(frames - 1, (x / width * frames).floor());
-      final t = ((db[f][k] - (top - range)) / range).clamp(0.0, 1.0);
+      final double t;
+      if (silent) {
+        t = 0.0;
+      } else {
+        final fx = width <= 1 ? 0.0 : (x / (width - 1)) * (frames - 1);
+        final f0 = fx.floor().clamp(0, frames - 1);
+        final f1 = math.min(frames - 1, f0 + 1);
+        final df = fx - f0;
+        final s00 = db[f0][k0];
+        final s10 = db[f1][k0];
+        final s01 = db[f0][k1];
+        final s11 = db[f1][k1];
+        final s0 = s00 + (s10 - s00) * df;
+        final s1 = s01 + (s11 - s01) * df;
+        final snrVal = s0 + (s1 - s0) * dk;
+        final norm = ((snrVal - lo) * invSpan).clamp(0.0, 1.0);
+        t = norm <= 0.0 ? 0.0 : math.pow(norm, 0.85).toDouble();
+      }
       final at = 54 + y * rowBytes + x * 3;
       for (var c = 0; c < 3; c++) {
         b.setUint8(at + c, (paper[c] + (ink[c] - paper[c]) * t).round());

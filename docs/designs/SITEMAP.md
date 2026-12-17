@@ -35,6 +35,8 @@ Open only what the task needs (see [cost.md](../cost.md)).
 | [code-map.md](../code-map.md) | File inventory and approximate line counts across `lib/` and `server/` |
 | [updates-roadmap.md](../updates-roadmap.md) | 4-milestone phased roadmap on the `updates` branch |
 | [map.md](../map.md) | Vector-tile map layers, pins, contours, landmarks, and performance notes |
+| [plate-animations.md](../plate-animations.md) | Animated WebP plate generation (Python elastic warp & image-gen), bundling, and runtime pauses |
+| [full-plate-animation-guide.md](../full-plate-animation-guide.md) | Full-plate bird animation recipe (halo/foxing cleanup, blink, sheen, tail whip & foliage sway) |
 | [data-sources.md](../data-sources.md) | External APIs, licences, measured timings, and dead ends |
 | [testflight.md](../testflight.md) | `DEV_TOOLS` / `SHOW_GBIF_BIRD_DATA` flags, TestFlight config, and diagnostics |
 | [remote-station-filtering.md](../remote-station-filtering.md) | Multi-mic / multi-model deduplication and bat-vs-bird weighting |

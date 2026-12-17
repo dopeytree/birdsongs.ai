@@ -548,6 +548,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   bool _remoteLoading = false;
   String? _remoteError;
   DateTime? _seenRemoteDay;
+  String? _seenRemoteScope;
   int _remoteLoadRun = 0;
   List<StationCall> _remoteCalls = const [];
   final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 8);
@@ -721,9 +722,12 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
   }
 
   DateTime _remoteDayOf(StationFeed feed) {
-    final d = feed.day ?? DateTime.now();
+    final d = feed.hourWindow?.$2 ?? feed.day ?? DateTime.now();
     return DateTime(d.year, d.month, d.day);
   }
+
+  String _remoteScopeOf(StationFeed feed) =>
+      feed.hourWindow != null ? 'hour:${feed.hourEnd?.millisecondsSinceEpoch ?? 'live'}' : ymd(_remoteDayOf(feed));
 
   void _resetReplayPlayback() {
     _playSeq++;
@@ -756,15 +760,20 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     final feed = _activeFeed;
     if (feed == null || _disposed) return;
     final day = _remoteDayOf(feed);
-    if (_seenRemoteDay != day) {
-      final changed = _seenRemoteDay != null;
+    final scope = _remoteScopeOf(feed);
+    if (_seenRemoteScope != scope) {
+      final changed = _seenRemoteScope != null;
       _resetReplayPlayback();
       unawaited(_loadRemoteDay());
       if (changed) {
         final now = DateTime.now();
         final isToday = day.year == now.year && day.month == now.month && day.day == now.day;
-        _showToast('Sonograph: ${isToday ? 'Today' : dayWords(day)}');
+        _showToast('Sonograph: ${feed.hourWindow != null ? feed.dates : (isToday ? 'Today' : dayWords(day))}');
       }
+    } else if (feed.hourWindow != null && feed.hourEnd == null && !feed.loading && feed.dayCalls != null) {
+      _remoteCalls = feed.dayCalls!;
+      _invalidateDerivedLists();
+      if (mounted) setState(() {});
     } else if (mounted) {
       setState(() {});
     }
@@ -774,6 +783,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     final feed = _activeFeed;
     if (feed == null) return;
     final day = _remoteDayOf(feed);
+    _seenRemoteScope = _remoteScopeOf(feed);
     _seenRemoteDay = day;
     final run = ++_remoteLoadRun;
     if (mounted) {
@@ -783,13 +793,18 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
       });
     }
     try {
-      final now = DateTime.now();
-      final isToday = day.year == now.year && day.month == now.month && day.day == now.day;
+      final hw = feed.hourWindow;
       List<StationCall>? calls;
-      if (!isToday && feed.archive != null) {
-        calls = await feed.archive!.callsOn(day);
+      if (hw != null) {
+        calls = await feed.callsInHourWindow(hw.$1, hw.$2);
+      } else {
+        final now = DateTime.now();
+        final isToday = day.year == now.year && day.month == now.month && day.day == now.day;
+        if (!isToday && feed.archive != null) {
+          calls = await feed.archive!.callsOn(day);
+        }
+        calls ??= await feed.callsOn(day);
       }
-      calls ??= await feed.callsOn(day);
       if (_disposed || !mounted || run != _remoteLoadRun || !_isRemote) return;
       _remoteCalls = calls;
       _invalidateDerivedLists();
@@ -2482,10 +2497,14 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
     if (focus != null) {
       sessionDate = dayMonth(focus.at);
     } else if (feed != null) {
-      final d = _remoteDayOf(feed);
-      final now = DateTime.now();
-      final isToday = d.year == now.year && d.month == now.month && d.day == now.day;
-      sessionDate = isToday ? 'Today' : dayWords(d);
+      if (feed.hourWindow != null) {
+        sessionDate = feed.dates;
+      } else {
+        final d = _remoteDayOf(feed);
+        final now = DateTime.now();
+        final isToday = d.year == now.year && d.month == now.month && d.day == now.day;
+        sessionDate = isToday ? 'Today' : dayWords(d);
+      }
       if (screenW >= 540) {
         sessionSource = feed.station.name;
       }
@@ -2770,7 +2789,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                 ),
               ),
 
-              // Right-hand side below X: vertical Record + Live | History mode icons.
+              // Right-hand side below X: vertical History | Live mode pill + Record.
               if (focus == null)
                 Positioned(
                   right: rightPad + 12,
@@ -2778,12 +2797,6 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      RecordButton(
-                        recording: running,
-                        busy: starting,
-                        onTap: _toggleListen,
-                      ),
-                      const SizedBox(height: 8),
                       Container(
                         width: SourcePill.height,
                         decoration: BoxDecoration(
@@ -2795,21 +2808,27 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             _modeChip(
-                              SonographViewMode.live,
-                              Symbols.mic,
-                              _isRemote ? 'Switch to local Live' : 'Live',
+                              SonographViewMode.replay,
+                              Symbols.history,
+                              'Replay',
                               const BorderRadius.vertical(top: Radius.circular(SourcePill.height / 2)),
                               vertical: true,
                             ),
                             _modeChip(
-                              SonographViewMode.replay,
-                              Symbols.history,
-                              'Replay',
+                              SonographViewMode.live,
+                              Symbols.mic,
+                              _isRemote ? 'Switch to local Live' : 'Live',
                               const BorderRadius.vertical(bottom: Radius.circular(SourcePill.height / 2)),
                               vertical: true,
                             ),
                           ],
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      RecordButton(
+                        recording: running,
+                        busy: starting,
+                        onTap: _toggleListen,
                       ),
                     ],
                   ),
@@ -2831,7 +2850,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                             constraints: const BoxConstraints.tightFor(width: 30, height: 32),
                             padding: EdgeInsets.zero,
                             iconSize: 18,
-                            tooltip: feed != null ? 'Previous day' : 'Earlier session',
+                            tooltip: feed != null ? (feed.hourWindow != null ? 'Previous hour' : 'Previous day') : 'Earlier session',
                             color: fg,
                             disabledColor: fg.withValues(alpha: 0.3),
                             icon: const Icon(Symbols.chevron_left),
@@ -2900,7 +2919,7 @@ class _FullScreenSonographState extends State<FullScreenSonograph> with SingleTi
                             constraints: const BoxConstraints.tightFor(width: 30, height: 32),
                             padding: EdgeInsets.zero,
                             iconSize: 18,
-                            tooltip: feed != null ? 'Next day' : 'Later session',
+                            tooltip: feed != null ? (feed.hourWindow != null ? 'Next hour' : 'Next day') : 'Later session',
                             color: fg,
                             disabledColor: fg.withValues(alpha: 0.3),
                             icon: const Icon(Symbols.chevron_right),

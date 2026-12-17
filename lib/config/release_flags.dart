@@ -9,9 +9,16 @@
 ///   --dart-define=DEV_TOOLS=true
 /// Or to enable only the GBIF range/nearby overlays:
 ///   --dart-define=SHOW_GBIF_BIRD_DATA=true
+/// Or to enable the experimental Ask Laura conversational voice guide:
+///   --dart-define=ASK_LAURA=true
 const bool kDevTools = bool.fromEnvironment('DEV_TOOLS', defaultValue: false);
 
 const bool kShowGbifBirdData = bool.fromEnvironment(
   'SHOW_GBIF_BIRD_DATA',
+  defaultValue: kDevTools,
+);
+
+const bool kEnableAskLaura = bool.fromEnvironment(
+  'ASK_LAURA',
   defaultValue: kDevTools,
 );

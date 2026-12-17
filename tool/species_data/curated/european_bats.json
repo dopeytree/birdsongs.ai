@@ -1,0 +1,37 @@
+{
+  "metadata": {
+    "description": "Published adult wingspan (cm), head-body length (cm), and body mass (g) medians for European and UK bat species.",
+    "notes": "Cited from Dietz & Kiefer (2016) Bats of Britain and Europe, plus Bat Conservation Trust species sheets."
+  },
+  "species": {
+    "Barbastella barbastellus": {"wingspan_cm": 27.5, "length_cm": 5.2, "mass_g": 9.5, "source": "Dietz & Kiefer 2016 (26-29 cm)"},
+    "Eptesicus nilssonii": {"wingspan_cm": 26.0, "length_cm": 5.9, "mass_g": 11.0, "source": "Dietz & Kiefer 2016 (24-28 cm)"},
+    "Eptesicus serotinus": {"wingspan_cm": 35.0, "length_cm": 7.1, "mass_g": 23.0, "source": "Dietz & Kiefer 2016 / BCT (32-38 cm)"},
+    "Hypsugo savii": {"wingspan_cm": 22.2, "length_cm": 4.5, "mass_g": 7.5, "source": "Dietz & Kiefer 2016 (22-22.5 cm)"},
+    "Miniopterus schreibersii": {"wingspan_cm": 32.5, "length_cm": 5.6, "mass_g": 13.0, "source": "Dietz & Kiefer 2016 (30.5-34.2 cm)"},
+    "Myotis alcathoe": {"wingspan_cm": 20.0, "length_cm": 4.2, "mass_g": 4.5, "source": "Dietz & Kiefer 2016 / BCT (19-21 cm)"},
+    "Myotis bechsteinii": {"wingspan_cm": 27.5, "length_cm": 5.0, "mass_g": 9.0, "source": "Dietz & Kiefer 2016 / BCT (25-30 cm)"},
+    "Myotis brandtii": {"wingspan_cm": 22.5, "length_cm": 4.5, "mass_g": 6.0, "source": "Dietz & Kiefer 2016 / BCT (20-25 cm)"},
+    "Myotis crypticus": {"wingspan_cm": 26.0, "length_cm": 4.8, "mass_g": 8.0, "source": "Juste et al. 2018 / Dietz & Kiefer 2016"},
+    "Myotis dasycneme": {"wingspan_cm": 25.0, "length_cm": 6.0, "mass_g": 16.0, "source": "Dietz & Kiefer 2016 (20-30 cm)"},
+    "Myotis daubentonii": {"wingspan_cm": 25.5, "length_cm": 5.0, "mass_g": 9.5, "source": "Dietz & Kiefer 2016 / BCT (24-27.5 cm)"},
+    "Myotis emarginatus": {"wingspan_cm": 23.0, "length_cm": 4.7, "mass_g": 8.5, "source": "Dietz & Kiefer 2016 (22-24.5 cm)"},
+    "Myotis myotis": {"wingspan_cm": 40.0, "length_cm": 7.5, "mass_g": 30.0, "source": "Dietz & Kiefer 2016 / BCT (35-43 cm)"},
+    "Myotis mystacinus": {"wingspan_cm": 21.0, "length_cm": 4.2, "mass_g": 5.5, "source": "Dietz & Kiefer 2016 / BCT (19-22.5 cm)"},
+    "Myotis nattereri": {"wingspan_cm": 27.0, "length_cm": 4.7, "mass_g": 8.0, "source": "Dietz & Kiefer 2016 / BCT (24.5-30 cm)"},
+    "Nyctalus lasiopterus": {"wingspan_cm": 43.5, "length_cm": 9.4, "mass_g": 56.0, "source": "Dietz & Kiefer 2016 (41-46 cm)"},
+    "Nyctalus leisleri": {"wingspan_cm": 29.0, "length_cm": 5.9, "mass_g": 15.0, "source": "Dietz & Kiefer 2016 / BCT (26-32 cm)"},
+    "Nyctalus noctula": {"wingspan_cm": 36.0, "length_cm": 7.1, "mass_g": 28.0, "source": "Dietz & Kiefer 2016 / BCT (32-40 cm)"},
+    "Pipistrellus kuhlii": {"wingspan_cm": 22.0, "length_cm": 4.5, "mass_g": 7.0, "source": "Dietz & Kiefer 2016 (21-23 cm)"},
+    "Pipistrellus nathusii": {"wingspan_cm": 23.5, "length_cm": 5.0, "mass_g": 8.0, "source": "Dietz & Kiefer 2016 / BCT (22-25 cm)"},
+    "Pipistrellus pipistrellus": {"wingspan_cm": 21.5, "length_cm": 4.1, "mass_g": 5.5, "source": "Dietz & Kiefer 2016 / BCT (18-25 cm)"},
+    "Pipistrellus pygmaeus": {"wingspan_cm": 21.0, "length_cm": 4.0, "mass_g": 5.0, "source": "Dietz & Kiefer 2016 / BCT (19-23 cm)"},
+    "Plecotus auritus": {"wingspan_cm": 26.0, "length_cm": 4.7, "mass_g": 8.5, "source": "Dietz & Kiefer 2016 / BCT (24-28.5 cm)"},
+    "Plecotus austriacus": {"wingspan_cm": 27.5, "length_cm": 4.9, "mass_g": 10.0, "source": "Dietz & Kiefer 2016 / BCT (25.5-30 cm)"},
+    "Rhinolophus euryale": {"wingspan_cm": 31.0, "length_cm": 5.1, "mass_g": 11.0, "source": "Dietz & Kiefer 2016 (30-32 cm)"},
+    "Rhinolophus ferrumequinum": {"wingspan_cm": 37.5, "length_cm": 6.4, "mass_g": 22.0, "source": "Dietz & Kiefer 2016 / BCT (35-40 cm)"},
+    "Rhinolophus hipposideros": {"wingspan_cm": 22.5, "length_cm": 4.0, "mass_g": 6.0, "source": "Dietz & Kiefer 2016 / BCT (19-25 cm)"},
+    "Tadarida teniotis": {"wingspan_cm": 42.5, "length_cm": 8.6, "mass_g": 28.0, "source": "Dietz & Kiefer 2016 (41-44 cm)"},
+    "Vespertilio murinus": {"wingspan_cm": 29.0, "length_cm": 5.8, "mass_g": 14.0, "source": "Dietz & Kiefer 2016 (27-33 cm)"}
+  }
+}

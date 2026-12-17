@@ -10,6 +10,7 @@ import 'package:plate_share/plate_share.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_state.dart';
+import '../engine/bird_speech.dart';
 import '../engine/listen_engine.dart';
 import '../engine/model_catalog.dart';
 import '../main.dart' show caps, heartRed, ink, madder, paper, paperDeep, rule, sepia, serif;
@@ -20,6 +21,7 @@ import '../native/station_filter.dart';
 import '../settings.dart';
 import '../store/app_diagnostics.dart';
 import '../store/detection_store.dart';
+import '../store/pack_manager.dart';
 import 'format.dart';
 import 'paper_surface.dart';
 import 'splash.dart' show Cardinal, SupportQuote;
@@ -122,6 +124,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    unawaited(app.speech.checkSupported());
     _labelsOn = widget.labelsOn;
     _latestArt = widget.latestBird?.art;
     _loadLatestBirdArt();
@@ -345,7 +348,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           // settings without squishing.
           final side = ((constraints.maxWidth - 680) / 2).clamp(16.0, 400.0);
           return ListenableBuilder(
-            listenable: Listenable.merge([s, app.engine, app.models, app.store, app.journal, app.updates, app.icloud]),
+            listenable: Listenable.merge([s, app.engine, app.models, app.store, app.journal, app.updates, app.icloud, app.packs]),
             builder: (context, _) {
               final listen = s.mode == AppMode.listen;
               final best = _bestLocalSession();
@@ -505,7 +508,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ? const Center(child: Icon(Symbols.flutter_dash, size: 42, color: sepia))
                       : FittedBox(
                           fit: BoxFit.contain,
-                          child: PlateImage(art: art, width: imgW),
+                          child: PlateImage(
+                            art: art,
+                            width: imgW,
+                            animate: s.nativeAnimatedPlates == 'all',
+                          ),
                         ),
                 ),
                 const SizedBox(height: 6),
@@ -1246,6 +1253,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text('Stop listening to change models.', style: theme.textTheme.bodySmall),
         for (final spec in specs) _modelRow(context, spec),
         _vadModelRow(context),
+        _voiceModelRow(context),
         if (locked && s.humanVoicePrivacy && app.engine.vadActive) ...[
           const SizedBox(height: 4),
           Padding(
@@ -1376,6 +1384,94 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _voiceModelRow(BuildContext context) {
+    final theme = Theme.of(context);
+    final speech = app.speech;
+    return ListenableBuilder(
+      listenable: speech,
+      builder: (context, _) {
+        if (speech.isSupportedCached == false) {
+          return const SizedBox.shrink();
+        }
+        final installed = speech.isInstalled;
+        final installing = speech.isInstalling;
+        final compiling = speech.phase == SpeechPhase.compiling;
+        final err = speech.phase == SpeechPhase.error ? speech.error : null;
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  SizedBox(
+                    width: 48,
+                    child: Icon(
+                      Symbols.record_voice_over,
+                      size: 20,
+                      color: installed ? ink : sepia,
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Laura voice (Phonon 31m)'),
+                        Text(
+                          compiling
+                              ? 'Preparing Neural Engine voice…'
+                              : '${megabytes(BirdSpeech.bundleZipBytes)} · Apache 2.0 · tap-to-speak on bird cards',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (installing)
+                    const SizedBox(
+                      width: 48,
+                      child: Center(
+                        child: SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    )
+                  else if (installed)
+                    IconButton(
+                      tooltip: 'Delete',
+                      icon: const Icon(Symbols.delete),
+                      onPressed: () => unawaited(speech.removeBundle()),
+                    )
+                  else
+                    IconButton(
+                      tooltip: 'Download',
+                      icon: const Icon(Symbols.download),
+                      onPressed: () {
+                        s.update((x) => x.voiceOfferSkipped = false);
+                        unawaited(speech.install(prewarm: true));
+                      },
+                    ),
+                ],
+              ),
+              if (installing)
+                Padding(
+                  padding: const EdgeInsets.only(left: 48, right: 8),
+                  child: LinearProgressIndicator(
+                    value: compiling ? null : speech.downloadProgress,
+                  ),
+                ),
+              if (err != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 48),
+                  child: Text(err, style: TextStyle(color: theme.colorScheme.error)),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -1557,6 +1653,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
     });
   }
 
+  List<Widget> _offlineMediaPacks(BuildContext context) {
+    final theme = Theme.of(context);
+    final packs = app.packs;
+    return [
+      Text('Offline media packs', style: theme.textTheme.titleSmall),
+      const SizedBox(height: 2),
+      Text(
+        'Optional packs for instant offline sonographs and reference audio · Source: ${packs.sourceLabel()}',
+        style: theme.textTheme.bodySmall,
+      ),
+      const SizedBox(height: 6),
+      for (final spec in mediaPacks) _packRow(context, spec),
+      const Divider(height: 24, color: rule),
+    ];
+  }
+
+  Widget _packRow(BuildContext context, PackSpec spec) {
+    final theme = Theme.of(context);
+    final packs = app.packs;
+    final installed = packs.isInstalled(spec);
+    final downloading = packs.isDownloading(spec);
+    final progress = packs.progressFor(spec);
+    final error = packs.errorFor(spec);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(spec.title),
+                    Text(
+                      '${spec.subtitle} · ${megabytes(spec.bytes)}${installed ? ' · Installed' : ''}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              if (downloading)
+                const SizedBox(
+                  width: 48,
+                  child: Center(
+                    child: SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                )
+              else if (installed)
+                IconButton(
+                  tooltip: 'Delete',
+                  icon: const Icon(Symbols.delete, color: ink),
+                  onPressed: () => unawaited(packs.remove(spec)),
+                )
+              else
+                IconButton(
+                  tooltip: 'Download',
+                  icon: const Icon(Symbols.download, color: ink),
+                  onPressed: () => unawaited(packs.install(spec)),
+                ),
+            ],
+          ),
+          if (downloading)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, right: 8),
+              child: LinearProgressIndicator(value: progress),
+            ),
+          if (error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(error, style: TextStyle(color: theme.colorScheme.error, fontSize: 12)),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _data(BuildContext context, {bool open = false}) {
     final theme = Theme.of(context);
     final store = app.store;
@@ -1588,6 +1765,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           builder: (context, snap) =>
               Text('Recordings ${megabytes(snap.data ?? 0)}', style: theme.textTheme.bodySmall),
         ),
+        const Divider(height: 24, color: rule),
+        ..._offlineMediaPacks(context),
         if (PlateShare.supported) ...[
           const SizedBox(height: 12),
           FutureBuilder<int>(
@@ -1794,6 +1973,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _switch('Fit on one screen', s.nativeFit, (v) => s.update((x) => x.nativeFit = v)),
+          _slider(
+            'Centre size ${s.nativeCollageScale == 0 ? 'even' : s.nativeCollageScale.toStringAsFixed(2)}',
+            s.nativeCollageScale,
+            0.0,
+            0.60,
+            12,
+            (v) => s.update((x) => x.nativeCollageScale = double.parse(v.toStringAsFixed(2))),
+          ),
           _dropdown(
               'Song scribble',
               s.songScribbleMode,
@@ -1867,6 +2054,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
+          _dropdown(
+            'Animated plates',
+            s.nativeAnimatedPlates,
+            const {
+              'all': 'On (all available)',
+              'center': 'Largest (centred) only',
+              'off': 'Off (normal images)',
+            },
+            (v) => s.update((x) => x.nativeAnimatedPlates = v),
+          ),
           _dropdown(
               'Limit species',
               '${s.nativeLimit}',

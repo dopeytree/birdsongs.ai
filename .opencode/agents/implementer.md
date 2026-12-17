@@ -1,7 +1,7 @@
 ---
 description: Makes one well-specified code change in the Flutter app and proves it with the analyzer and tests. Use when the design is already decided and the brief names the files and what done looks like. Not for visual or design decisions.
 mode: all
-model: xai/grok-4.7
+model: google-ai-plan/gemini-4-neon
 permission:
   task: deny
   question: deny

@@ -85,6 +85,11 @@ String artistOfPlate(PlateArt? art) {
   if (art == null) return '';
   final raw = art.credit.trim().replaceFirst(RegExp(r'^After\s+'), '');
   if (raw.isEmpty) return '';
+  if (raw.contains('→')) {
+    final last = raw.split('→').last.trim();
+    if (last.isEmpty) return '';
+    return last.replaceFirst(RegExp(r'^The\s+', caseSensitive: false), '');
+  }
   if (raw.startsWith(PlateLibrary.bundledBatAuthor)) {
     return PlateLibrary.bundledBatAuthor;
   }

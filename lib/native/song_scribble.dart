@@ -27,6 +27,7 @@ class SongScribble extends StatefulWidget {
     this.latestName,
     this.showLatest = true,
     this.useTicket = true,
+    this.labelOffsetX = 0.0,
     this.onTapLatest,
     this.onTapScope,
   });
@@ -47,6 +48,10 @@ class SongScribble extends StatefulWidget {
 
   /// Whether to draw the latest detection inside a paper ticket box.
   final bool useTicket;
+
+  /// Horizontal shift in logical pixels applied to the latest-bird label and
+  /// its clearing gap relative to the strip centre.
+  final double labelOffsetX;
 
   /// Optional tap callback to open the latest detected bird's card.
   final VoidCallback? onTapLatest;
@@ -215,16 +220,19 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
       }
       final name = _name;
       final labelExtra = widget.useTicket ? 30.0 : 18.0;
+      final maxShift = math.max(0.0, w / 2 - 24);
+      final offsetX = widget.labelOffsetX.clamp(-maxShift, maxShift).toDouble();
+      final maxLabelWidth = math.max(0.0, math.min(w / 2 + offsetX, w / 2 - offsetX) * 2 - 24);
       var gap = 0.0;
       if (name != null && _open > 0) {
-        if (name != _measured || w != _measuredAt) {
+        if (name != _measured || maxLabelWidth != _measuredAt) {
           final tp = TextPainter(
               text: TextSpan(text: name, style: _nameStyle),
               maxLines: 1,
               textDirection: TextDirection.ltr)
-            ..layout(maxWidth: math.max(0, w - 48));
+            ..layout(maxWidth: maxLabelWidth);
           _measured = name;
-          _measuredAt = w;
+          _measuredAt = maxLabelWidth;
           _nameWidth = tp.width;
           tp.dispose();
         }
@@ -241,6 +249,7 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
                   from: sonoFrom,
                   span: sonoShown.toDouble(),
                   gap: gap,
+                  gapOffsetX: offsetX,
                   showBaseline: true,
                   fadeEdges: true,
                   verticalPadding: 3.0,
@@ -250,6 +259,7 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
                       level: win!.level,
                       shift: from - base,
                       gap: gap,
+                      gapOffsetX: offsetX,
                     )
                   : SongScribblePainter(
                       level: win!.level,
@@ -258,6 +268,7 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
                       base: base.toDouble(),
                       shift: from - base,
                       gap: gap,
+                      gapOffsetX: offsetX,
                     ),
         ),
       );
@@ -285,48 +296,51 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
               IgnorePointer(child: linePaint),
           if (name != null && _open > 0.01)
             Center(
-              child: Opacity(
-                opacity: Curves.easeIn.transform(_open),
-                child: Semantics(
-                  liveRegion: true,
-                  button: widget.onTapLatest != null,
-                  label: 'Latest detection: $name',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onTapLatest == null
-                        ? null
-                        : () {
-                            hapticTap();
-                            widget.onTapLatest!();
-                          },
-                    child: MouseRegion(
-                      cursor: widget.onTapLatest != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: math.max(0, w - 48)),
-                        child: widget.useTicket
-                            ? Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: paper,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: rule),
+              child: Transform.translate(
+                offset: Offset(offsetX, 0),
+                child: Opacity(
+                  opacity: Curves.easeIn.transform(_open),
+                  child: Semantics(
+                    liveRegion: true,
+                    button: widget.onTapLatest != null,
+                    label: 'Latest detection: $name',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: widget.onTapLatest == null
+                          ? null
+                          : () {
+                              hapticTap();
+                              widget.onTapLatest!();
+                            },
+                      child: MouseRegion(
+                        cursor: widget.onTapLatest != null ? SystemMouseCursors.click : SystemMouseCursors.basic,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: maxLabelWidth),
+                          child: widget.useTicket
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: paper,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: rule),
+                                  ),
+                                  child: Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: nameStyle,
+                                  ),
+                                )
+                              : Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                                  child: Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: nameStyle,
+                                  ),
                                 ),
-                                child: Text(
-                                  name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: nameStyle,
-                                ),
-                              )
-                            : Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                                child: Text(
-                                  name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: nameStyle,
-                                ),
-                              ),
+                        ),
                       ),
                     ),
                   ),
@@ -342,14 +356,16 @@ class _SongScribbleState extends State<SongScribble> with SingleTickerProviderSt
 List<(double, double)> _visibleBaselineSpans(
   double w, {
   double centerGap = 0,
+  double centerOffsetX = 0,
   double? leftGapCenter,
   double leftGapWidth = 0,
 }) {
+  final centerX = (w / 2 + centerOffsetX).clamp(0.0, w);
   final cuts = <(double, double)>[
     if (leftGapCenter != null && leftGapWidth > 0)
       (math.max(0.0, leftGapCenter - leftGapWidth / 2), math.min(w, leftGapCenter + leftGapWidth / 2)),
     if (centerGap > 0)
-      (math.max(0.0, w / 2 - centerGap / 2), math.min(w, w / 2 + centerGap / 2)),
+      (math.max(0.0, centerX - centerGap / 2), math.min(w, centerX + centerGap / 2)),
   ]..sort((a, b) => a.$1.compareTo(b.$1));
   final spans = <(double, double)>[];
   var cursor = 0.0;
@@ -381,6 +397,7 @@ class SongScribblePainter extends CustomPainter {
     this.base = 0,
     this.shift = 0,
     this.gap = 0,
+    this.gapOffsetX = 0.0,
     this.leftGapCenter,
     this.leftGapWidth = 0,
     this.color = sepia,
@@ -392,6 +409,7 @@ class SongScribblePainter extends CustomPainter {
   final double base;
   final double shift;
   final double gap;
+  final double gapOffsetX;
   final double? leftGapCenter;
   final double leftGapWidth;
   final Color color;
@@ -433,7 +451,8 @@ class SongScribblePainter extends CustomPainter {
       final theta = _at(swing, s) + seed;
       // ease down to rest at the ends and either side of the name / icon
       final edge = _smooth(math.min(x0, w - x0) / 14);
-      final fromMid = (x0 - w / 2).abs();
+      final gapCenter = (w / 2 + gapOffsetX).clamp(0.0, w);
+      final fromMid = (x0 - gapCenter).abs();
       final centerClear = gap <= 0 ? 1.0 : _smooth((fromMid - half) / 16);
       final fromLeft = leftGapCenter == null ? double.infinity : (x0 - leftGapCenter!).abs();
       final leftHalf = leftGapWidth / 2;
@@ -510,6 +529,7 @@ class SongScribblePainter extends CustomPainter {
       old.phase != phase ||
       old.shift != shift ||
       old.gap != gap ||
+      old.gapOffsetX != gapOffsetX ||
       old.leftGapCenter != leftGapCenter ||
       old.leftGapWidth != leftGapWidth;
 }
@@ -521,6 +541,7 @@ class SimpleWavePainter extends CustomPainter {
     required this.level,
     this.shift = 0,
     this.gap = 0,
+    this.gapOffsetX = 0.0,
     this.leftGapCenter,
     this.leftGapWidth = 0,
     this.color = ink,
@@ -529,6 +550,7 @@ class SimpleWavePainter extends CustomPainter {
   final List<double> level;
   final double shift;
   final double gap;
+  final double gapOffsetX;
   final double? leftGapCenter;
   final double leftGapWidth;
   final Color color;
@@ -539,6 +561,7 @@ class SimpleWavePainter extends CustomPainter {
     final w = size.width, mid = size.height / 2;
     final span = level.length - 2;
     final half = gap / 2;
+    final gapCenter = (w / 2 + gapOffsetX).clamp(0.0, w);
     final leftHalf = leftGapWidth / 2;
     const step = 3.0;
     final path = Path();
@@ -546,6 +569,7 @@ class SimpleWavePainter extends CustomPainter {
     for (final (a, b) in _visibleBaselineSpans(
       w,
       centerGap: gap,
+      centerOffsetX: gapOffsetX,
       leftGapCenter: leftGapCenter,
       leftGapWidth: leftGapWidth,
     )) {
@@ -554,7 +578,7 @@ class SimpleWavePainter extends CustomPainter {
         ..lineTo(b, mid);
     }
     for (var x = 1.5; x < w; x += step) {
-      final fromMid = (x - w / 2).abs();
+      final fromMid = (x - gapCenter).abs();
       if (gap > 0 && fromMid < half) continue;
       final fromLeft = leftGapCenter == null ? double.infinity : (x - leftGapCenter!).abs();
       if (leftGapWidth > 0 && fromLeft < leftHalf) continue;
@@ -588,6 +612,7 @@ class SimpleWavePainter extends CustomPainter {
       old.level != level ||
       old.shift != shift ||
       old.gap != gap ||
+      old.gapOffsetX != gapOffsetX ||
       old.leftGapCenter != leftGapCenter ||
       old.leftGapWidth != leftGapWidth ||
       old.color != color;
@@ -805,6 +830,7 @@ class SonographPainter extends CustomPainter {
     required this.from,
     required this.span,
     this.gap = 0,
+    this.gapOffsetX = 0.0,
     this.leftGapCenter,
     this.leftGapWidth = 0,
     this.showBaseline = true,
@@ -820,6 +846,7 @@ class SonographPainter extends CustomPainter {
   final double from;
   final double span;
   final double gap;
+  final double gapOffsetX;
   final double? leftGapCenter;
   final double leftGapWidth;
   final bool showBaseline;
@@ -842,6 +869,7 @@ class SonographPainter extends CustomPainter {
       for (final (a, b) in _visibleBaselineSpans(
         w,
         centerGap: gap,
+        centerOffsetX: gapOffsetX,
         leftGapCenter: leftGapCenter,
         leftGapWidth: leftGapWidth,
       )) {
@@ -881,12 +909,13 @@ class SonographPainter extends CustomPainter {
         final List<Color> colors;
         final List<double> stops;
         if (gap > 0) {
+          final centerFrac = ((w / 2 + gapOffsetX) / w).clamp(edgeFrac, 1.0 - edgeFrac);
           final halfFrac = (half / w).clamp(0.0, 0.5);
           final clearFrac = (16.0 / w).clamp(0.0, 0.2);
-          final gL0 = (0.5 - halfFrac - clearFrac).clamp(edgeFrac, 0.5);
-          final gL1 = (0.5 - halfFrac).clamp(gL0, 0.5);
-          final gR0 = (0.5 + halfFrac).clamp(0.5, 1.0 - edgeFrac);
-          final gR1 = (0.5 + halfFrac + clearFrac).clamp(gR0, 1.0 - edgeFrac);
+          final gL0 = (centerFrac - halfFrac - clearFrac).clamp(edgeFrac, centerFrac);
+          final gL1 = (centerFrac - halfFrac).clamp(gL0, centerFrac);
+          final gR0 = (centerFrac + halfFrac).clamp(centerFrac, 1.0 - edgeFrac);
+          final gR1 = (centerFrac + halfFrac + clearFrac).clamp(gR0, 1.0 - edgeFrac);
           colors = const [
             Color(0x00000000),
             Color(0xFF000000),
@@ -957,6 +986,7 @@ class SonographPainter extends CustomPainter {
       old.from != from ||
       old.span != span ||
       old.gap != gap ||
+      old.gapOffsetX != gapOffsetX ||
       old.leftGapCenter != leftGapCenter ||
       old.leftGapWidth != leftGapWidth ||
       old.showBaseline != showBaseline ||

@@ -1,0 +1,22 @@
+name: phonon_speech
+description: On-device Phonon TTS via Apple Neural Engine / Core ML for birdsongs.ai (iOS & macOS).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: '>=3.7.0 <4.0.0'
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      ios:
+        pluginClass: PhononSpeechPlugin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: PhononSpeechPlugin
+        sharedDarwinSource: true

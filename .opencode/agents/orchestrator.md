@@ -1,7 +1,7 @@
 ---
 description: Talks to Ed, plans, hands each part to a cheaper agent, and judges the result. The default agent for this repo.
 mode: primary
-model: claude-agent/opus
+model: google-ai-plan/gemini-4-neon
 permission:
   skill: allow
   question: allow

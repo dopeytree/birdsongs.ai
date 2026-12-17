@@ -12,12 +12,15 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:plate_share/plate_share.dart';
 
 import '../app_state.dart';
+import '../config/release_flags.dart';
+import '../engine/bird_guide.dart';
 import '../engine/place_names.dart' show nearestPlace;
 import '../engine/weather.dart' show fetchWeather;
 import '../main.dart' show caps, heartRed, ink, madder, paper, rule, sepia, serif;
 import '../settings.dart';
 import '../store/detection_store.dart';
 import '../store/ecological_export.dart';
+import '../ui/ask_laura_sheet.dart';
 import '../ui/bird_chime.dart';
 import '../ui/format.dart';
 import '../ui/paper_surface.dart';
@@ -181,7 +184,8 @@ class _NativePlateState extends State<NativePlate> {
         ? '${ses?.id}'
         : () {
             final (from, to) = f.range;
-            return 'station:${f.station.id}:${f.span.name}:${ymd(from)}:${ymd(to)}:${f.light.name}';
+            final hourKey = f.day == null && f.span == Span.hour ? ':${f.hourEnd?.millisecondsSinceEpoch ?? 'live'}' : '';
+            return 'station:${f.station.id}:${f.span.name}:${ymd(from)}:${ymd(to)}:${f.light.name}$hourKey';
           }();
     return '$what|${_style.name}|${app.settings.nativeParts ? 'parts' : ''}';
   }
@@ -224,7 +228,7 @@ class _NativePlateState extends State<NativePlate> {
     f.setCustomRange(picked.start, picked.end);
   }
 
-  /// The periods (Today, Week, Month, All, Custom), as the plate's header
+  /// The periods (Hour, Today, Week, Month, All, Custom), as the plate's header
   /// has them: monochrome black ink, active word italic, Custom shown as
   /// the calendar-range icon.
   Widget _spanRow(StationFeed f, {bool short = false}) => Row(
@@ -273,13 +277,13 @@ class _NativePlateState extends State<NativePlate> {
       );
 
   /// On a phone in remote mode: the active period as a single tappable word
-  /// under the weather that cycles Today → Week → Month → All (or returns to
-  /// Today from a single picked past day / Custom), paired with a Custom range icon.
+  /// under the weather that cycles Hour → Today → Week → Month → All (or returns to
+  /// Hour from a single picked past day / Custom), paired with a Custom range icon.
   Widget _spanCycle(StationFeed f, TextStyle sub) {
     final isPickedPastDay = f.day != null && !sameDay(f.day!, DateTime.now());
     final activeSpan = f.day == null ? f.span : (isPickedPastDay ? null : Span.today);
     final label = activeSpan?.short ?? 'Day';
-    final next = activeSpan?.next ?? Span.today;
+    final next = activeSpan?.next ?? Span.hour;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -421,6 +425,7 @@ class _NativePlateState extends State<NativePlate> {
     PlateLibrary.open(dataDir: app.dataDir).then((lib) {
       lib.curation = app.curation;
       lib.codexServerUrl = app.settings.codexServerBase;
+      lib.familyLookup = (sci) => (_traits ?? SpeciesTraits.active)?.of(sci)?.family;
       if (mounted) {
         setState(() => _lib = lib);
         final pending = _pendingOpenSci;
@@ -639,9 +644,57 @@ class _NativePlateState extends State<NativePlate> {
     }
   }
 
+  String? _detectScope;
+  final Map<String, ({int count, DateTime? last})> _detectSeen = {};
+  final Map<String, int> _detectTriggers = {};
+  Map<String, int> _detectTriggersSnapshot = const {};
+
+  void _trackDetectedAnimations(
+    String scope,
+    List<_Row> all, {
+    required bool isLive,
+    required bool dataReady,
+  }) {
+    if (!isLive || !dataReady) {
+      if (!isLive || _detectScope != scope) {
+        _detectScope = null;
+        _detectSeen.clear();
+        _detectTriggers.clear();
+        _detectTriggersSnapshot = const {};
+      }
+      return;
+    }
+    if (_detectScope != scope) {
+      _detectScope = scope;
+      _detectSeen.clear();
+      _detectTriggers.clear();
+      _detectTriggersSnapshot = const {};
+      for (final r in all) {
+        _detectSeen[r.sci] = (count: r.count, last: r.last);
+      }
+      return;
+    }
+    var changed = false;
+    for (final r in all) {
+      final prev = _detectSeen[r.sci];
+      final isNewDetection = prev == null ||
+          r.count > prev.count ||
+          (r.last != null && (prev.last == null || r.last!.isAfter(prev.last!)));
+      if (isNewDetection) {
+        _detectTriggers[r.sci] = (_detectTriggers[r.sci] ?? 0) + 1;
+        changed = true;
+      }
+      _detectSeen[r.sci] = (count: r.count, last: r.last);
+    }
+    if (changed) {
+      _detectTriggersSnapshot = Map<String, int>.unmodifiable(_detectTriggers);
+    }
+  }
+
   String _remoteActivityScope(StationFeed f) {
     final (from, to) = f.range;
-    return '${f.station.id}:${ymd(from)}..${ymd(to)}:${f.light.name}';
+    final hourKey = f.day == null && f.span == Span.hour ? ':${f.hourEnd?.millisecondsSinceEpoch ?? 'live'}' : '';
+    return '${f.station.id}:${ymd(from)}..${ymd(to)}:${f.light.name}$hourKey';
   }
 
   void _ensureRemoteActiveHours(StationFeed f, List<_Row> rows) {
@@ -1171,9 +1224,11 @@ class _NativePlateState extends State<NativePlate> {
       case 'colour':
         _ensureColours(rows);
         out.sort((a, b) {
-          final ka = _colourKey[a.sci];
-          final kb = _colourKey[b.sci];
-          return cmpOptNum(ka == 999 ? null : ka, kb == 999 ? null : kb, a.common, b.common);
+          final ta = _colourKey[a.sci];
+          final tb = _colourKey[b.sci];
+          final ka = (ta != null && ta != 999) ? ta : _traits?.of(a.sci)?.colourSortKey;
+          final kb = (tb != null && tb != 999) ? tb : _traits?.of(b.sci)?.colourSortKey;
+          return cmpOptNum(ka, kb, a.common, b.common);
         });
       case 'likely':
         out.sort((a, b) => cmpOptNum(
@@ -1215,8 +1270,8 @@ class _NativePlateState extends State<NativePlate> {
   void _goHome() {
     if (app.settings.mode == AppMode.listen && app.store.sessions.isNotEmpty) {
       app.store.select(app.store.sessions.last);
-    } else if (_feed != null && (_feed!.day != null || _feed!.span != Span.today)) {
-      _feed!.setSpan(Span.today);
+    } else if (_feed != null && (_feed!.day != null || _feed!.span != Span.hour || _feed!.hourEnd != null)) {
+      _feed!.setSpan(Span.hour);
     }
     final defSort = _defaultHomeSort();
     if (_indexSortOpen || _zoomTier != 1.0 || _zoomScale != 1.0 ||
@@ -1462,7 +1517,7 @@ class _NativePlateState extends State<NativePlate> {
         ctx,
         station: f.station,
         dateLabel: f.dates,
-        start: f.day ?? f.range.$1,
+        start: f.hourWindow?.$1 ?? f.day ?? f.range.$1,
         species: species,
         calls: calls,
         place: f.place,
@@ -1614,8 +1669,8 @@ class _NativePlateState extends State<NativePlate> {
       final snapshotWeather = f.weather;
       final snapshotPlace = f.place;
       final (rFrom, rTo) = f.range;
-      final snapshotStart = f.day ?? rFrom;
-      final snapshotIsSingleDay = sameDay(rFrom, rTo);
+      final snapshotStart = f.hourWindow?.$1 ?? f.day ?? rFrom;
+      final snapshotIsSingleDay = f.hourWindow != null || sameDay(rFrom, rTo);
       final snapshotDayCalls = f.dayCalls == null
           ? null
           : [
@@ -2468,6 +2523,29 @@ class _NativePlateState extends State<NativePlate> {
     });
   }
 
+  Future<void> _openAskLaura({GuideSpeciesRef? initialSpecies}) {
+    final model = app.settings.plateModel;
+    final activeRows = _rows(_feed == null ? app.store.selected : null);
+    return showAskLauraSheet(
+      context,
+      app: app,
+      traits: _traits ?? SpeciesTraits.active,
+      initialSpecies: initialSpecies,
+      onOpenSpecies: (sci, common) {
+        final match = activeRows.where((r) => r.sci == sci).firstOrNull;
+        if (match != null) {
+          _openCard(match);
+          return;
+        }
+        final mine = [
+          for (final d in app.store.forPlate(model))
+            if (d.sci == sci && !app.settings.isIgnoredSpecies(d.common, d.sci)) d,
+        ];
+        _openCard(_Row(sci, common), heard: mine, isSample: mine.isEmpty, forceLocal: mine.isNotEmpty);
+      },
+    );
+  }
+
   /// The bird's card (bird_card.dart), as the web plate's: what is on the
   /// plate (the session's) for the facts and recordings, and everything on
   /// this device for how long the bird has been known here.
@@ -2549,6 +2627,14 @@ class _NativePlateState extends State<NativePlate> {
           isStarred: app.settings.isStarred(r.sci),
           onToggleStar: () => app.settings.toggleStarred(r.sci),
           isRecording: () => app.engine.running || app.engine.starting,
+          animatePlate: app.settings.nativeAnimatedPlates == 'all',
+          speech: app.speech,
+          onAskLaura: kEnableAskLaura
+              ? () {
+                  Navigator.of(context).pop();
+                  unawaited(_openAskLaura(initialSpecies: (sci: r.sci, common: r.common)));
+                }
+              : null,
           onOpenDetectionSonograph: openDetectionSonograph,
           stationPlace: f?.place,
           stationName: f?.station.name,
@@ -2580,6 +2666,14 @@ class _NativePlateState extends State<NativePlate> {
           isStarred: app.settings.isStarred(r.sci),
           onToggleStar: () => app.settings.toggleStarred(r.sci),
           isRecording: () => app.engine.running || app.engine.starting,
+          animatePlate: app.settings.nativeAnimatedPlates == 'all',
+          speech: app.speech,
+          onAskLaura: kEnableAskLaura
+              ? () {
+                  Navigator.of(context).pop();
+                  unawaited(_openAskLaura(initialSpecies: (sci: r.sci, common: r.common)));
+                }
+              : null,
           onOpenDetectionSonograph: openDetectionSonograph,
           stationPlace: f.place,
           stationName: f.station.name,
@@ -2622,6 +2716,14 @@ class _NativePlateState extends State<NativePlate> {
         isStarred: app.settings.isStarred(r.sci),
         onToggleStar: () => app.settings.toggleStarred(r.sci),
         isRecording: () => app.engine.running || app.engine.starting,
+        animatePlate: app.settings.nativeAnimatedPlates == 'all',
+        speech: app.speech,
+        onAskLaura: kEnableAskLaura
+            ? () {
+                Navigator.of(context).pop();
+                unawaited(_openAskLaura(initialSpecies: (sci: r.sci, common: r.common)));
+              }
+            : null,
         onOpenDetectionSonograph: openDetectionSonograph,
         onSelectTag: onTag,
         onOpenNearby: openNearby,
@@ -2763,7 +2865,7 @@ class _NativePlateState extends State<NativePlate> {
                       Light.all => '',
                       Light.day => 'in the daytime ',
                       Light.night => 'at night ',
-                    }}${feed.day != null ? 'that day' : 'in this period'}. Showing sample plate.')
+                    }}${feed.day != null ? 'that day' : feed.span == Span.hour ? 'in this hour' : 'in this period'}. Showing sample plate.')
                 : (engine.error ??
                     (engine.running
                         ? 'Listening — birds appear here as they are heard.'
@@ -2869,17 +2971,25 @@ class _NativePlateState extends State<NativePlate> {
             };
           }
         }
-        // Historical data (ended local sessions, past remote days, or multi-day
+        // Historical data (ended local sessions, past remote days/hours, or multi-day
         // remote ranges) never shows a live red dot or bottom detection ticket.
-        final isHistorical = showSample ||
-            (feed == null
-                ? (ses == null || !ses.live)
-                : ((feed.day != null && !sameDay(feed.day!, DateTime.now())) ||
-                    (feed.day == null && feed.span != Span.today)));
+        final isLiveRemote = feed != null &&
+            ((feed.day == null &&
+                    (feed.span == Span.today || (feed.span == Span.hour && feed.hourEnd == null))) ||
+                (feed.day != null && sameDay(feed.day!, DateTime.now())));
+        final isHistorical = showSample || (feed == null ? (ses == null || !ses.live) : !isLiveRemote);
         final marked = (isHistorical || app.settings.nativeMarkAt == 'none') ? null : newest;
         WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
         final calls = all.fold<int>(0, (n, r) => n + r.count);
         _checkHeartPulse(_showingFor(ses), calls);
+        final isLiveDetectScope = feed == null ? (ses != null && ses.live) : isLiveRemote;
+        final detectDataReady = feed == null || (feed.species != null && !feed.loading);
+        _trackDetectedAnimations(
+          _showingFor(ses),
+          all,
+          isLive: isLiveDetectScope,
+          dataReady: detectDataReady,
+        );
         final i = store.selectedIndex, n = store.sessions.length;
         final showIndex = !equal;
         final showHeading = !equal;
@@ -3546,22 +3656,42 @@ class _NativePlateState extends State<NativePlate> {
                     height: SourcePill.rowHeight,
                     child: Center(child: _spanRow(feed)),
                   ),
-                // Bottom-left Sonograph trigger on the main view.
+                // Bottom-left Sonograph (+ test-gated Ask Laura) triggers on the main view.
                 if (!equal)
                   Positioned(
                     left: cornerLeft,
                     bottom: cornerBottom,
-                    child: IconButton(
-                      constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-                      padding: EdgeInsets.zero,
-                      iconSize: 22,
-                      tooltip: 'Sonograph',
-                      icon: const Icon(Symbols.graphic_eq, color: ink),
-                      color: ink,
-                      onPressed: () {
-                        hapticTap();
-                        _openSonograph();
-                      },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                          padding: EdgeInsets.zero,
+                          iconSize: 22,
+                          tooltip: 'Sonograph',
+                          icon: const Icon(Symbols.graphic_eq, color: ink),
+                          color: ink,
+                          onPressed: () {
+                            hapticTap();
+                            _openSonograph();
+                          },
+                        ),
+                        if (kEnableAskLaura) ...[
+                          const SizedBox(width: 4),
+                          IconButton(
+                            constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+                            padding: EdgeInsets.zero,
+                            iconSize: 21,
+                            tooltip: 'Ask Laura',
+                            icon: const Icon(Symbols.record_voice_over, weight: 400, color: ink),
+                            color: ink,
+                            onPressed: () {
+                              hapticTap();
+                              unawaited(_openAskLaura());
+                            },
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                 // The folded index's heading, on a row of its own just above
@@ -3580,7 +3710,7 @@ class _NativePlateState extends State<NativePlate> {
                 // data only — hidden on historical sessions and sample plate).
                 if ((app.settings.songScribble || (!isHistorical && app.settings.nativeShowLatestDetection)) && !equal)
                   Positioned(
-                    left: cornerLeft + 40 + 8,
+                    left: cornerLeft + (kEnableAskLaura ? 84 : 40) + 8,
                     right: (PlateShare.supported ? cornerRight + 40 : cornerRight) + 8,
                     bottom: cornerBottom,
                     height: 40,
@@ -3592,6 +3722,13 @@ class _NativePlateState extends State<NativePlate> {
                       latestName: isHistorical ? null : newestCommon,
                       showLatest: !isHistorical && app.settings.nativeShowLatestDetection,
                       useTicket: app.settings.nativeBottomTicket,
+                      labelOffsetX: foldedInline
+                          ? (PlateShare.supported ? 0.0 : -20.0) +
+                              IndexView.headingCenterOffset(
+                                inlineMode: true,
+                                rightButtons: 1 + (_isHomeFilterDefault ? 0 : 1),
+                              )
+                          : 0.0,
                       onTapLatest: isHistorical || newest == null
                           ? null
                           : () {
@@ -3835,7 +3972,7 @@ class _NativePlateState extends State<NativePlate> {
                     Flexible(
                       child: Text(
                         species > 0
-                            ? 'Hour · ${species}x species'
+                            ? 'Hour · $species species'
                             : 'Hour · listening quietly…',
                         style: sub,
                       ),
@@ -3916,8 +4053,8 @@ class _NativePlateState extends State<NativePlate> {
                       : null;
                   final rateSuffix = rate == null ? '' : ' · ${formatRatePerHour(rate)}';
                   final speciesLine = (totals && app.settings.nativeTotals)
-                      ? '${species}x species from ${thousands(calls)} ${calls == 1 ? 'call' : 'calls'}$rateSuffix.'
-                      : '${species}x species';
+                      ? '$species species from ${thousands(calls)} ${calls == 1 ? 'call' : 'calls'}$rateSuffix.'
+                      : '$species species';
                   return Row(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.center,
@@ -4087,10 +4224,13 @@ class _NativePlateState extends State<NativePlate> {
       markAt: app.settings.nativeMarkAt,
       newest: newest,
       live: isSample ? const <String>{} : app.engine.liveSpecies,
+      detectionTriggers: isSample ? const <String, int>{} : _detectTriggersSnapshot,
       showHoverInfo: app.settings.nativeHoverInfo,
       showAllNameTickets: showTickets,
       allowDrag: false,
       liveGrace: isSample ? Duration.zero : const Duration(seconds: 5),
+      animatedPlates: app.settings.nativeAnimatedPlates,
+      sizeExponent: app.settings.nativeCollageScale,
       resolutionScale: _zoomTier,
       zoomScale: _zoomScale,
       onOpen: (b) {
@@ -4260,7 +4400,13 @@ class _NativePlateState extends State<NativePlate> {
             Expanded(
               child: art == null
                   ? const SizedBox.expand()
-                  : SizedBox.expand(child: PlateImage(art: art, width: width)),
+                  : SizedBox.expand(
+                      child: PlateImage(
+                        art: art,
+                        width: width,
+                        animate: app.settings.nativeAnimatedPlates == 'all',
+                      ),
+                    ),
             ),
             const SizedBox(height: 6),
             Text(

@@ -1,7 +1,7 @@
 ---
 description: Runs flutter analyze and flutter test and reports only what failed. Use after any code change, before saying it is done.
 mode: all
-model: mtplx/mtplx-mimo-v26-qwen-9b-optimized-speed
+model: google-ai-plan/gemini-4-hydrogen
 permission:
   task: deny
   question: deny
