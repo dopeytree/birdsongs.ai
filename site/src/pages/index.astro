@@ -13,7 +13,10 @@ const HEVC = 'video/mp4; codecs="hvc1.2.4.L150.B0"';
 // for a device, a "‹ Plate i of ii ›" line appears to step through them.
 const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 const shots = {
-  // The film (Ed, Nov 2026): the first dot, playing in the sideways iPad.
+  splash: [
+    { type: 'image', src: 'shots/iphone-splash.jpg', alt: 'Birdsongs.ai welcome screen with a vintage naturalist illustration, on iPhone' },
+  ],
+  // The film (Ed, Nov 2026): playing in the sideways iPad.
   film: [
     // v3 is HEVC; browsers that can't play it get v2 (H.264), cropped to suit
     // (html[data-film], set in the head).
@@ -50,9 +53,10 @@ const shots = {
     { type: 'image', src: 'shots/ipad-sonograph-grid.jpg', alt: 'Field Notes sonograph wall on iPad showing playable spectrograms by species', landscape: true },
   ],
 };
-// The pill is ten dots: the film, iPhone, iPad, and the rest of the gallery.
+// The pill is eleven dots: the welcome screen, film, iPhone, iPad, and the rest of the gallery.
 // frame: which device is drawn round it.
 const devices = [
+  { id: 'splash', label: 'Welcome', frame: 'iphone' },
   { id: 'film', label: 'The film', frame: 'ipad film' },   // sized as the sideways iPad, drawn without its frame
   { id: 'iphone', label: 'iPhone' },
   { id: 'ipad', label: 'iPad' },
@@ -198,14 +202,14 @@ const credits = [
         {devices.map((d, i) => (
           <figure class={`device ${d.frame ?? d.id}`} data-device={d.id} data-frame={d.frame ?? d.id} data-active={i === 0 ? 'true' : 'false'} data-landscape={shots[d.id][0]?.landscape ? 'true' : 'false'} aria-hidden={i === 0 ? 'false' : 'true'}>
             <button class="frame" title="See it full size" aria-label="See it full size" tabindex={i === 0 ? 0 : -1}>
-              {d.id === 'iphone' && <><span class="btn b1"></span><span class="btn b2"></span><span class="btn b3"></span><span class="btn b4"></span></>}
+              {(d.frame ?? d.id) === 'iphone' && <><span class="btn b1"></span><span class="btn b2"></span><span class="btn b3"></span><span class="btn b4"></span></>}
               <span class="screen">
                 {shots[d.id].map((s, j) => (
                   s.type === 'video'
                     ? <video class="shot" data-active={j === 0 ? 'true' : 'false'} data-landscape={s.landscape ? 'true' : 'false'} src={s.old ? undefined : `${base}/${s.src}`} poster={`${base}/${s.poster ?? 'media/coming-soon-poster.jpg'}`} muted loop playsinline autoplay preload="auto" aria-label={s.alt}>{s.old && <><source src={`${base}/${s.src}`} type={HEVC} /><source src={`${base}/${s.old}`} type="video/mp4" /></>}</video>
                     : <img class="shot" data-active={j === 0 ? 'true' : 'false'} data-landscape={s.landscape ? 'true' : 'false'} src={`${base}/${s.src}`} alt={s.alt} loading={i === 0 && j === 0 ? 'eager' : 'lazy'} />
                 ))}
-                {d.id === 'iphone' && <span class="island" aria-hidden="true"></span>}
+                {(d.frame ?? d.id) === 'iphone' && <span class="island" aria-hidden="true"></span>}
               </span>
             </button>
           </figure>
@@ -446,7 +450,7 @@ const credits = [
     // #ipad in the address opens on that. byShape picks between iPhone and iPad
     // when the device turns, unless the film is showing or the pill was used.
     const hashDev = location.hash.slice(1);
-    show(firstOn(devices.some(d => d.dataset.device === hashDev) ? hashDev : 'film'));
+    show(firstOn(devices.some(d => d.dataset.device === hashDev) ? hashDev : 'splash'));
     startCycle();
     upright.addEventListener('change', () => { if (!picked && touch.matches && stops[k].d.dataset.device !== 'film') show(firstOn(byShape())); });
     requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add("ready")));
@@ -1248,7 +1252,7 @@ const credits = [
     .iphone { --h: min(92cqh, calc(100cqw * 2.1)); }   /* a touch smaller, so the pill has room */
     .ipad   { --h: min(100cqh, calc(100cqw * 1.4)); }
     .ipad[data-landscape='true'] { --h: min(100cqh, calc(100cqw / 1.47)); }
-    .pill { margin-top: 1.1rem; gap: 11px; }
+    .pill { margin-top: 1.1rem; gap: 10px; }
     .seg { width: 11px; height: 11px; }
     .hint { display: none; }
 
