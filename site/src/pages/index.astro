@@ -91,17 +91,20 @@ const credits = [
 ];
 ---
 <!doctype html>
-<html lang="en-GB">
+<html lang="en-GB" data-bg="black">
 <head>
   <meta charset="utf-8" />
-  <!-- Page mode: ?bg= in the address, else the visitor's own choice, else
-       the device's light or dark setting. -->
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#0E0D0C" />
+  <!-- Page mode: ?bg= in the address, else the visitor's saved choice, else
+       dark (black). -->
   <script is:inline>
     (() => {
       const modes = ['black', 'white'];
-      const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'black' : 'white';
       const pick = [new URLSearchParams(location.search).get('bg'), localStorage.getItem('bg')].find(m => modes.includes(m));
-      document.documentElement.dataset.bg = pick || system;
+      const bg = pick || 'black';
+      document.documentElement.dataset.bg = bg;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg === 'white' ? '#FFFFFF' : '#0E0D0C');
       // The film: v3 (HEVC) where the browser can play it, else v2 (H.264).
       document.documentElement.dataset.film = document.createElement('video').canPlayType('video/mp4; codecs="hvc1.2.4.L150.B0"') ? 'v3' : 'v2';
       // The way in (Ed, Nov 2026): none (straight in, the film playing in the
@@ -116,7 +119,6 @@ const credits = [
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Birdsongs</title>
   <meta name="description" content="Take Birdsongs on a walk. It listens as you go, with private AI on your own device, and illustrates every bird it hears in the manner of the old natural-history books." />
-  <meta name="theme-color" content="#EEE5CE" />
   <meta property="og:title" content="Birdsongs" />
   <meta property="og:description" content="A field journal that listens here &amp; now" />
   <meta property="og:image" content={`${Astro.site ? Astro.site.origin : ""}${base}/shots/iphone-plate.jpg`} />
@@ -124,6 +126,8 @@ const credits = [
   <link rel="preload" href={`${base}/fonts/IMFeENsc28P.ttf`} as="font" type="font/ttf" crossorigin />
   <!-- The typeface, with paths from the build's base (astro.config.mjs). -->
   <style is:inline set:html={`
+    html, html[data-bg='black'] { background-color: #0E0D0C; color-scheme: dark; }
+    html[data-bg='white'] { background-color: #FFFFFF; color-scheme: light; }
     @font-face { font-family: 'IM Fell English'; src: url(${base}/fonts/IMFeENrm28P.ttf); font-display: swap; }
     @font-face { font-family: 'IM Fell English'; font-style: italic; src: url(${base}/fonts/IMFeENit28P.ttf); font-display: swap; }
     @font-face { font-family: 'IM Fell English SC'; src: url(${base}/fonts/IMFeENsc28P.ttf); font-display: swap; }
@@ -486,24 +490,22 @@ const credits = [
     import { startCredits } from '../scripts/credits.js';
     // The credits start once the visitor has entered (see the gate below).
 
-    // Light / dark. A choice matching the device's own setting isn't stored,
-    // so the page goes back to following the device.
+    // Light / dark. Defaults to dark (black); choosing light stores 'white',
+    // and returning to dark clears the override.
     const root = document.documentElement;
-    const dark = matchMedia('(prefers-color-scheme: dark)');
-    const system = () => dark.matches ? 'black' : 'white';
     const modeButton = document.querySelector('.theme');
-    const label = () => modeButton.title = root.dataset.bg === 'black' ? 'Switch to light' : 'Switch to dark';
-    label();
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    const syncTheme = () => {
+      const black = root.dataset.bg === 'black';
+      modeButton.title = black ? 'Switch to light' : 'Switch to dark';
+      themeMeta?.setAttribute('content', black ? '#0E0D0C' : '#FFFFFF');
+    };
+    syncTheme();
     modeButton.addEventListener('click', () => {
       root.dataset.bg = root.dataset.bg === 'black' ? 'white' : 'black';
-      if (root.dataset.bg === system()) localStorage.removeItem('bg');
-      else localStorage.setItem('bg', root.dataset.bg);
-      label();
-    });
-    dark.addEventListener('change', () => {
-      if (localStorage.getItem('bg') || new URLSearchParams(location.search).get('bg')) return;
-      root.dataset.bg = system();
-      label();
+      if (root.dataset.bg === 'black') localStorage.removeItem('bg');
+      else localStorage.setItem('bg', 'white');
+      syncTheme();
     });
 
     // Notifications: each slides away after about 5 s (roughly an iPhone
@@ -733,8 +735,8 @@ const credits = [
     --vignette: rgba(188, 171, 134, .35);
   }
 
-  /* Page modes: black and white; at first the device's own setting. The button at the top right
-     switches them; ?bg=white in the address picks one. (The darker paper,
+  /* Page modes: black and white; dark (black) by default. The button at the bottom right
+     switches them; ?bg=white in the address picks light. (The darker paper,
      #C8B68C, is still the base below if a mode is ever dropped.) Only the
      page changes: in black, ink and paper swap; the app's screens stay as they are. */
   html[data-bg='black'] {
@@ -1063,7 +1065,7 @@ const credits = [
   .maker img { width: 70px; height: auto; }
   .test-notice:hover { transform: rotate(-12deg); }
   .mode:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 50%; }
-  body { transition: background-color .5s ease, color .5s ease; }
+  body.ready { transition: background-color .5s ease, color .5s ease; }
   /* The cardinal's spectrogram, faint along the foot of the page (Ed, Nov
      2026), as on the Tap to Enter veil. Drawn in the ink colour, so it reads
      in both modes: pale on black, dark on white. Fixed behind everything. */
