@@ -459,4 +459,40 @@ void main() {
     expect(vocab, containsAll(['Tawny Owl', 'European Robin', 'Common Chiffchaff']));
     expect(vocab.length, vocab.toSet().length);
   });
+
+  test('BirdGuide excludes wrong identifications and keeps active bird for "Have I heard one?"',
+      () async {
+    final fx = await _createFixture();
+    addTearDown(() async {
+      fx.traits.dispose();
+      fx.geo.dispose();
+      await fx.store.flush();
+      await fx.root.delete(recursive: true);
+    });
+
+    // Reject the only Tawny Owl detection.
+    final tawnyDet = fx.store.all.firstWhere((d) => d.sci == 'Strix aluco');
+    await fx.store.setReview(tawnyDet, 'wrong');
+
+    final guide = BirdGuide(
+      store: fx.store,
+      geo: fx.geo,
+      getTraits: () => fx.traits,
+      canUseLocalLlm: () async => false,
+      fetchNearbySightings: ({required sci, required common, required center}) async => const [],
+      fetchNearbyHabitats: (center, {required woodland}) async => const [],
+    );
+
+    final tawnyOverview = await guide.ask('Tell me about Tawny Owl');
+    expect(tawnyOverview.species?.sci, 'Strix aluco');
+    expect(tawnyOverview.sources, isNot(contains('Your walks')));
+
+    final heardOne = await guide.ask('Have I heard one?');
+    expect(heardOne.species?.sci, 'Strix aluco');
+    expect(heardOne.sources, isNot(contains('Your walks')));
+
+    final walks = await guide.ask('What have I heard most?');
+    expect(walks.species?.sci, 'Erithacus rubecula');
+    expect(walks.text, isNot(contains('Tawny Owl')));
+  });
 }

@@ -2,6 +2,7 @@
 language: en-GB
 reviews:
   profile: chill
+  review_status: false
   path_filters:
     - "!assets/**"
     - "!docs/**"

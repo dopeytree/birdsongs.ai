@@ -206,6 +206,13 @@ def macos(enable_icloud=False):
                r"MACOSX_DEPLOYMENT_TARGET = [^;]+;", "MACOSX_DEPLOYMENT_TARGET = 15.0;")
     patch_text(ROOT / "macos/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage/Package.swift",
                r'\.macOS\("[\d.]+"\)', '.macOS("15.0")')
+    for cfg in ("Debug.xcconfig", "Release.xcconfig"):
+        cfg_path = ROOT / "macos/Runner/Configs" / cfg
+        if cfg_path.exists():
+            txt = cfg_path.read_text()
+            if "EXCLUDED_ARCHS" not in txt:
+                sep = "" if txt.endswith("\n") else "\n"
+                cfg_path.write_text(f"{txt}{sep}EXCLUDED_ARCHS = x86_64\n")
 
 
 def android():

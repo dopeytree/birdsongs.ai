@@ -498,7 +498,8 @@ class SpeciesTraits extends ChangeNotifier {
     final cachedDigest = (digestFile != null && digestFile.existsSync())
         ? digestFile.readAsStringSync().trim()
         : null;
-    if (!targetDbFile.existsSync() || cachedDigest != digest) {
+    final wasCached = targetDbFile.existsSync() && cachedDigest == digest;
+    void extract() {
       targetDbFile.parent.createSync(recursive: true);
       final rawBytes = gzip.decode(gzBytes);
       final tmp = File('${targetDbFile.path}.tmp');
@@ -510,7 +511,17 @@ class SpeciesTraits extends ChangeNotifier {
         dTmp.renameSync(digestFile.path);
       }
     }
-    openBundledDatabase(targetDbFile);
+
+    if (!wasCached) {
+      extract();
+    }
+    try {
+      openBundledDatabase(targetDbFile);
+    } catch (_) {
+      if (!wasCached) rethrow;
+      extract();
+      openBundledDatabase(targetDbFile);
+    }
   }
 
   /// Open an uncompressed SQLite species database [dbFile] in read-only mode.
@@ -518,38 +529,68 @@ class SpeciesTraits extends ChangeNotifier {
   void openBundledDatabase(File dbFile) {
     _closeDb();
     final db = sq.sqlite3.open(dbFile.path, mode: sq.OpenMode.readOnly);
+    sq.PreparedStatement? stmtSpecies;
+    sq.PreparedStatement? stmtExactCommon;
+    sq.PreparedStatement? stmtExactSci;
+    sq.PreparedStatement? stmtAlias;
+    sq.PreparedStatement? stmtSearch;
+    sq.PreparedStatement? stmtRefAudio;
+    sq.PreparedStatement? stmtKnownSpecies;
+    var dbSpeciesCount = 0;
+    var dbMassCount = 0;
+    try {
+      stmtSpecies = db.prepare('SELECT * FROM species WHERE sci = ? LIMIT 1');
+      stmtExactCommon = db.prepare('SELECT sci FROM species WHERE lower(common) = lower(?) LIMIT 1');
+      stmtExactSci = db.prepare('SELECT sci FROM species WHERE lower(sci) = lower(?) LIMIT 1');
+      stmtAlias = db.prepare('SELECT canonical FROM aliases WHERE alias = ? LIMIT 1');
+      stmtSearch = db.prepare(
+        'SELECT s.sci, s.common, s.family, s.habitat '
+        'FROM species_fts f JOIN species s ON s.rowid = f.rowid '
+        'WHERE species_fts MATCH ? ORDER BY rank LIMIT ?',
+      );
+      try {
+        stmtRefAudio = db.prepare('SELECT * FROM reference_audio WHERE sci = ? ORDER BY slot ASC');
+      } catch (_) {
+        stmtRefAudio = null;
+      }
+      try {
+        stmtKnownSpecies = db.prepare(
+          'SELECT sci, common FROM species '
+          "WHERE common IS NOT NULL AND common != '' "
+          'ORDER BY (uk_breeding IS NOT NULL OR bocc5 IS NOT NULL OR rspb_slug IS NOT NULL) DESC, '
+          '(wiki_blurb IS NOT NULL) DESC, COALESCE(gbif_count, 0) DESC '
+          'LIMIT ?',
+        );
+      } catch (_) {
+        stmtKnownSpecies = null;
+      }
+      final counts = db.select('SELECT COUNT(*) AS c, COUNT(mass_g) AS m FROM species');
+      if (counts.isNotEmpty) {
+        dbSpeciesCount = (counts.first['c'] as num?)?.toInt() ?? 0;
+        dbMassCount = (counts.first['m'] as num?)?.toInt() ?? 0;
+      }
+    } catch (_) {
+      stmtSpecies?.close();
+      stmtExactCommon?.close();
+      stmtExactSci?.close();
+      stmtAlias?.close();
+      stmtSearch?.close();
+      stmtRefAudio?.close();
+      stmtKnownSpecies?.close();
+      db.close();
+      rethrow;
+    }
     _db = db;
     _active = this;
-    _stmtSpecies = db.prepare('SELECT * FROM species WHERE sci = ? LIMIT 1');
-    _stmtExactCommon = db.prepare('SELECT sci FROM species WHERE lower(common) = lower(?) LIMIT 1');
-    _stmtExactSci = db.prepare('SELECT sci FROM species WHERE lower(sci) = lower(?) LIMIT 1');
-    _stmtAlias = db.prepare('SELECT canonical FROM aliases WHERE alias = ? LIMIT 1');
-    _stmtSearch = db.prepare(
-      'SELECT s.sci, s.common, s.family, s.habitat '
-      'FROM species_fts f JOIN species s ON s.rowid = f.rowid '
-      'WHERE species_fts MATCH ? ORDER BY rank LIMIT ?',
-    );
-    try {
-      _stmtRefAudio = db.prepare('SELECT * FROM reference_audio WHERE sci = ? ORDER BY slot ASC');
-    } catch (_) {
-      _stmtRefAudio = null;
-    }
-    try {
-      _stmtKnownSpecies = db.prepare(
-        'SELECT sci, common FROM species '
-        "WHERE common IS NOT NULL AND common != '' "
-        'ORDER BY (uk_breeding IS NOT NULL OR bocc5 IS NOT NULL OR rspb_slug IS NOT NULL) DESC, '
-        '(wiki_blurb IS NOT NULL) DESC, COALESCE(gbif_count, 0) DESC '
-        'LIMIT ?',
-      );
-    } catch (_) {
-      _stmtKnownSpecies = null;
-    }
-    final counts = db.select('SELECT COUNT(*) AS c, COUNT(mass_g) AS m FROM species');
-    if (counts.isNotEmpty) {
-      _dbSpeciesCount = (counts.first['c'] as num?)?.toInt() ?? 0;
-      _dbMassCount = (counts.first['m'] as num?)?.toInt() ?? 0;
-    }
+    _stmtSpecies = stmtSpecies;
+    _stmtExactCommon = stmtExactCommon;
+    _stmtExactSci = stmtExactSci;
+    _stmtAlias = stmtAlias;
+    _stmtSearch = stmtSearch;
+    _stmtRefAudio = stmtRefAudio;
+    _stmtKnownSpecies = stmtKnownSpecies;
+    _dbSpeciesCount = dbSpeciesCount;
+    _dbMassCount = dbMassCount;
   }
 
   /// Pre-verified A-grade Xeno-canto reference audio picks from bundled SQLite.
